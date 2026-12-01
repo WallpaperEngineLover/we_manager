@@ -41,10 +41,10 @@ export function parseExtensionState(output: string): string | undefined {
   return output.match(/^\s*State:\s*(.+?)\s*$/m)?.[1]?.toUpperCase()
 }
 
-async function runHost(cmd: string, args: string[]): Promise<{ ok: boolean; out: string }> {
-  const [file, fileArgs] = hostCommand(cmd, args)
+async function runHost(cmd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<{ ok: boolean; out: string }> {
+  const [file, fileArgs] = hostCommand(cmd, args, env ? { env } : {})
   try {
-    const { stdout, stderr } = await execFileAsync(file, fileArgs, { timeout: 10000, encoding: 'utf8' })
+    const { stdout, stderr } = await execFileAsync(file, fileArgs, { timeout: 10000, encoding: 'utf8', ...(env ? { env: { ...process.env, ...env } } : {}) })
     return { ok: true, out: `${stdout}${stderr}` }
   } catch (error) {
     const failure = error as { stdout?: string; stderr?: string; message?: string }
@@ -66,7 +66,8 @@ export async function getGnomeExtensionStatus(): Promise<GnomeExtensionStatus> {
   const base: Partial<GnomeExtensionStatus> & { needed: true } = { needed: true, bundled: !!bundled, ...(bundledVersion ? { bundledVersion } : {}),
     ...(installedVersion ? { installedVersion } : {}) }
 
-  const info = await runHost('gnome-extensions', ['info', GNOME_EXTENSION_UUID])
+  // force English output, the state line is localized otherwise
+  const info = await runHost('gnome-extensions', ['info', GNOME_EXTENSION_UUID], { LC_ALL: 'C' })
   const state = info.ok ? parseExtensionState(info.out) : undefined
   if (isFlatpak()) Object.assign(base, await flatpakDetails(bundled))
 

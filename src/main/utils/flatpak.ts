@@ -17,11 +17,15 @@ function sessionEnvArgs(env: NodeJS.ProcessEnv = process.env): string[] {
 }
 
 /** Runs on the host, through flatpak-spawn inside a Flatpak */
-export function hostCommand(cmd: string, args: string[] = [], opts: { dieWithApp?: boolean } = {}): [string, string[]] {
+export function hostCommand(cmd: string, args: string[] = [], opts: { dieWithApp?: boolean; env?: NodeJS.ProcessEnv } = {}): [string, string[]] {
   if (!isFlatpak()) return [cmd, args]
   // SIGKILL cannot reach the host through flatpak-spawn, --watch-bus ends the command when this app's bus connection goes
   const watch = opts.dieWithApp ? ['--watch-bus'] : []
-  return ['flatpak-spawn', ['--host', ...watch, ...sessionEnvArgs(), cmd, ...args]]
+  // the helper's environment is the host's; only --env= reaches it
+  const env = Object.entries(opts.env ?? {})
+    .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+    .map(([name, value]) => `--env=${name}=${value}`)
+  return ['flatpak-spawn', ['--host', ...watch, ...sessionEnvArgs(), ...env, cmd, ...args]]
 }
 
 const hostCommandCache = new Map<string, boolean>()

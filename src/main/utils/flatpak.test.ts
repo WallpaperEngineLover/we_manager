@@ -39,6 +39,20 @@ describe('hostCommand', () => {
     expect(isFlatpak()).toBe(true)
     expect(hostCommand('qdbus', ['org.kde.plasmashell'])).toEqual(['flatpak-spawn', ['--host', 'qdbus', 'org.kde.plasmashell']])
   })
+
+  it('passes the caller-forced variables to the host, which only --env= reaches', async () => {
+    setSession({})
+    const { hostCommand } = await load('io.github.WallpaperEngineLover.we_manager')
+    expect(hostCommand('gnome-extensions', ['info', 'x@y'], { env: { LC_ALL: 'C' } }))
+      .toEqual(['flatpak-spawn', ['--host', '--env=LC_ALL=C', 'gnome-extensions', 'info', 'x@y']])
+  })
+
+  it('drops unset values', async () => {
+    setSession({})
+    const { hostCommand } = await load('io.github.WallpaperEngineLover.we_manager')
+    expect(hostCommand('true', [], { env: { LC_ALL: 'C', LANG: undefined } }))
+      .toEqual(['flatpak-spawn', ['--host', '--env=LC_ALL=C', 'true']])
+  })
 })
 
 describe('session variables for host programs', () => {
