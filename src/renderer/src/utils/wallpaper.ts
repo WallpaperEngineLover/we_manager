@@ -3,6 +3,7 @@ import type { MessageKey } from '@shared/i18n'
 import { getPreviewSrc } from './preview'
 import { isWorkshopId } from './steam'
 import { t } from '../i18n'
+import { isH264, isHevc } from '@shared/video-tools'
 
 export function isPlayable(w: Pick<WallpaperMeta, 'localPath' | 'downloading' | 'downloadFailed'>): boolean {
   return !!w.localPath && !w.downloading && !w.downloadFailed
@@ -38,6 +39,12 @@ export function verifyProblemLabel(problem: VerifyProblem): string {
 // a running or failed download shows its own state instead
 export function hasDamagedFiles(w: WallpaperMeta): boolean {
   return w.source === 'workshop' && !!w.verifyProblem && !w.downloading && !w.downloadFailed
+}
+
+export const isH265 = (codec?: string): boolean => !!codec && isHevc(codec)
+
+export function matchesCodecFilter(codec: string | undefined, want: { h264Only: boolean; h265Only: boolean }): boolean {
+  return (want.h264Only && isH264(codec)) || (want.h265Only && isH265(codec))
 }
 
 export function videoPath(w: WallpaperMeta): string | undefined {

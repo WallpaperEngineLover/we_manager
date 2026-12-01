@@ -160,6 +160,14 @@ export default function VideoDefaultsSettings() {
 
       <div>
         <div className="flex items-center gap-2 text-sm text-gray-300">
+          <Toggle on={settings.removeAudio} onClick={() => { change({ removeAudio: !settings.removeAudio }) }} />
+          <span>{t('videoDefaults.removeAudio')}</span>
+        </div>
+        <p className="mt-1 text-xs text-gray-600">{t('videoDefaults.removeAudioHint')}</p>
+      </div>
+
+      <div>
+        <div className="flex items-center gap-2 text-sm text-gray-300">
           <span>{t('videoDefaults.trim')}</span>
           <select value={settings.trimMode} onChange={(e) => { change({ trimMode: e.target.value as TrimMode }) }} className={inputClass}>
             {TRIM_MODES.map((mode) => <option key={mode} value={mode}>{t(`videoDefaults.trim.${mode}`)}</option>)}

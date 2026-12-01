@@ -2,11 +2,8 @@ import type Store from 'electron-store'
 import { openStore } from '../utils/safeStore'
 import { app } from 'electron'
 
-// a Steam Workshop list (liked, favorited) cached on disk, refreshed by a background crawl
-
 interface ListCacheStore {
   accountId: number | null
-  // "up" = on the list, named after the liked list's layout
   up: string[]
   missing: string[]
   lastFullSync: number
@@ -82,7 +79,6 @@ export class SteamListCache {
     this.listener = cb
   }
 
-  /** Reports each local change once, after the read-back crawls confirm it or give up */
   onVerified(cb: VerifyListener): void {
     this.verifyListener = cb
     this.scheduleVerify()
@@ -96,7 +92,6 @@ export class SteamListCache {
     this.listener?.([...this.ids])
   }
 
-  /** A change made here and accepted by Steam */
   record(id: string, on: boolean): void {
     this.pending.set(id, { up: on, at: Date.now() })
     if (on) this.ids.add(id)
@@ -106,7 +101,6 @@ export class SteamListCache {
     this.scheduleVerify()
   }
 
-  /** A local change younger than SETTLE_MS still wins */
   applyCheck(id: string, on: boolean): boolean {
     const pending = this.pending.get(id)
     if (pending && Date.now() - pending.at < SETTLE_MS) return pending.up

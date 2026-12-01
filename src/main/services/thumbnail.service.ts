@@ -2,7 +2,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import type { WallpaperMeta } from '@shared/types'
 import { getWallpaper, updateWallpaper } from './library.service'
-import { captureLweScreenshot } from './lwe.service'
+import { captureLweScreenshot } from './lwe-launch'
 import { isAnimatedWallpaper, lweOptionsFor } from './wallpaper.service'
 import { getThumbnailsPath } from '../utils/paths'
 

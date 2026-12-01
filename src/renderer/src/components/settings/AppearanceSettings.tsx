@@ -68,7 +68,6 @@ export default function AppearanceSettings() {
   if (!config) return null
   const draft = edited ?? config.appearance
 
-  // save on release
   function preview(patch: Partial<Appearance>) {
     const next = { ...draft, ...patch }
     setDraft(next)

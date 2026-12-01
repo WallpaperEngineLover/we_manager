@@ -1,0 +1,188 @@
+// @vitest-environment jsdom
+import { act, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { installElectronApi, type FakeElectronApi } from '../test-utils/electronApi'
+import { renderHookWithProviders } from '../test-utils/render'
+
+const prompt = vi.hoisted(() => ({ answer: null as string | null, asked: [] as string[][] }))
+vi.mock('../components/common/PlayScreenPrompt', () => ({
+  askPlayScreen: (targets: string[]) => { prompt.asked.push(targets); return Promise.resolve(prompt.answer) }
+}))
+
+const { markWorkshopSubscribed, staleWorkshopPages, useApplyWallpaper, useShowSpan, useSubscribe, useUnsubscribe, useVerifyFiles } = await import('./useWallpaperActions')
+
+let fake: FakeElectronApi
+
+beforeEach(() => {
+  prompt.answer = null
+  prompt.asked = []
+})
+
+describe('useApplyWallpaper', () => {
+  it('applies on the screen it is given without asking', async () => {
+    fake = installElectronApi()
+    const { result } = renderHookWithProviders(() => useApplyWallpaper())
+    await act(async () => { await result.current('1', 'DP-1') })
+    expect(fake.api.wallpaper.apply).toHaveBeenCalledWith({ wallpaperId: '1', screen: 'DP-1' })
+    expect(fake.api.wallpaper.getTargets).not.toHaveBeenCalled()
+  })
+
+  it('applies to everything when there is only one screen', async () => {
+    fake = installElectronApi({ wallpaper: { getTargets: ['*', 'DP-1'] } })
+    const { result } = renderHookWithProviders(() => useApplyWallpaper())
+    await act(async () => { await result.current('1') })
+    expect(prompt.asked).toEqual([])
+    expect(fake.api.wallpaper.apply).toHaveBeenCalledWith({ wallpaperId: '1', screen: undefined })
+  })
+
+  it('asks which screen when there are several, and stops when the question is dismissed', async () => {
+    fake = installElectronApi({ wallpaper: { getTargets: ['*', 'DP-1', 'HDMI-1'] } })
+    const { result } = renderHookWithProviders(() => useApplyWallpaper())
+    await act(async () => { await result.current('1') })
+    expect(prompt.asked).toEqual([['DP-1', 'HDMI-1']])
+    expect(fake.api.wallpaper.apply).not.toHaveBeenCalled()
+    prompt.answer = 'HDMI-1'
+    await act(async () => { await result.current('1') })
+    expect(fake.api.wallpaper.apply).toHaveBeenCalledWith({ wallpaperId: '1', screen: 'HDMI-1' })
+  })
+
+  it('hands an error to the caller, or shows it as a toast', async () => {
+    fake = installElectronApi({ wallpaper: { apply: () => Promise.reject(new Error('engine missing')) } })
+    const { result } = renderHookWithProviders(() => useApplyWallpaper())
+    const onError = vi.fn<(m: string) => void>()
+    await act(async () => { await result.current('1', 'DP-1', onError) })
+    expect(onError).toHaveBeenCalledWith('engine missing')
+    await act(async () => { await result.current('1', 'DP-1') })
+    await waitFor(() => { expect(document.body.textContent).toContain('engine missing') })
+  })
+})
+
+describe('useShowSpan', () => {
+  it('says it worked and refreshes the screens', async () => {
+    fake = installElectronApi({ wallpaper: { showSpan: { ok: true } } })
+    const { result, client } = renderHookWithProviders(() => useShowSpan())
+    const spy = vi.spyOn(client, 'invalidateQueries')
+    let shown = false
+    await act(async () => { shown = await result.current('1', 'Title', ['A', 'B']) })
+    expect(shown).toBe(true)
+    expect(fake.api.wallpaper.showSpan).toHaveBeenCalledWith('1', ['A', 'B'])
+    await waitFor(() => { expect(document.body.textContent).toContain('Title') })
+    expect(spy).toHaveBeenCalledTimes(3)
+  })
+
+  it('shows a failure as a warning', async () => {
+    fake = installElectronApi({ wallpaper: { showSpan: () => Promise.reject(new Error('no overlap')) } })
+    const { result } = renderHookWithProviders(() => useShowSpan())
+    await act(async () => { expect(await result.current('1', 'T', ['A'])).toBe(false) })
+    await waitFor(() => { expect(document.body.textContent).toContain('no overlap') })
+  })
+})
+
+describe('the subscription flags in the cached workshop pages', () => {
+  const pages = (subscribed: boolean) => ({ pages: [{ items: [{ publishedFileId: '1', isSubscribed: subscribed }, { publishedFileId: '2', isSubscribed: false }] }], pageParams: [0] })
+
+  it('marks items in every page and leaves the rest alone', () => {
+    fake = installElectronApi()
+    const { client } = renderHookWithProviders(() => 0)
+    client.setQueryData(['workshop', 'a'], pages(false))
+    markWorkshopSubscribed(client, ['1'], true)
+    const data = client.getQueryData<ReturnType<typeof pages>>(['workshop', 'a'])!
+    expect(data.pages[0].items.map((i) => i.isSubscribed)).toEqual([true, false])
+    markWorkshopSubscribed(client, ['2'], false)
+    expect(client.getQueryData(['workshop', 'a'])).toBe(data)
+  })
+
+  it('marks pages as stale without refetching them', () => {
+    fake = installElectronApi()
+    const { client } = renderHookWithProviders(() => 0)
+    client.setQueryData(['workshop', 'a'], pages(false))
+    staleWorkshopPages(client)
+    expect(client.getQueryState(['workshop', 'a'])?.isInvalidated).toBe(true)
+  })
+})
+
+describe('useSubscribe and useUnsubscribe', () => {
+  it('subscribes and marks the item', async () => {
+    fake = installElectronApi()
+    const { result, client } = renderHookWithProviders(() => useSubscribe())
+    client.setQueryData(['workshop', 'a'], { pages: [{ items: [{ publishedFileId: '1', isSubscribed: false }] }], pageParams: [0] })
+    await act(async () => { await result.current('1') })
+    expect(fake.api.steam.subscribe).toHaveBeenCalledWith('1')
+    expect((client.getQueryData(['workshop', 'a']) as { pages: { items: { isSubscribed: boolean }[] }[] }).pages[0].items[0].isSubscribed).toBe(true)
+  })
+
+  it('unsubscribes every item it can and marks only those', async () => {
+    fake = installElectronApi({ steam: { unsubscribe: (id: string) => (id === 'bad' ? Promise.reject(new Error('x')) : undefined) } })
+    const { result, client } = renderHookWithProviders(() => useUnsubscribe())
+    client.setQueryData(['workshop', 'a'], {
+      pages: [{ items: [{ publishedFileId: '1', isSubscribed: true }, { publishedFileId: 'bad', isSubscribed: true }] }],
+      pageParams: [0]
+    })
+    await act(async () => { await result.current(['1', 'bad']) })
+    const items = (client.getQueryData(['workshop', 'a']) as { pages: { items: { isSubscribed: boolean }[] }[] }).pages[0].items
+    expect(items.map((i) => i.isSubscribed)).toEqual([false, true])
+  })
+})
+
+describe('useVerifyFiles', () => {
+  it('reports that nothing is wrong', async () => {
+    fake = installElectronApi({ steam: { verify: { checked: 10, skipped: 2, damaged: [] } } })
+    const { result } = renderHookWithProviders(() => useVerifyFiles())
+    const statuses: string[] = []
+    let summary = ''
+    await act(async () => { summary = await result.current(undefined, (s) => statuses.push(s)) })
+    expect(summary).toContain('10')
+    expect(summary).toContain('2')
+    expect(fake.api.steam.repair).not.toHaveBeenCalled()
+    act(() => { fake.emit('verifyProgress', { done: 1, total: 2 }) })
+  })
+
+  it('reports progress while checking and returns an error as the summary', async () => {
+    fake = installElectronApi({ steam: { verify: () => Promise.reject(new Error('steam is off')) } })
+    const { result } = renderHookWithProviders(() => useVerifyFiles())
+    let summary = ''
+    await act(async () => { summary = await result.current(['1'], () => undefined) })
+    expect(summary).toBe('steam is off')
+  })
+
+  it('does not repair when the user says no', async () => {
+    fake = installElectronApi({ steam: { verify: { checked: 3, skipped: 0, damaged: ['1'] } } })
+    vi.stubGlobal('confirm', () => false)
+    const { result } = renderHookWithProviders(() => useVerifyFiles())
+    await act(async () => { await result.current(undefined, () => undefined) })
+    expect(fake.api.steam.repair).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
+  it('repairs the damaged ones after a yes and follows the progress', async () => {
+    fake = installElectronApi({
+      steam: {
+        verify: { checked: 3, skipped: 0, damaged: ['1', '2'] },
+        repair: async () => {
+          fake.emit('repairProgress', { done: 1, total: 2 })
+          fake.emit('repairProgress', { done: 2, total: 2 })
+          return { started: 2, failed: 1 }
+        }
+      }
+    })
+    vi.stubGlobal('confirm', () => true)
+    const { result } = renderHookWithProviders(() => useVerifyFiles())
+    const statuses: string[] = []
+    let summary = ''
+    await act(async () => { summary = await result.current(undefined, (s) => statuses.push(s)) })
+    expect(fake.api.steam.repair).toHaveBeenCalledWith(['1', '2'])
+    expect(statuses.length).toBeGreaterThanOrEqual(3)
+    expect(summary).toContain(',')
+    vi.unstubAllGlobals()
+  })
+
+  it('returns the error of a repair that fails', async () => {
+    fake = installElectronApi({ steam: { verify: { checked: 1, skipped: 0, damaged: ['1'] }, repair: () => Promise.reject(new Error('locked')) } })
+    vi.stubGlobal('confirm', () => true)
+    const { result } = renderHookWithProviders(() => useVerifyFiles())
+    let summary = ''
+    await act(async () => { summary = await result.current(['1'], () => undefined) })
+    expect(summary).toBe('locked')
+    vi.unstubAllGlobals()
+  })
+})

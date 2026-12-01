@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { findLocalWallpapers, localWallpaperId } from './localLibrary'
+import { findLocalWallpapers, localIdsByPath, localWallpaperId } from './localLibrary'
 
 let tmp = ''
 
@@ -55,5 +55,16 @@ describe('findLocalWallpapers', () => {
       { id: '1', localPath: path.join(a, '1') },
       { id: '2', localPath: path.join(b, '2') }
     ])
+  })
+})
+
+describe('localIdsByPath', () => {
+  it('maps the folder of every local entry to the id it was imported under', () => {
+    const ids = localIdsByPath({
+      mine: { id: 'mine', source: 'local', localPath: '/lib/mine' },
+      '55': { id: '55', source: 'workshop', localPath: '/steam/55' },
+      bare: { id: 'bare', source: 'local' }
+    })
+    expect([...ids]).toEqual([['/lib/mine', 'mine']])
   })
 })

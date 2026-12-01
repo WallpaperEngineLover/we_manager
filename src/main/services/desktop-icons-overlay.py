@@ -7,6 +7,7 @@ linux-wallpaperengine wallpaper, which would otherwise cover them. The surface t
 wl_region), clicks go to the desktop underneath.
 
 Launch with: LD_PRELOAD=<libgtk4-layer-shell.so.0> GDK_BACKEND=wayland python3 this.py [CONNECTOR]
+A connector GDK does not name (HDMI-1 against HDMI-A-1) is matched by the output's position and size from kscreen-doctor.
 Exit codes: 2 a Python module or typelib is missing, 3 no layer-shell, 4 no monitor, 5 monitors plugged or unplugged
 (the caller starts the overlays again, one per monitor)
 The overlay quits by itself when its parent process goes away (we_manager crashed or was killed)
@@ -309,6 +310,69 @@ def place(entries, saved, general, m, view_w, view_h):
     return cells, right, per_row
 
 
+def same_output(a, b):
+    """HDMI-1 and HDMI-A-1 are the same output, kscreen and GDK do not always spell it the same way"""
+    return a.lower().replace('-a-', '-') == b.lower().replace('-a-', '-')
+
+
+def parse_kscreen_outputs(text):
+    """kscreen-doctor -j: [(name, [(x, y, width, height), ...]), ...] of the enabled, connected outputs; the rectangles
+    are the size as listed and the size divided by the scale (GDK reports logical pixels)"""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return []
+    outputs = data.get('outputs') if isinstance(data, dict) else None
+    if not isinstance(outputs, list):
+        return []
+    found = []
+    for output in outputs:
+        if not isinstance(output, dict):
+            continue
+        name = output.get('name')
+        pos, size = output.get('pos'), output.get('size')
+        if not isinstance(name, str) or not isinstance(pos, dict) or not isinstance(size, dict):
+            continue
+        if output.get('enabled') is False or output.get('connected') is False:
+            continue
+        try:
+            x, y, w, h = int(pos['x']), int(pos['y']), int(size['width']), int(size['height'])
+            scale = float(output.get('scale') or 1)
+        except (KeyError, TypeError, ValueError):
+            continue
+        rects = [(x, y, w, h)]
+        if scale > 0 and scale != 1:
+            rects.append((x, y, round(w / scale), round(h / scale)))
+        found.append((name, rects))
+    return found
+
+
+def kscreen_outputs():
+    try:
+        out = subprocess.run(['kscreen-doctor', '-j'], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return parse_kscreen_outputs(out.stdout) if out.returncode == 0 else []
+
+
+def pick_monitor_index(monitors, connector, outputs):
+    """Index into monitors [(name or None, (x, y, w, h)), ...] of the one the connector names, None when it is not there;
+    outputs is kscreen's list for the case GDK spells the name differently"""
+    if not monitors:
+        return None
+    if connector is None:
+        return 0
+    for i, (name, _rect) in enumerate(monitors):
+        if isinstance(name, str) and same_output(name, connector):
+            return i
+    for name, rects in outputs:
+        if same_output(name, connector):
+            for i, (_name, rect) in enumerate(monitors):
+                if rect in rects:
+                    return i
+    return None
+
+
 def main():
     connector = sys.argv[1] if len(sys.argv) > 1 else None
     display = Gdk.Display.get_default()
@@ -335,15 +399,18 @@ def main():
             pass
 
     monitors = display.get_monitors()
-    monitor, index = None, 0
+    listed = []
     for i in range(monitors.get_n_items()):
         mon = monitors.get_item(i)
-        if connector is None or mon.get_connector() == connector:
-            monitor, index = mon, i
-            break
-    if monitor is None:
-        print(f'no monitor {connector}', file=sys.stderr)
+        geo = mon.get_geometry()
+        listed.append((mon.get_connector(), (geo.x, geo.y, geo.width, geo.height)))
+    index = pick_monitor_index(listed, connector, [])
+    if index is None:
+        index = pick_monitor_index(listed, connector, kscreen_outputs())
+    if index is None:
+        print(f'no monitor {connector} (have {", ".join(name or "?" for name, _rect in listed) or "none"})', file=sys.stderr)
         sys.exit(4)
+    monitor = monitors.get_item(index)
 
     state = {'window': None, 'layer': None, 'size': (0, 0), 'font_px': 20, 'rebuild': 0, 'leaving': False, 'exit': 0}
     empty = cairo.Region()

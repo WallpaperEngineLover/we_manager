@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState, type RefObject } from 'react'
+import { clamp } from '../utils/math'
 
 export interface Point {
   x: number
@@ -22,8 +23,8 @@ export function useClampedPosition(
     setResult({
       raw: point,
       clamped: {
-        x: Math.max(padding, Math.min(point.x, maxX)),
-        y: Math.max(padding, Math.min(point.y, maxY))
+        x: clamp(point.x, padding, maxX),
+        y: clamp(point.y, padding, maxY)
       }
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -34,16 +35,36 @@ export function useClampedPosition(
   return point
 }
 
-export function useFlipSide(ref: RefObject<HTMLElement | null>, active: boolean, padding = 8): 'left' | 'right' {
-  const [side, setSide] = useState<'left' | 'right'>('right')
+ interface SubmenuPlacement {
+  side: 'left' | 'right'
+  shiftY: number
+  maxHeight?: number
+}
+
+const INITIAL_PLACEMENT: SubmenuPlacement = { side: 'right', shiftY: 0 }
+
+export function useSubmenuPlacement(
+  ref: RefObject<HTMLElement | null>,
+  active: boolean,
+  padding = 8
+): SubmenuPlacement {
+  const [placement, setPlacement] = useState<SubmenuPlacement>(INITIAL_PLACEMENT)
 
   useLayoutEffect(() => {
     if (!active) return
     const el = ref.current
     if (!el) return
     const rect = el.getBoundingClientRect()
-    setSide(rect.right > window.innerWidth - padding ? 'left' : 'right')
+    const room = window.innerHeight - padding * 2
+    const height = Math.min(rect.height, room)
+    const shiftY = Math.min(0, window.innerHeight - padding - (rect.top + height))
+    setPlacement({
+      side: rect.right > window.innerWidth - padding ? 'left' : 'right',
+      shiftY: Math.max(shiftY, padding - rect.top),
+      maxHeight: rect.height > room ? room : undefined
+    })
+    return () => { setPlacement(INITIAL_PLACEMENT) }
   }, [ref, active, padding])
 
-  return side
+  return placement
 }

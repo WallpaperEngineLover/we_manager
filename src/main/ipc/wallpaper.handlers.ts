@@ -9,6 +9,7 @@ import {
   getDisplayTargets,
   getScreenAssignments,
   isShownOn,
+  showSpan,
   showSplitScreen,
   showWallpaper,
   stopDisplay,
@@ -65,6 +66,15 @@ export function registerWallpaperHandlers(): void {
 
   ipcMain.handle(IpcChannels.WALLPAPER_SHOW_SPLIT, async (_e, screen: ScreenTarget) => {
     await showSplitScreen(screen, () => releasePlaylistScreen(screen))
+    return { ok: true }
+  })
+
+  ipcMain.handle(IpcChannels.WALLPAPER_SHOW_SPAN, async (_e, wallpaperId: string, screens: ScreenTarget[]) => {
+    const wallpaper = getWallpaper(wallpaperId)
+    if (!wallpaper) throw new Error(`Wallpaper ${wallpaperId} not found in library`)
+    const shown = await showSpan(wallpaper, screens, { beforeLaunch: (group) => { for (const s of group) releasePlaylistScreen(s) } })
+    if (!shown) return { ok: false }
+    updateWallpaper(wallpaperId, { appliedCount: (wallpaper.appliedCount ?? 0) + 1, lastAppliedAt: Date.now() })
     return { ok: true }
   })
 

@@ -49,6 +49,39 @@ finish-args:
   - --talk-name=org.gnome.Mutter.DisplayConfig
 
 modules:
+  # the editor starts a private session bus (dbus-daemon) for the engine of its live preview; the runtime has libdbus only
+  - name: dbus-daemon
+    buildsystem: meson
+    config-opts:
+      # a prefix of its own: dbus-daemon needs the libdbus it was built with, the runtime's is another build
+      - --prefix=/app/dbus
+      - -Dsystemd=disabled
+      - -Dselinux=disabled
+      - -Dapparmor=disabled
+      - -Dlibaudit=disabled
+      - -Dx11_autolaunch=disabled
+      - -Dtools=false
+      - -Dxml_docs=disabled
+      - -Ddoxygen_docs=disabled
+      - -Dducktype_docs=disabled
+      - -Dqt_help=disabled
+      - -Dmodular_tests=disabled
+      - -Dinstalled_tests=false
+    post-install:
+      - mkdir -p ${FLATPAK_DEST}/bin && ln -s ../dbus/bin/dbus-daemon ${FLATPAK_DEST}/bin/dbus-daemon
+    cleanup:
+      - /dbus/include
+      - /dbus/libexec
+      - /dbus/lib/pkgconfig
+      - /dbus/lib/cmake
+      - /dbus/lib/dbus-1.0
+      - /dbus/share/doc
+      - /dbus/share/xml
+    sources:
+      - type: archive
+        url: https://dbus.freedesktop.org/releases/dbus/dbus-1.16.2.tar.xz
+        sha256: 0ba2a1a4b16afe7bceb2c07e9ce99a8c2c3508e5dec290dbb643384bd6beb7e2
+
   - name: linux-wallpaperengine
     buildsystem: simple
     sources:
@@ -59,6 +92,8 @@ modules:
       - mkdir -p /app/lib/linux-wallpaperengine-kde /app/bin
       - cp -a engine/. /app/lib/linux-wallpaperengine-kde/
       - ln -s ../lib/linux-wallpaperengine-kde/linux-wallpaperengine /app/bin/linux-wallpaperengine
+      # the portable tarball carries the wallpaper editor and its own Qt: flatpak run --command=lwe-editor io.github.WallpaperEngineLover.we_manager
+      - '[ ! -e engine/lwe-editor ] || ln -s ../lib/linux-wallpaperengine-kde/lwe-editor /app/bin/lwe-editor'
 
   - name: we-manager
     buildsystem: simple

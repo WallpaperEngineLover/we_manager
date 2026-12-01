@@ -12,6 +12,7 @@ const unsubscribe = vi.fn<(id: bigint) => Promise<void>>(async () => {})
 
 vi.mock('electron', () => ({ app: { getPath: () => os.tmpdir() } }))
 vi.mock('./config.service', () => ({ getConfiguredBackupPath: () => null }))
+vi.mock('../i18n', () => ({ t: (key: string) => key }))
 vi.mock('../utils/paths', () => ({ getExtraLibraryRoots: () => roots }))
 vi.mock('./display.service', () => ({
   getWallpapersInUse: () => new Set([...onScreen, ...busy])
@@ -26,8 +27,10 @@ vi.mock('./library.service', () => ({
 }))
 
 const { transferWallpapers } = await import('./library-transfer.service')
+const { setLockedRoot } = await import('../utils/workshopLockState')
 
-const win = { isDestroyed: () => false, webContents: { send: vi.fn<() => void>() } } as never
+const send = vi.fn<() => void>()
+const win = { isDestroyed: () => false, webContents: { send } } as never
 
 let tmp = ''
 let target = ''
@@ -61,9 +64,13 @@ beforeEach(() => {
   busy = []
   wallpapers.clear()
   unsubscribe.mockClear()
+  send.mockReset()
 })
 
-afterEach(() => { fs.rmSync(tmp, { recursive: true, force: true }) })
+afterEach(() => {
+  setLockedRoot(null)
+  fs.rmSync(tmp, { recursive: true, force: true })
+})
 
 describe('transferWallpapers', () => {
   it('copies without touching the entry or the original', async () => {
@@ -101,6 +108,31 @@ describe('transferWallpapers', () => {
     expect(result.failed[0].reason).toMatch(/unsubscribing failed/)
     expect(fs.existsSync(src)).toBe(true)
     expect(wallpapers.get('333')!.source).toBe('workshop')
+  })
+
+  it('does not move out of a locked workshop folder, but still copies from it', async () => {
+    const src = path.join(tmp, 'workshop', '666')
+    addWallpaper('666', src, 'workshop')
+    setLockedRoot(path.join(tmp, 'workshop'))
+
+    const moved = await transferWallpapers(['666'], target, 'move', win)
+    expect(moved.failed.map((f) => f.reason)).toEqual(['workshopLock.blocked'])
+    expect(fs.existsSync(path.join(target, '666'))).toBe(false)
+    expect(unsubscribe).not.toHaveBeenCalled()
+
+    expect(await transferWallpapers(['666'], target, 'copy', win)).toMatchObject({ done: 1, failed: [] })
+  })
+
+  it('changes nothing when the folder gets locked while the copy runs', async () => {
+    const src = path.join(tmp, 'workshop', '777')
+    addWallpaper('777', src, 'workshop')
+    send.mockImplementation(() => { setLockedRoot(path.join(tmp, 'workshop')) })
+
+    const result = await transferWallpapers(['777'], target, 'move', win)
+    expect(result.failed.map((f) => f.reason)).toEqual(['workshopLock.blocked'])
+    expect(unsubscribe).not.toHaveBeenCalled()
+    expect(wallpapers.get('777')).toMatchObject({ source: 'workshop', localPath: src })
+    expect(fs.existsSync(src)).toBe(true)
   })
 
   it('refuses to overwrite a different folder and to move what is on a screen', async () => {

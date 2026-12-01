@@ -13,7 +13,7 @@ vi.mock('./config.service', () => ({
   getForgetOnKillAll: () => h.forget,
   getStopPlaylistsOnKillAll: () => h.stopPlaylists
 }))
-vi.mock('./lwe.service', () => ({ killAllLweProcesses: killAll }))
+vi.mock('./lwe-instances', () => ({ killAllLweProcesses: killAll }))
 vi.mock('./display.service', () => ({ forgetAssignments }))
 vi.mock('./playlist-player.service', () => ({
   getPlaybackStates: () => [

@@ -29,7 +29,6 @@ export function parseVideoTime(text: string): number | null {
   return seconds
 }
 
-/** In seconds, no end means up to the end of the video */
 export interface VideoSegment {
   start: number
   end?: number
@@ -54,7 +53,6 @@ export function normalizeVideoSegments(segments: VideoSegment[], duration?: numb
     .sort((a, b) => a.start - b.start)
   for (const segment of sorted) {
     const last = merged[merged.length - 1]
-    // touching parts stay separate rows
     if (!last || (last.end !== undefined && segment.start >= last.end)) {
       merged.push({ ...segment })
     } else if (last.end !== undefined) {
@@ -73,7 +71,6 @@ export function formatVideoSegments(segments: VideoSegment[]): string {
   return segments.map((s) => `${wholeSeconds(s.start)}-${s.end === undefined ? '' : wholeSeconds(s.end)}`).join(',')
 }
 
-/** The one range a video's trim cuts out, null when there is no trim or it plays several parts (an optimize cuts one range) */
 export function trimAsCut(
   meta: { videoSegments?: VideoSegment[]; videoStart?: number; videoEnd?: number },
   duration: number
@@ -82,12 +79,16 @@ export function trimAsCut(
   return cuts.length === 1 ? cuts[0] : null
 }
 
-export function trimmedVideoLength(duration: number, segments: VideoSegment[]): number {
-  if (segments.length === 0) return duration
-  return segments.reduce((sum, s) => sum + Math.max(0, Math.min(s.end ?? duration, duration) - s.start), 0)
+/** the part of a range that lies inside a video of this length */
+export function rangeLength(range: { start: number; end: number }, duration: number): number {
+  return Math.max(0, Math.min(range.end, duration) - range.start)
 }
 
-/** Every part of a video's trim as closed ranges in order, empty without a trim */
+export function trimmedVideoLength(duration: number, segments: VideoSegment[]): number {
+  if (segments.length === 0) return duration
+  return segments.reduce((sum, s) => sum + rangeLength({ start: s.start, end: s.end ?? duration }, duration), 0)
+}
+
 export function trimAsCuts(
   meta: { videoSegments?: VideoSegment[]; videoStart?: number; videoEnd?: number },
   duration: number

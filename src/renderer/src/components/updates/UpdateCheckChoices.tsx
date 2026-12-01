@@ -4,7 +4,6 @@ import { t } from '../../i18n'
 interface UpdateCheckChoicesProps {
   value: UpdateChecks
   onChange: (value: UpdateChecks) => void
-  /** false when the engine comes with the app (Flatpak) */
   showEngine: boolean
 }
 

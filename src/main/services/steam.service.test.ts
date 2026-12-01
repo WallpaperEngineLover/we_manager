@@ -4,6 +4,7 @@ import { encodeBigInts } from '../steam-host-protocol'
 
 class FakeHost extends EventEmitter {
   requests: { id: number; method: string }[] = []
+  answered = new Set<number>()
   kill = vi.fn<() => void>(() => {
     this.emit('exit', null)
   })
@@ -12,6 +13,9 @@ class FakeHost extends EventEmitter {
   }
   answer(id: number, result: unknown): void {
     this.emit('message', encodeBigInts({ id, result }))
+  }
+  report(id: number, progress: unknown): void {
+    this.emit('message', encodeBigInts({ id, progress }))
   }
 }
 
@@ -55,6 +59,7 @@ vi.mock('fs', async (importOriginal) => {
 })
 
 const steam = await import('./steam.service')
+const { resetAuthorThrottle } = await import('./steam-author')
 
 const window = {
   isDestroyed: () => false,
@@ -98,12 +103,62 @@ describe('a Steam request that never answers', () => {
   })
 })
 
+describe('a Steam call that reports progress (an upload)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    steam.bindSteamToWindow(window)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  async function startUpload(onProgress: (value: unknown) => void): Promise<{ host: FakeHost; id: number; done: Promise<unknown> }> {
+    const known = new Set(hosts.flatMap((h) => h.requests.filter((r) => r.method === 'uploadItem')))
+    const done = steam.steamCallWithProgress('uploadItem', [1n, {}, 431960], onProgress)
+    // a host from an earlier test may still be connected, a new one has to be initialised first
+    await vi.waitFor(() => {
+      const fresh = hosts.find((h) => h.requests.some((r) => r.method === 'init' && !h.answered.has(r.id)))
+      if (fresh) {
+        fresh.answered.add(fresh.requests.find((r) => r.method === 'init')!.id)
+        fresh.answer(fresh.requests.find((r) => r.method === 'init')!.id, null)
+      }
+      expect(hosts.some((h) => h.requests.some((r) => r.method === 'uploadItem' && !known.has(r)))).toBe(true)
+    })
+    const host = hosts.find((h) => h.requests.some((r) => r.method === 'uploadItem' && !known.has(r)))!
+    const request = host.requests.find((r) => r.method === 'uploadItem' && !known.has(r))!
+    return { host, id: request.id, done }
+  }
+
+  it('lives longer than a plain call while it keeps reporting, and returns the result', async () => {
+    const seen: unknown[] = []
+    const { host, id, done } = await startUpload((value) => seen.push(value))
+    for (let minute = 1; minute <= 5; minute++) {
+      await vi.advanceTimersByTimeAsync(50_000)
+      host.report(id, { status: 3, progress: BigInt(minute), total: 5n })
+    }
+    host.answer(id, { itemId: 9n, needsToAcceptAgreement: false })
+    expect(await done).toEqual({ itemId: 9n, needsToAcceptAgreement: false })
+    expect(seen).toHaveLength(5)
+    expect(host.kill).not.toHaveBeenCalled()
+  })
+
+  it('gives up and drops the host when it stops reporting', async () => {
+    const { host, done } = await startUpload(() => {})
+    const failure = done.then(() => new Error('answered'), (err: Error) => err)
+    await vi.advanceTimersByTimeAsync(119_000)
+    expect(host.kill).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect((await failure).message).toMatch(/timed out/)
+    expect(host.kill).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('author lookups under a Steam rate limit', () => {
   const xml = '<steamID><![CDATA[Maker]]></steamID><avatarFull><![CDATA[https://x/a.jpg]]></avatarFull>'
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    steam.resetAuthorThrottle()
+    resetAuthorThrottle()
   })
   afterEach(() => {
     vi.useRealTimers()

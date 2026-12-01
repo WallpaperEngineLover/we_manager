@@ -28,9 +28,9 @@ function launchCommand(): string[] {
   return needsNoSandbox(exe) ? [exe, '--no-sandbox'] : [exe]
 }
 
-/** Only the .deb's chrome-sandbox is setuid root, the others abort at login where unprivileged user namespaces are restricted */
+/** Only the .deb's chrome-sandbox is setuid root; the AppImage's AppRun adds the flag itself where user namespaces are refused */
 function needsNoSandbox(exe: string): boolean {
-  if (process.env.APPIMAGE) return true
+  if (process.env.APPIMAGE) return false
   try {
     const st = fs.statSync(path.join(path.dirname(exe), 'chrome-sandbox'))
     return !(st.uid === 0 && (st.mode & 0o4000) !== 0)
@@ -77,14 +77,11 @@ export function setAutostartEnabled(enabled: boolean, minimized: boolean): void 
   fs.writeFileSync(filePath, contents, 'utf8')
 }
 
-/** null when the session runs the .desktop entry itself */
-
 export function getCompositorAutostartLine(): string | null {
   if (!isAutostartSupported()) return null
   return compositorAutostartLine(detectDesktopEnv(), launchCommand())
 }
 
-/** Rewrites the entry when the app moved since autostart was saved */
 export function refreshAutostartExec(minimized: boolean): void {
   if (!isAutostartSupported()) return
   try {

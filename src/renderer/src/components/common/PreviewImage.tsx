@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import clsx from 'clsx'
 import { useConfig } from '../../hooks/queries'
 
@@ -102,20 +102,16 @@ export default function PreviewImage({ src, alt, className }: { src: string; alt
   return <HoverAnimatedImage key={src} src={src} alt={alt} className={className} />
 }
 
-function HoverAnimatedImage({ src, alt, className }: { src: string; alt: string; className?: string }) {
-  const wrapRef = useRef<HTMLDivElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const [nearViewport, setNearViewport] = useState(false)
-  const [live, setLive] = useState(false)
-  const [liveLoaded, setLiveLoaded] = useState(false)
-
+// true once the element has come within 300px of the viewport, then it stays true
+function useNearViewport(ref: RefObject<HTMLElement | null>): boolean {
+  const [near, setNear] = useState(false)
   useEffect(() => {
-    const el = wrapRef.current
+    const el = ref.current
     if (!el) return
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {
-          setNearViewport(true)
+          setNear(true)
           observer.disconnect()
         }
       },
@@ -123,10 +119,14 @@ function HoverAnimatedImage({ src, alt, className }: { src: string; alt: string;
     )
     observer.observe(el)
     return () => { observer.disconnect() }
-  }, [])
+  }, [ref])
+  return near
+}
 
+// paints the first frame of the picture into the canvas and keeps it fitted when the canvas is resized
+function useStillFrame(canvasRef: RefObject<HTMLCanvasElement | null>, src: string, enabled: boolean): void {
   useEffect(() => {
-    if (!nearViewport) return
+    if (!enabled) return
     const canvas = canvasRef.current
     if (!canvas) return
     let cancelled = false
@@ -151,17 +151,22 @@ function HoverAnimatedImage({ src, alt, className }: { src: string; alt: string;
       resize?.disconnect()
       bitmap?.close()
     }
-  }, [nearViewport, src])
+  }, [canvasRef, enabled, src])
+}
 
+// true while the pointer rests on the card (or the page is visible), the picture then plays
+function useHoverPlay(ref: RefObject<HTMLElement | null>) {
+  const [live, setLive] = useState(false)
+  const [loaded, setLoaded] = useState(false)
   useEffect(() => {
-    const card = wrapRef.current?.closest<HTMLElement>('[data-preview-hover]') ?? wrapRef.current
+    const card = ref.current?.closest<HTMLElement>('[data-preview-hover]') ?? ref.current
     if (!card) return
     let timer: ReturnType<typeof setTimeout> | null = null
     const stop = (): void => {
       if (timer) clearTimeout(timer)
       timer = null
       setLive(false)
-      setLiveLoaded(false)
+      setLoaded(false)
     }
     const enter = (): void => {
       if (timer) clearTimeout(timer)
@@ -179,7 +184,16 @@ function HoverAnimatedImage({ src, alt, className }: { src: string; alt: string;
       card.removeEventListener('pointerleave', stop)
       document.removeEventListener('visibilitychange', visibility)
     }
-  }, [])
+  }, [ref])
+  return { live, loaded, markLoaded: () => { setLoaded(true) } }
+}
+
+function HoverAnimatedImage({ src, alt, className }: { src: string; alt: string; className?: string }) {
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const nearViewport = useNearViewport(wrapRef)
+  useStillFrame(canvasRef, src, nearViewport)
+  const { live, loaded: liveLoaded, markLoaded } = useHoverPlay(wrapRef)
 
   return (
     <div ref={wrapRef} className={clsx('relative h-full w-full', className)} role="img" aria-label={alt}>
@@ -189,7 +203,7 @@ function HoverAnimatedImage({ src, alt, className }: { src: string; alt: string;
           src={src}
           alt=""
           draggable={false}
-          onLoad={() => { setLiveLoaded(true) }}
+          onLoad={markLoaded}
           className={clsx(
             'absolute inset-0 h-full w-full object-cover transition-opacity duration-150',
             liveLoaded ? 'opacity-100' : 'opacity-0'

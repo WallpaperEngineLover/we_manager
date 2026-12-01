@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { Gauge } from 'lucide-react'
 import { MAX_LOADER_THREADS, clampLoaderThreads } from '@shared/loader'
-import Toggle from '../common/Toggle'
+import ToggleRow from '../common/ToggleRow'
 import { useConfigSection } from '../../hooks/queries'
 import { t } from '../../i18n'
+import { blurOnEnter } from '../../utils/dom'
 
 export default function LoaderSettings() {
   const [loader, change] = useConfigSection(
@@ -26,24 +27,23 @@ export default function LoaderSettings() {
     <div>
       <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">{t('settings.loader')}</label>
       <p className="mt-1 text-xs text-gray-600">{t('settings.loaderHint')}</p>
-      <label className="mt-3 flex items-center gap-3 cursor-pointer">
-        <Toggle on={loader.textures} onClick={() => { change({ textures: !loader.textures }); }} />
+      <ToggleRow on={loader.textures} onToggle={() => { change({ textures: !loader.textures }) }}>
         <span className="flex items-center gap-2 text-sm text-gray-300">
           <Gauge size={16} />
           {t('settings.loaderTextures')}
         </span>
-      </label>
-      <label className="mt-3 flex items-center gap-3 cursor-pointer" title={workersOff ? t('settings.loaderNeedsTextures') : undefined}>
-        <Toggle
-          on={loader.shaders && !workersOff}
-          disabled={workersOff}
-          onClick={() => { change({ shaders: !loader.shaders }); }}
-        />
+      </ToggleRow>
+      <ToggleRow
+        on={loader.shaders && !workersOff}
+        onToggle={() => { change({ shaders: !loader.shaders }) }}
+        disabled={workersOff}
+        title={workersOff ? t('settings.loaderNeedsTextures') : undefined}
+      >
         <span className="flex items-center gap-2 text-sm text-gray-300">
           <Gauge size={16} />
           {t('settings.loaderShaders')}
         </span>
-      </label>
+      </ToggleRow>
       <div className="mt-3" title={workersOff ? t('settings.loaderNeedsTextures') : undefined}>
         <label className="block text-xs text-gray-400 mb-1">{t('settings.loaderThreads')}</label>
         <input
@@ -54,7 +54,7 @@ export default function LoaderSettings() {
           disabled={workersOff}
           onChange={(e) => { setThreadsText(e.target.value) }}
           onBlur={commitThreads}
-          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+          onKeyDown={blurOnEnter}
           className="w-28 rounded-lg bg-fg/5 px-3 py-2 text-sm text-gray-200 outline-none focus:ring-1 focus:ring-accent-500 disabled:opacity-50"
         />
       </div>

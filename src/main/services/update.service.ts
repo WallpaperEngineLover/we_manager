@@ -1,7 +1,7 @@
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { app, type BrowserWindow } from 'electron'
+import { app } from 'electron'
 import { IpcChannels } from '@shared/ipc-channels'
 import { APP_RELEASE_REPO, LWE_RELEASE_REPO } from '@shared/constants'
 import { compareVersions, isNewerVersion, parseVersion } from '@shared/updates'
@@ -19,16 +19,17 @@ import { isFlatpak } from '../utils/flatpak'
 import { download, fetchLatestRelease, fetchReleaseByTag, fetchReleases, isVersionTag, verifyAsset, type GithubRelease } from '../utils/github'
 import { owningPackage, packageVersion } from '../utils/packages'
 import { isCommandAvailable, runningAppImage } from '../utils/platform'
+import { elevateCommand } from '../utils/elevate'
 import { relaunchApp } from '../utils/relaunch'
 import { getDismissedUpdates, getUpdateChecks, setDismissedUpdates, setUpdateChecks } from './config.service'
-import { getLweStatus } from './lwe.service'
+import { getLweStatus } from './lwe-binary'
 import { execFileAsync } from '../utils/exec'
+import { getMainWindow, sendToRenderer } from '../utils/notifyWindow'
 
 const FIRST_CHECK_DELAY_MS = 15_000
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 const TICK_MS = 30 * 60 * 1000
 
-let win: BrowserWindow | null = null
 let appInstall: AppInstallKind | undefined
 let appRelease: GithubRelease | null = null
 let engineRelease: GithubRelease | null = null
@@ -65,7 +66,6 @@ function appUpdate(): AvailableUpdate | null {
   return releaseInfo(appRelease, app.getVersion())
 }
 
-/** /nix/store/<hash>-linux-wallpaperengine-kde-0.8.0/bin/... */
 function nixVersion(real: string): string | undefined {
   return /^\/nix\/store\/[^/]*?-(\d+(?:\.\d+)+)\//.exec(real)?.[1]
 }
@@ -104,7 +104,7 @@ function evaluateEngine(): void {
       if (isNewerVersion(engineRelease.tag_name, version)) update = releaseInfo(engineRelease, version)
     } else {
       let builtAt = 0
-      try { builtAt = fs.statSync(real).mtimeMs } catch { /* treat as old */ }
+      try { builtAt = fs.statSync(real).mtimeMs } catch { }
       if (builtAt < Date.parse(engineRelease.published_at)) update = releaseInfo(engineRelease, null)
     }
   }
@@ -113,7 +113,6 @@ function evaluateEngine(): void {
 
 export function getUpdateStatus(): UpdateStatus {
   appInstall ??= detectAppInstall()
-  // needed before any check ran (setup screen, checks off)
   if (!engine) evaluateEngine()
   const { install, managedBy, version, update } = engine!
   return {
@@ -136,10 +135,9 @@ export function getUpdateStatus(): UpdateStatus {
 }
 
 function push(): void {
-  if (win && !win.isDestroyed()) win.webContents.send(IpcChannels.EVENT_UPDATE_STATUS, getUpdateStatus())
+  if (getMainWindow()) sendToRenderer(IpcChannels.EVENT_UPDATE_STATUS, getUpdateStatus())
 }
 
-/** manual: look at everything whatever the automatic checks are set to */
 export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
   const checks: UpdateChecks | null = manual ? { app: true, engine: true } : getUpdateChecks()
   if (checking || !checks) return getUpdateStatus()
@@ -180,7 +178,6 @@ export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
   return getUpdateStatus()
 }
 
-/** After an engine install, build or removal, without asking GitHub again */
 export function refreshEngineUpdate(): void {
   evaluateEngine()
   push()
@@ -192,7 +189,6 @@ export function setUpdateChecksAndCheck(checks: UpdateChecks): UpdateStatus {
   return getUpdateStatus()
 }
 
-/** Brings dismissed notices back */
 export function checkNow(): Promise<UpdateStatus> {
   snoozed = {}
   setDismissedUpdates({})
@@ -249,7 +245,7 @@ async function installDeb(release: GithubRelease): Promise<void> {
     const command = isCommandAvailable('apt-get')
       ? ['apt-get', 'install', '-y', ...(downgrade ? ['--allow-downgrades'] : []), file]
       : ['dpkg', '-i', file]
-    const elevate = isCommandAvailable('pkexec') ? 'pkexec' : 'sudo'
+    const elevate = elevateCommand()
     try {
       await execFileAsync(elevate, command, { timeout: 600_000, maxBuffer: 10 * 1024 * 1024 })
     } catch (err) {
@@ -279,7 +275,6 @@ export async function listVersions(target: UpdateTarget, usable?: (release: Gith
     .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
 }
 
-/** Without a tag: the pending update. With one: that release, newer or older than the running version */
 export async function installAppUpdate(tag?: string): Promise<UpdateStatus> {
   if (appProgress?.stage === 'downloading' || appProgress?.stage === 'installing') return getUpdateStatus()
   if (tag !== undefined && (typeof tag !== 'string' || !isVersionTag(tag))) {
@@ -318,8 +313,7 @@ function checkDue(): boolean {
   return !!checks && (checks.app || checks.engine) && (checkedAt === null || Date.now() - checkedAt >= CHECK_INTERVAL_MS)
 }
 
-export function initUpdates(window: BrowserWindow): void {
-  win = window
+export function initUpdates(): void {
   setTimeout(() => {
     if (checkDue()) void checkForUpdates()
   }, FIRST_CHECK_DELAY_MS)

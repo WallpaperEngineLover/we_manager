@@ -1,5 +1,5 @@
-import { useState } from 'react'
 import { Check, Copy } from 'lucide-react'
+import { useTransientFlag } from '../../hooks/useTransientFlag'
 import { t } from '../../i18n'
 
 interface Props {
@@ -8,7 +8,7 @@ interface Props {
 }
 
 export default function CopyField({ text, label }: Props) {
-  const [copied, setCopied] = useState(false)
+  const [copied, flashCopied] = useTransientFlag(1500)
 
   async function copy() {
     try {
@@ -16,8 +16,7 @@ export default function CopyField({ text, label }: Props) {
     } catch {
       return
     }
-    setCopied(true)
-    setTimeout(() => { setCopied(false) }, 1500)
+    flashCopied()
   }
 
   return (

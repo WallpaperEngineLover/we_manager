@@ -1,14 +1,19 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import type { BrowserWindow } from 'electron'
-import { IpcChannels } from '@shared/ipc-channels'
+import { sendInstallProgress } from '../utils/notifyWindow'
 import { LWE_RELEASE_REPO } from '@shared/constants'
 import type { LweInstallProgress, LwePrebuiltTarget } from '@shared/types'
-import { isCommandAvailable } from '../utils/platform'
+import { isCommandAvailable, detectDesktopEnv } from '../utils/platform'
+import { installCommand, PACKAGE_MANAGERS } from '../utils/packageManager'
+import { elevateCommand } from '../utils/elevate'
 import { getLwePrebuiltDir } from '../utils/paths'
 import { isFlatpak } from '../utils/flatpak'
 import { downloadVerified, fetchLatestRelease, fetchReleaseByTag, isVersionTag, type GithubRelease } from '../utils/github'
-import { buildCleanBuildEnv, isOstreeSystem, pacmanHasSyncDatabases, parseOsReleaseIds, readPrebuiltRelease, resetLweDetection } from './lwe.service'
+import { buildCleanBuildEnv } from './lwe-install'
+import { readPrebuiltRelease } from './lwe-binary'
+import { resetLweDetection } from './lwe-features'
+import { isOstreeSystem, needsSyncDatabase, readOsRelease } from './lwe-deps'
 import { t } from '../i18n'
 import { execFileAsync } from '../utils/exec'
 
@@ -36,6 +41,9 @@ const RUNTIME_DEPS_UBUNTU = [
   'libnss3', 'libatk1.0-0t64', 'libatk-bridge2.0-0t64', 'libcups2t64', 'libxcomposite1', 'libxdamage1',
   'libgbm1', 'libxkbcommon0', 'libasound2t64', 'libpango-1.0-0', 'libcairo2',
   'libvulkan1', 'libxi6', 'libxxf86vm1', 'libxinerama1', 'libxcursor1', 'libxrender1', 'libxext6', 'libxfixes3',
+  // the editor's Qt 6 (names checked against Ubuntu 24.04's archive)
+  'libqt6core6t64', 'libqt6gui6t64', 'libqt6widgets6t64', 'libqt6openglwidgets6t64', 'libqt6opengl6t64',
+  'libqt6dbus6t64', 'qt6-qpa-plugins', 'qt6-wayland', 'libxkbcommon-x11-0', 'libxcb-cursor0',
   // V8 for scene scripts
   'libnode109'
 ]
@@ -45,7 +53,9 @@ const RUNTIME_DEPS_ARCH = [
   'nss', 'nspr', 'atk', 'at-spi2-core', 'libcups', 'avahi', 'pango', 'cairo', 'gdk-pixbuf2', 'glib2', 'dbus',
   'libdrm', 'mesa', 'libglvnd', 'vulkan-icd-loader', 'wayland', 'libxkbcommon', 'alsa-lib', 'libpulse',
   'libx11', 'libxcomposite', 'libxdamage', 'libxext', 'libxfixes', 'libxi', 'libxinerama', 'libxrandr',
-  'libxrender', 'libxcursor', 'libxxf86vm', 'libxcb', 'libffi', 'libthai', 'pixman', 'systemd-libs', 'util-linux-libs'
+  'libxrender', 'libxcursor', 'libxxf86vm', 'libxcb', 'libffi', 'libthai', 'pixman', 'systemd-libs', 'util-linux-libs',
+  // the editor's xcb platform plugin
+  'libxkbcommon-x11'
 ]
 
 // each entry lists the names across Debian and its derivatives, the first one the archive knows is installed (t64 renames)
@@ -57,7 +67,9 @@ const RUNTIME_DEPS_DEBIAN: string[][] = [
   ['libvulkan1'], ['libwayland-client0'], ['libwayland-cursor0'], ['libwayland-egl1'], ['libxkbcommon0'],
   ['libasound2t64', 'libasound2'], ['libpulse0'], ['libx11-6'], ['libxcomposite1'], ['libxdamage1'],
   ['libxext6'], ['libxfixes3'], ['libxi6'], ['libxinerama1'], ['libxrandr2'], ['libxrender1'], ['libxcursor1'],
-  ['libxxf86vm1'], ['libxcb1'], ['libthai0']
+  ['libxxf86vm1'], ['libxcb1'], ['libthai0'],
+  // the editor's xcb platform plugin
+  ['libxkbcommon-x11-0'], ['libxcb-glx0'], ['libxcb-randr0'], ['libxcb-xkb1'], ['libxcb-sync1']
 ]
 
 /** pacman -T prints the requirements nothing installed satisfies and exits with 127 */
@@ -96,18 +108,6 @@ async function absentDebianPackages(entries: string[][]): Promise<string[]> {
   return absent
 }
 
-function readOsRelease(): Record<string, string> {
-  const fields: Record<string, string> = {}
-  try {
-    for (const line of fs.readFileSync('/etc/os-release', 'utf8').split('\n')) {
-      const match = /^([A-Z_]+)=(.*)$/.exec(line.trim())
-      if (match) fields[match[1]] = match[2].replace(/^["']|["']$/g, '')
-    }
-  } catch { }
-  return fields
-}
-
-/** e.g. "2.39" */
 function glibcVersion(): string | undefined {
   const header = (process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined)?.header
   return header?.glibcVersionRuntime
@@ -123,8 +123,7 @@ function versionAtLeast(version: string, minimum: string): boolean {
 }
 
 function detectPrebuiltDistro(): PrebuiltDistro | undefined {
-  const release = readOsRelease()
-  const ids = [release.ID, ...(release.ID_LIKE ?? '').split(/\s+/)].filter(Boolean)
+  const { fields: release, ids } = readOsRelease()
   if (!isOstreeSystem()) {
     // Mint 22 and Pop!_OS 24.04 are built on noble
     if (release.UBUNTU_CODENAME === 'noble' || (release.ID === 'ubuntu' && release.VERSION_ID === '24.04')) {
@@ -142,7 +141,7 @@ function assetName(variant: string, distro: PrebuiltDistro): string {
 }
 
 function isKdeSession(): boolean {
-  return (process.env.XDG_CURRENT_DESKTOP ?? '').split(':').some(d => d.toUpperCase() === 'KDE')
+  return detectDesktopEnv() === 'kde'
 }
 
 export function getPrebuiltTarget(): LwePrebuiltTarget {
@@ -170,7 +169,6 @@ export function getPrebuiltTarget(): LwePrebuiltTarget {
   }
 }
 
-/** Whether a release has a build for this system, the distribution one or the portable fallback */
 export function hasPrebuiltAsset(release: GithubRelease): boolean {
   const target = getPrebuiltTarget()
   if (!target.supported || !target.asset) return false
@@ -200,7 +198,6 @@ function manualInstallError(missing: string[]): Error {
 
 /** true when layered with rpm-ostree, which needs a reboot */
 async function installMissingLibraries(distro: PrebuiltDistro, missing: string[]): Promise<boolean> {
-  const ids = parseOsReleaseIds(fs.existsSync('/etc/os-release') ? fs.readFileSync('/etc/os-release', 'utf8') : '')
   const bySoname = missing.map(soname => `${soname}()(64bit)`)
   if (isOstreeSystem()) {
     // --allow-inactive: a provider may already be in the base image
@@ -208,35 +205,32 @@ async function installMissingLibraries(distro: PrebuiltDistro, missing: string[]
       { timeout: 1_200_000, maxBuffer: 10 * 1024 * 1024 })
     return true
   }
-  const elevate = isCommandAvailable('pkexec') ? 'pkexec' : 'sudo'
-  let command: string[]
+  const elevate = elevateCommand()
+  const system = readOsRelease().distro
+  let command: string[] | undefined
   if (distro === 'ubuntu-24.04') {
     const absent = await absentDebianPackages(RUNTIME_DEPS_UBUNTU.map(name => [name]))
     if (absent.length === 0) throw manualInstallError(missing)
-    command = ['apt-get', 'install', '-y', ...absent]
-  } else if (ids.includes('fedora') && isCommandAvailable('dnf')) {
-    command = ['dnf', 'install', '-y', ...bySoname]
-  } else if ((ids.includes('suse') || ids.includes('opensuse')) && isCommandAvailable('zypper')) {
-    command = ['zypper', '--non-interactive', 'install', ...bySoname]
-  } else if (ids.includes('arch') && isCommandAvailable('pacman')) {
-    // only what is absent: asking for installed ones would pull newer versions of core packages (a partial upgrade)
-    const absent = await absentPacmanPackages(RUNTIME_DEPS_ARCH)
-    if (absent.length === 0) throw manualInstallError(missing)
-    command = ['pacman', pacmanHasSyncDatabases() ? '-S' : '-Sy', '--noconfirm', '--needed', ...absent]
-  } else if (ids.includes('debian') && isCommandAvailable('apt-get')) {
-    const absent = await absentDebianPackages(RUNTIME_DEPS_DEBIAN)
-    if (absent.length === 0) throw manualInstallError(missing)
-    command = ['apt-get', 'install', '-y', ...absent]
-  } else {
-    throw manualInstallError(missing)
+    command = installCommand('debian', absent)
+  } else if (system !== 'unknown' && isCommandAvailable(PACKAGE_MANAGERS[system].bin)) {
+    let packages = bySoname
+    if (system === 'arch') {
+      // only what is absent: asking for installed ones would pull newer versions of core packages (a partial upgrade)
+      packages = await absentPacmanPackages(RUNTIME_DEPS_ARCH)
+    } else if (system === 'debian') {
+      packages = await absentDebianPackages(RUNTIME_DEPS_DEBIAN)
+    }
+    if (packages.length === 0) throw manualInstallError(missing)
+    command = installCommand(system, packages, { syncDatabase: needsSyncDatabase(system) })
   }
+  if (!command) throw manualInstallError(missing)
   await execFileAsync(elevate, command, { timeout: 600_000, maxBuffer: 10 * 1024 * 1024 })
   return false
 }
 
 export async function installLwePrebuilt(win: BrowserWindow, tag?: string): Promise<void> {
   const send = (progress: LweInstallProgress) => {
-    win.webContents.send(IpcChannels.EVENT_LWE_INSTALL_PROGRESS, progress)
+    sendInstallProgress(win, progress)
   }
 
   const installDir = getLwePrebuiltDir()

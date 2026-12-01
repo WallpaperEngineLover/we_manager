@@ -103,6 +103,15 @@ describe('backupWallpaper', () => {
     expect(await backup.backupMatchesSource(source, dir)).toBe(true)
   })
 
+  it('does not carry the read-only mode of a locked workshop folder over to the copy', async () => {
+    fs.chmodSync(path.join(source, 'scene.pkg'), 0o444)
+    fs.chmodSync(path.join(source, 'materials/a.tex'), 0o444)
+    const dir = await backup.backupWallpaper('123', source, win)
+    expect(fs.statSync(path.join(dir, 'scene.pkg')).mode & 0o777).toBe(0o644)
+    expect(fs.statSync(path.join(dir, 'materials/a.tex')).mode & 0o200).toBe(0o200)
+    expect(await backup.backupMatchesSource(source, dir)).toBe(true)
+  })
+
   it('replaces a corrupted backup', async () => {
     const dir = await backup.backupWallpaper('123', source, win)
     fs.writeFileSync(path.join(dir, 'materials/a.tex'), 'aaab')
@@ -248,6 +257,21 @@ describe('removeBackup', () => {
     expect(fs.existsSync(dir)).toBe(false)
     expect(fs.existsSync(source)).toBe(true)
     expect(wallpapers.get('123')?.backedUp).toBe(false)
+  })
+
+  it('keeps the folder and the entry while the workshop folder is locked', async () => {
+    const { setLockedRoot } = await import('../utils/workshopLockState')
+    const dir = path.join(backupRoot, '55')
+    writeFiles(dir, { 'project.json': '{}' })
+    wallpapers.set('55', { ...base, id: '55', source: 'workshop', localPath: source, backedUp: true, backupDir: dir })
+    setLockedRoot(backupRoot)
+    try {
+      await expect(backup.removeBackup('55')).rejects.toThrow(/locked/)
+    } finally {
+      setLockedRoot(null)
+    }
+    expect(fs.existsSync(dir)).toBe(true)
+    expect(wallpapers.get('55')?.backedUp).toBe(true)
   })
 
   it('never deletes a folder outside the backup folder', async () => {

@@ -4,7 +4,7 @@ import type { FavoriteFailure, FavoriteStatus } from '@shared/types'
 import { useToast } from '../components/common/Toast'
 import { t } from '../i18n'
 
-const FAVORITE_IDS_KEY = ['steam-favorite-ids']
+export const FAVORITE_IDS_KEY = ['steam-favorite-ids']
 export const FAVORITE_STATUS_KEY = ['steam-favorite-status']
 
 const NO_STATUS: FavoriteStatus = { failed: {}, checking: [] }
@@ -46,7 +46,6 @@ function useRecordFavorites(): (ids: string[], add: boolean) => void {
   )
 }
 
-// failures go to onError, else a toast
 export function useFavoriteAction(onError?: (message: string) => void) {
   const { showToast } = useToast()
   const recordFavorites = useRecordFavorites()

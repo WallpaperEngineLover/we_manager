@@ -22,7 +22,7 @@ vi.mock('../utils/flatpak', () => ({
     return h.hostPids.shift()
   })
 }))
-vi.mock('./lwe.service', () => ({ getRunningInstances: () => [], isLweRunning: () => false }))
+vi.mock('./lwe-instances', () => ({ getRunningInstances: () => [], isLweRunning: () => false }))
 vi.mock('./profile.service', () => ({ captureScreens: () => ({}) }))
 vi.mock('./library.service', () => ({ getWallpaper: () => undefined }))
 vi.mock('./rule-actions.service', () => ({ actionScreens: () => [], runAction: async () => {}, runScreenAction: async () => {} }))
@@ -42,7 +42,7 @@ async function start(rules: unknown[]) {
   h.rules = rules
   const flatpak = await import('../utils/flatpak')
   const service = await import('./app-rules.service')
-  service.initAppRules({ isDestroyed: () => false, webContents: { send: () => {} } } as never)
+  service.initAppRules()
   const audio = await import('../utils/audio-activity')
   return { lookup: vi.mocked(flatpak.hostPidOf), audioCheck: vi.mocked(audio.isAudioPlaying) }
 }

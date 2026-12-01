@@ -44,16 +44,13 @@ const matching = (): number => {
   try {
     return Number(execFileSync('pgrep', ['-f', '-c', LWE_PROCESS_PATTERN]).toString().trim())
   } catch {
-    return 0 // exit 1: nothing matched
+    return 0
   }
 }
 
-// the same pattern goes to pkill: POSIX ERE, matched against a space joined command line
 describe('LWE_PROCESS_PATTERN with pkill', () => {
   it.skipIf(process.platform !== 'linux')('matches the engines and none of the others', () => {
-    // engines of the machine running the test are in the count already
     const before = matching()
-    // sleeps under a command line of our choosing
     const children = [...engines, ...others.filter((line) => line && !line.startsWith('flatpak-spawn'))].map((line) =>
       spawn('bash', ['-c', 'exec -a "$0" sleep 30', line], { stdio: 'ignore' })
     )

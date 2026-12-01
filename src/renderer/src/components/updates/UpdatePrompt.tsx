@@ -2,27 +2,24 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
 import { UPDATE_STATUS_KEY, useUpdateStatus } from '../../hooks/queries'
+import { useBusy } from '../../hooks/useBusy'
 import UpdateCheckChoices from './UpdateCheckChoices'
 import { t } from '../../i18n'
 
-/** Asked once for installs that were set up before update checks existed */
 export default function UpdatePrompt() {
   const status = useUpdateStatus()
   const queryClient = useQueryClient()
   const [checks, setChecks] = useState({ app: true, engine: true })
-  const [saving, setSaving] = useState(false)
+  const [saving, runSave] = useBusy()
 
   if (!status || status.checks !== null) return null
   const showEngine = status.engineInstall !== 'bundled'
 
-  async function save() {
-    setSaving(true)
-    try {
+  function save() {
+    return runSave(async () => {
       const next = await window.electronAPI.updates.setChecks({ app: checks.app, engine: showEngine && checks.engine })
       queryClient.setQueryData(UPDATE_STATUS_KEY, next)
-    } finally {
-      setSaving(false)
-    }
+    })
   }
 
   return (

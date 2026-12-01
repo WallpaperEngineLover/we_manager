@@ -13,6 +13,10 @@ const {
   hasStatusNotifierHost,
   parseHyprctlMonitors,
   parseKscreenMirrors,
+  parseKscreenOutputs,
+  parseMutterConnectors,
+  parseWlrRandr,
+  parseXrandrConnected,
   parseNameHasOwner,
   parseNiriOutputs,
   parseSwayOutputs,
@@ -224,5 +228,24 @@ describe('parseKscreenMirrors', () => {
   it('returns nothing for output it cannot read', () => {
     expect(parseKscreenMirrors('not json')).toEqual([])
     expect(parseKscreenMirrors('{}')).toEqual([])
+  })
+})
+
+describe('screen list parsers', () => {
+  it('reads wlr-randr names from the unindented lines', () => {
+    expect(parseWlrRandr('DP-1 "Dell"\n  Modes:\n    1920x1080\nHDMI-A-1 "LG"\n  Enabled: yes\n')).toEqual(['DP-1', 'HDMI-A-1'])
+  })
+
+  it('reads kscreen-doctor names without colour codes', () => {
+    expect(parseKscreenOutputs('\x1b[01;32mOutput: \x1b[0m1 DP-2 enabled\nOutput: 2 HDMI-A-1 enabled\nother')).toEqual(['DP-2', 'HDMI-A-1'])
+  })
+
+  it('reads Mutter connectors once each', () => {
+    const tuple = "(('DP-1', 'DEL', 'U2720Q', '123'), [], {}), (('DP-1', 'DEL', 'U2720Q', '123'), [], {})"
+    expect(parseMutterConnectors(tuple)).toEqual(['DP-1'])
+  })
+
+  it('reads connected xrandr outputs only', () => {
+    expect(parseXrandrConnected('Screen 0: minimum\nDP-1 connected primary 1920x1080+0+0\nHDMI-1 disconnected\n')).toEqual(['DP-1'])
   })
 })

@@ -16,7 +16,16 @@ vi.mock('electron-store', () => ({
   }
 }))
 
-import { clearAssignment, getAssignments, isSplitActive, markSplitActive, setAssignment } from './wallpaper-state.service'
+import {
+  clearAssignment,
+  getAssignments,
+  getSpanGroups,
+  isSplitActive,
+  markSplitActive,
+  setAssignment,
+  setSpanAssignment,
+  spanGroupOf
+} from './wallpaper-state.service'
 
 beforeEach(() => {
   clearAssignment()
@@ -75,5 +84,54 @@ describe('split flag', () => {
     clearAssignment()
 
     expect(writes).not.toContain('splitActive')
+  })
+})
+
+describe('span groups', () => {
+  beforeEach(() => {
+    clearAssignment()
+  })
+
+  it('give every screen of the group the wallpaper and remember the group', () => {
+    setSpanAssignment(['DP-1', 'DP-2'], 'w1')
+    expect(getAssignments()).toEqual({ 'DP-1': 'w1', 'DP-2': 'w1' })
+    expect(getSpanGroups()).toEqual({ 'DP-1': ['DP-1', 'DP-2'] })
+    expect(spanGroupOf('DP-2')).toEqual(['DP-1', 'DP-2'])
+    expect(spanGroupOf('DP-3')).toBeNull()
+  })
+
+  it('end for all its screens when one of them takes a single wallpaper', () => {
+    setSpanAssignment(['DP-1', 'DP-2'], 'w1')
+    setAssignment('DP-2', 'w2')
+    expect(getAssignments()).toEqual({ 'DP-2': 'w2' })
+    expect(getSpanGroups()).toEqual({})
+  })
+
+  it('end for all its screens when one of them is cleared', () => {
+    setSpanAssignment(['DP-1', 'DP-2'], 'w1')
+    setAssignment('DP-3', 'w3')
+    clearAssignment('DP-1')
+    expect(getAssignments()).toEqual({ 'DP-3': 'w3' })
+    expect(getSpanGroups()).toEqual({})
+  })
+
+  it('leave the screens next to them alone', () => {
+    setAssignment('DP-3', 'w3')
+    setSpanAssignment(['DP-1', 'DP-2'], 'w1')
+    expect(getAssignments()).toEqual({ 'DP-1': 'w1', 'DP-2': 'w1', 'DP-3': 'w3' })
+  })
+
+  it('are replaced by a new group that shares a screen', () => {
+    setSpanAssignment(['DP-1', 'DP-2'], 'w1')
+    setSpanAssignment(['DP-2', 'DP-3'], 'w2')
+    expect(getAssignments()).toEqual({ 'DP-2': 'w2', 'DP-3': 'w2' })
+    expect(getSpanGroups()).toEqual({ 'DP-2': ['DP-2', 'DP-3'] })
+  })
+
+  it('are all dropped when the shared screen takes a wallpaper', () => {
+    setSpanAssignment(['DP-1', 'DP-2'], 'w1')
+    setAssignment('*', 'w2')
+    expect(getAssignments()).toEqual({ '*': 'w2' })
+    expect(getSpanGroups()).toEqual({})
   })
 })

@@ -15,7 +15,17 @@ vi.mock('./config.service', () => ({
   getLweCmakeArgs: () => null,
   getAudioScreen: () => null,
   getAmbientVolume: () => null,
-  getLeds: () => ({ enabled: false, server: '127.0.0.1:6742', brightness: 100, boost: true, reduceFps: false }),
+  getLeds: () => ({
+    enabled: false,
+    server: '127.0.0.1:6742',
+    brightness: 100,
+    boost: true,
+    reduceFps: false,
+    scene: true,
+    video: true,
+    sourceMonitor: ''
+  }),
+  getFullscreenPauseIgnore: () => [],
   getDefaultAudioSensitivity: () => 1,
   getDisablePuppetAnimation: () => false,
   getScriptLimits: () => false,
@@ -23,20 +33,12 @@ vi.mock('./config.service', () => ({
   getLoader: () => loaderSettings
 }))
 
-const {
-  buildCleanBuildEnv,
-  buildLweEnvVars,
-  buildHotswapLines,
-  buildLweArgs,
-  canHotswapExisting,
-  hotswapOptionsFor,
-  lwePackageOwner,
-  nodeDevelPackage,
-  parsePacmanRepos,
-  parseCustomArgs,
-  parseAudioInputList,
-  parseOsReleaseIds
-} = await import('./lwe.service')
+const { buildCleanBuildEnv } = await import('./lwe-install')
+const { buildLweEnvVars, lwePackageOwner } = await import('./lwe-binary')
+const { buildHotswapLines, canHotswapExisting, hotswapOptionsFor } = await import('./lwe-hotswap')
+const { buildLweArgs, parseCustomArgs } = await import('./lwe-args')
+const { nodeDevelPackage, parsePacmanRepos, parseOsReleaseIds } = await import('./lwe-deps')
+const { parseAudioInputList } = await import('./lwe-list')
 
 const loaderVars = () => buildLweEnvVars().filter((v) => /^LWE_(NO_|PREFETCH)/.test(v))
 
@@ -332,7 +334,7 @@ describe('parsePacmanRepos', () => {
 describe('launches while the app quits', () => {
   it('start no engine', async () => {
     vi.resetModules()
-    const fresh = await import('./lwe.service')
+    const fresh = await import('./lwe-launch')
     fresh.blockLaunches()
 
     await expect(fresh.launchLweAsync('/w/a', { screen: 'DP-1' })).rejects.toThrow('quitting')

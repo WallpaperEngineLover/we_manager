@@ -14,6 +14,76 @@ function canSwitch(target: UpdateTarget, status: UpdateStatus): boolean {
     : status.engineInstall === 'prebuilt'
 }
 
+type AppProgress = NonNullable<UpdateStatus['appProgress']>
+
+function AppProgressText({ progress }: { progress: AppProgress }) {
+  const texts: Record<string, () => string> = {
+    downloading: () => t('update.downloading', { percent: progress.percentage }),
+    installing: () => t('update.installing'),
+    ready: () => t('update.ready'),
+    error: () => t('update.installFailed', { error: progress.message ?? '' })
+  }
+  const text = texts[progress.stage]?.()
+  return <span className={`text-xs ${progress.stage === 'error' ? 'text-red-400' : 'text-gray-400'}`}>{text}</span>
+}
+
+function isInstalledTag(tag: string, current: string | null | undefined): boolean {
+  return !!current && (tag === current || tag === `v${current}`)
+}
+
+function versionLabel(r: ReleaseChoice, current: string | null | undefined): string {
+  const date = new Date(r.publishedAt).toLocaleDateString(currentLanguage())
+  const marks = [isInstalledTag(r.tag, current) ? t('update.versionInstalled') : '', r.prerelease ? t('update.versionPrerelease') : '']
+  return [r.tag, ...marks.filter(Boolean)].join(' - ') + ` (${date})`
+}
+
+function defaultVersion(list: ReleaseChoice[], current: string | null | undefined): string {
+  const others = list.filter((r) => !isInstalledTag(r.tag, current))
+  return (others.find((r) => !r.prerelease) ?? others[0] ?? list[0])?.tag ?? ''
+}
+
+type EngineProgress = ReturnType<typeof useLweInstallProgress>['progress']
+
+function isBusy(target: UpdateTarget, status: UpdateStatus, engineProgress: EngineProgress): boolean {
+  if (target === 'app') return status.appProgress?.stage === 'downloading' || status.appProgress?.stage === 'installing'
+  return engineProgress !== null && engineProgress.stage !== 'done' && engineProgress.stage !== 'error'
+}
+
+interface VersionChoicesProps {
+  versions: ReleaseChoice[]
+  selected: string
+  current: string | null | undefined
+  busy: boolean
+  onSelect: (tag: string) => void
+  onInstall: () => void
+}
+
+function VersionChoices({ versions, selected, current, busy, onSelect, onInstall }: VersionChoicesProps) {
+  return (
+    <>
+      <select
+        value={selected}
+        onChange={(e) => { onSelect(e.target.value) }}
+        disabled={busy}
+        className="rounded-lg bg-fg/5 px-2 py-1.5 text-xs text-gray-300"
+      >
+        {versions.map((r) => (
+          <option key={r.tag} value={r.tag}>{versionLabel(r, current)}</option>
+        ))}
+      </select>
+      {!busy && (
+        <button
+          onClick={onInstall}
+          className="flex items-center gap-1.5 rounded-lg bg-accent-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-500"
+        >
+          <Download size={12} />
+          {t('update.installVersion')}
+        </button>
+      )}
+    </>
+  )
+}
+
 export default function VersionPicker({ target, status }: { target: UpdateTarget; status: UpdateStatus }) {
   const queryClient = useQueryClient()
   const [versions, setVersions] = useState<ReleaseChoice[] | null>(null)
@@ -24,16 +94,9 @@ export default function VersionPicker({ target, status }: { target: UpdateTarget
 
   if (!canSwitch(target, status)) return null
 
-  // the result line already shows the progress of the pending update
   const appProgress = target === 'app' && status.appProgress && pendingProgress(status) === null ? status.appProgress : null
-  const busy = target === 'app'
-    ? status.appProgress?.stage === 'downloading' || status.appProgress?.stage === 'installing'
-    : engineProgress !== null && engineProgress.stage !== 'done' && engineProgress.stage !== 'error'
+  const busy = isBusy(target, status, engineProgress)
   const current = target === 'app' ? status.appVersion : status.engineVersion
-
-  function isInstalled(tag: string): boolean {
-    return !!current && (tag === current || tag === `v${current}`)
-  }
 
   async function load() {
     setLoading(true)
@@ -41,8 +104,7 @@ export default function VersionPicker({ target, status }: { target: UpdateTarget
     try {
       const list = await window.electronAPI.updates.versions(target)
       setVersions(list)
-      const others = list.filter((r) => !isInstalled(r.tag))
-      setSelected((others.find((r) => !r.prerelease) ?? others[0] ?? list[0])?.tag ?? '')
+      setSelected(defaultVersion(list, current))
     } catch (err) {
       setError(t('update.versionsFailed', { error: (err as Error).message }))
     } finally {
@@ -65,12 +127,6 @@ export default function VersionPicker({ target, status }: { target: UpdateTarget
     void queryClient.invalidateQueries({ queryKey: ['lwe-status'] })
   }
 
-  function label(r: ReleaseChoice): string {
-    const date = new Date(r.publishedAt).toLocaleDateString(currentLanguage())
-    const marks = [isInstalled(r.tag) ? t('update.versionInstalled') : '', r.prerelease ? t('update.versionPrerelease') : '']
-    return [r.tag, ...marks.filter(Boolean)].join(' - ') + ` (${date})`
-  }
-
   return (
     <div className="mt-3">
       <p className="text-xs text-gray-400">{t('update.otherVersion', { name: NAMES[target] })}</p>
@@ -87,37 +143,10 @@ export default function VersionPicker({ target, status }: { target: UpdateTarget
         ) : versions.length === 0 ? (
           <span className="text-xs text-gray-500">{t('update.noVersions')}</span>
         ) : (
-          <>
-            <select
-              value={selected}
-              onChange={(e) => { setSelected(e.target.value) }}
-              disabled={busy}
-              className="rounded-lg bg-fg/5 px-2 py-1.5 text-xs text-gray-300"
-            >
-              {versions.map((r) => (
-                <option key={r.tag} value={r.tag}>{label(r)}</option>
-              ))}
-            </select>
-            {!busy && (
-              <button
-                onClick={() => void install()}
-                className="flex items-center gap-1.5 rounded-lg bg-accent-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-500"
-              >
-                <Download size={12} />
-                {t('update.installVersion')}
-              </button>
-            )}
-          </>
+          <VersionChoices versions={versions} selected={selected} current={current} busy={busy} onSelect={setSelected} onInstall={() => void install()} />
         )}
         {busy && <Loader2 size={12} className="animate-spin text-gray-400" />}
-        {target === 'app' && appProgress && (
-          <span className={`text-xs ${appProgress.stage === 'error' ? 'text-red-400' : 'text-gray-400'}`}>
-            {appProgress.stage === 'downloading' && t('update.downloading', { percent: appProgress.percentage })}
-            {appProgress.stage === 'installing' && t('update.installing')}
-            {appProgress.stage === 'ready' && t('update.ready')}
-            {appProgress.stage === 'error' && t('update.installFailed', { error: appProgress.message ?? '' })}
-          </span>
-        )}
+        {target === 'app' && appProgress && <AppProgressText progress={appProgress} />}
         {target === 'app' && appProgress?.stage === 'ready' && (
           <button
             onClick={() => void window.electronAPI.updates.restart()}

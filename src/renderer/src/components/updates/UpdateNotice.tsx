@@ -65,7 +65,6 @@ function UpdateRow({ target, update, message, action }: {
   )
 }
 
-/** Progress of an install of the pending update; one for another version belongs to the version picker */
 export function pendingProgress(status: UpdateStatus): AppUpdateProgress | null {
   const progress = status.appProgress
   if (!progress || !status.app) return progress

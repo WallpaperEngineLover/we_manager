@@ -9,6 +9,7 @@ import { useDisplayTargets } from '../../hooks/useDisplayTargets'
 import { getPreviewSrc } from '../../utils/preview'
 import WallpaperPickerModal from '../playlist/WallpaperPickerModal'
 import { useToast } from '../common/Toast'
+import { useBusy } from '../../hooks/useBusy'
 import { t } from '../../i18n'
 
 const LAYOUTS: { layout: SplitLayout; label: MessageKey }[] = [
@@ -43,7 +44,7 @@ export default function SplitScreenSettings() {
   const screens = targets.filter((target) => target !== '*')
   const [chosen, setChosen] = useState<string | null>(null)
   const [picking, setPicking] = useState(false)
-  const [showing, setShowing] = useState(false)
+  const [showing, runShow] = useBusy()
 
   const screen = chosen && screens.includes(chosen) ? chosen : screens[0]
   const split: SplitScreen = (screen && config?.splitScreens?.[screen]) || { layout: 'aspect', slots: [] }
@@ -80,16 +81,15 @@ export default function SplitScreenSettings() {
     void save({ ...split, slots })
   }
 
-  async function show() {
-    setShowing(true)
-    try {
-      await window.electronAPI.wallpaper.showSplit(screen)
-      showToast(t('split.shown', { screen }))
-    } catch (err) {
-      showToast(t('split.failed', { error: (err as Error).message }))
-    } finally {
-      setShowing(false)
-    }
+  function show() {
+    return runShow(async () => {
+      try {
+        await window.electronAPI.wallpaper.showSplit(screen)
+        showToast(t('split.shown', { screen }))
+      } catch (err) {
+        showToast(t('split.failed', { error: (err as Error).message }))
+      }
+    })
   }
 
   return (

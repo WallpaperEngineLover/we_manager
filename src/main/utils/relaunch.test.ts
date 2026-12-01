@@ -18,9 +18,9 @@ const { app, unref, spawn, runningAppImage } = vi.hoisted(() => {
 
 vi.mock('electron', () => ({ app }))
 vi.mock('child_process', () => ({ spawn }))
-vi.mock('./platform', () => ({ runningAppImage }))
+vi.mock('./platform', async (importOriginal) => ({ ...(await importOriginal<typeof import('./platform')>()), runningAppImage }))
 
-import { appImageFreeEnv, relaunchApp } from './relaunch'
+import { relaunchApp } from './relaunch'
 
 beforeEach(() => {
   app.relaunch.mockReset()
@@ -29,50 +29,6 @@ beforeEach(() => {
   spawn.mockClear()
   unref.mockClear()
   runningAppImage.mockReset()
-})
-
-describe('appImageFreeEnv', () => {
-  it('drops the AppImage variables and the old mount from path lists', () => {
-    const env = appImageFreeEnv({
-      APPDIR: '/tmp/.mount_WE-Man123',
-      APPIMAGE: '/home/u/WE-Manager.AppImage',
-      ARGV0: '/home/u/WE-Manager.AppImage',
-      OWD: '/home/u',
-      PATH: '/tmp/.mount_WE-Man123:/tmp/.mount_WE-Man123/usr/sbin:/usr/local/bin:/usr/bin',
-      LD_LIBRARY_PATH: '/tmp/.mount_WE-Man123/usr/lib',
-      XDG_DATA_DIRS: '/tmp/.mount_WE-Man123/usr/share/::/usr/share/gnome:/usr/share/',
-      HOME: '/home/u'
-    })
-    expect(env).toEqual({
-      PATH: '/usr/local/bin:/usr/bin',
-      XDG_DATA_DIRS: '/usr/share/gnome:/usr/share/',
-      HOME: '/home/u'
-    })
-  })
-
-  it('keeps a prefix-alike folder that is not inside the mount', () => {
-    const env = appImageFreeEnv({ APPDIR: '/tmp/.mount_a', PATH: '/tmp/.mount_ab/bin:/usr/bin' })
-    expect(env.PATH).toBe('/tmp/.mount_ab/bin:/usr/bin')
-  })
-})
-
-describe('appImageFreeEnv without an AppImage mount', () => {
-  it('only drops the AppImage variables and leaves the path lists alone', () => {
-    const input = { APPIMAGE: '/x.AppImage', PATH: '/usr/bin:/bin', LD_LIBRARY_PATH: '/opt/lib' }
-    const env = appImageFreeEnv(input)
-    expect(env).toEqual({ PATH: '/usr/bin:/bin', LD_LIBRARY_PATH: '/opt/lib' })
-    expect(input.APPIMAGE).toBe('/x.AppImage')
-  })
-
-  it('removes a path list that only held the mount or nothing, and skips unset ones', () => {
-    const env = appImageFreeEnv({ APPDIR: '/tmp/.mount_a', LD_LIBRARY_PATH: '/tmp/.mount_a/usr/lib:/tmp/.mount_a', GSETTINGS_SCHEMA_DIR: '' })
-    expect(env).toEqual({})
-  })
-
-  it('keeps entries elsewhere in a list that mentions the mount', () => {
-    const env = appImageFreeEnv({ APPDIR: '/tmp/.mount_a', PATH: '/usr/bin:/tmp/.mount_a/usr/bin:/bin' })
-    expect(env.PATH).toBe('/usr/bin:/bin')
-  })
 })
 
 describe('relaunchApp', () => {

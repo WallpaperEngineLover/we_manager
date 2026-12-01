@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   unused: [] as string[],
   live: null as string[] | null,
   engine: true,
+  spanOk: true,
   clearOnFail: () => {}
 }))
 
@@ -28,11 +29,10 @@ vi.mock('electron-store', () => ({
 }))
 vi.mock('../i18n', () => ({ t: (key: string) => key }))
 vi.mock('./dependency.service', () => ({ ensureDependencyInstalled: async () => {} }))
-vi.mock('./library.service', () => ({
-  getWallpaper: (id: string) => ({ id, title: id, type: 'scene', localPath: path.join(h.dir, id) }),
-  getAllWallpapers: () => [],
-  updateWallpaper: () => {}
-}))
+const stubWallpaper = (id: string) => ({ id, title: id, type: 'scene', localPath: path.join(h.dir, id) })
+vi.mock('./library.service', () => ({ getWallpaper: stubWallpaper, getAllWallpapers: () => [] }))
+vi.mock('./library-store', () => ({ getWallpaper: stubWallpaper }))
+vi.mock('./library-records', () => ({ updateWallpaper: () => {} }))
 vi.mock('./config.service', () => ({
   getDefaultFps: () => null,
   getDisplayMode: () => 'per-screen',
@@ -41,28 +41,32 @@ vi.mock('./config.service', () => ({
 }))
 const applyWallpaperMeta = vi.fn<(wallpaper: { id: string }, options: unknown) => Promise<string>>(async () => '')
 vi.mock('./wallpaper.service', () => ({ applyWallpaperMeta, isAnimatedWallpaper: () => true, usesEngine: () => h.engine }))
-vi.mock('./lwe.service', () => ({
+vi.mock('./lwe-args', () => ({
   ALL_SCREENS: '*',
   getActiveScreens: () => h.screens,
-  getLweStatus: () => ({ installed: true }),
+  getUnusedScreens: () => h.unused
+}))
+vi.mock('./lwe-binary', () => ({ getLweStatus: () => ({ installed: true }) }))
+vi.mock('./lwe-instances', () => ({
   getRunningInstances: () => [],
   isLweRunning: (screen: string) => (h.live ?? h.screens).includes(screen),
-  getUnusedScreens: () => h.unused,
-  hotswapLweSettings: async () => true,
+  onLweExit: () => {},
+  stopLwe: async () => {}
+}))
+vi.mock('./lwe-hotswap', () => ({ hotswapLweSettings: async () => true, liveEngineFlagOptions: () => ({}) }))
+vi.mock('./lwe-launch', () => ({
   launchLweAsync: async () => {
     h.launched++
     if (h.launches.shift() === 'fail') {
       h.clearOnFail()
       throw new Error('linux-wallpaperengine failed')
     }
-  },
-  liveEngineFlagOptions: () => ({}),
-  onLweExit: () => {},
-  stopLwe: async () => {},
-  supportsSplitScreens: () => true
+  }
 }))
+vi.mock('./lwe-features', () => ({ supports: (cap: string) => cap !== 'span' || h.spanOk }))
 
 const display = await import('./display.service')
+const restoring = await import('./display-restore')
 const state = await import('./wallpaper-state.service')
 
 beforeAll(() => {
@@ -90,6 +94,7 @@ beforeEach(() => {
   h.unused = []
   h.live = null
   h.engine = true
+  h.spanOk = true
   applyWallpaperMeta.mockClear()
   state.clearAssignment()
   state.setAssignment('DP-1', 'w1')
@@ -100,7 +105,7 @@ describe('restoring a split', () => {
   it('shows it again when the first try dies at launch and the second works', async () => {
     h.launches = ['fail', 'ok']
 
-    await display.restoreAssignedWallpapers()
+    await restoring.restoreAssignedWallpapers()
     await vi.advanceTimersByTimeAsync(3500)
 
     expect(h.launched).toBe(2)
@@ -112,7 +117,7 @@ describe('restoring a split', () => {
   it('does not wait for the retry before it goes on to the other screens', async () => {
     h.launches = ['fail', 'ok']
 
-    await display.restoreAssignedWallpapers()
+    await restoring.restoreAssignedWallpapers()
 
     expect(h.launched).toBe(1)
   })
@@ -120,7 +125,7 @@ describe('restoring a split', () => {
   it('falls back to the first slot when the split keeps dying', async () => {
     h.launches = ['fail', 'fail']
 
-    await display.restoreAssignedWallpapers()
+    await restoring.restoreAssignedWallpapers()
     await vi.advanceTimersByTimeAsync(3500)
 
     expect(h.launched).toBe(2)
@@ -131,7 +136,7 @@ describe('restoring a split', () => {
   it('leaves the screen to whoever took it while the retry waited', async () => {
     h.launches = ['fail', 'ok']
 
-    await display.restoreAssignedWallpapers()
+    await restoring.restoreAssignedWallpapers()
     await display.showWallpaper({ id: 'w3', title: 'w3', localPath: path.join(h.dir, 'w3') } as never, 'DP-1')
     applyWallpaperMeta.mockClear()
     await vi.advanceTimersByTimeAsync(3500)
@@ -299,7 +304,7 @@ describe('restoring a screen that is not up yet', () => {
   it('leaves a screen to a launch that began between two passes', async () => {
     state.clearAssignment()
     state.setAssignment('DP-1', 'w8')
-    const restore = display.restoreAssignedWallpapers()
+    const restore = restoring.restoreAssignedWallpapers()
     await vi.advanceTimersByTimeAsync(0)
 
     fs.mkdirSync(path.join(h.dir, 'w8'))
@@ -320,7 +325,7 @@ describe('restoring a screen that is not up yet', () => {
   it('waits for a wallpaper folder that is mounted a moment later', async () => {
     state.clearAssignment()
     state.setAssignment('DP-1', 'w9')
-    const restore = display.restoreAssignedWallpapers()
+    const restore = restoring.restoreAssignedWallpapers()
     await vi.advanceTimersByTimeAsync(0)
     expect(applyWallpaperMeta).not.toHaveBeenCalled()
 
@@ -335,7 +340,7 @@ describe('restoring a screen that is not up yet', () => {
   it('does not retry an old shared assignment in per-screen mode', async () => {
     state.clearAssignment()
     state.setAssignment('*', 'w1')
-    const restore = display.restoreAssignedWallpapers()
+    const restore = restoring.restoreAssignedWallpapers()
     await vi.advanceTimersByTimeAsync(0)
     await restore
 
@@ -344,7 +349,7 @@ describe('restoring a screen that is not up yet', () => {
 
   it('restores it when the output shows up a moment later', async () => {
     h.screens = ['DP-2']
-    const restore = display.restoreAssignedWallpapers()
+    const restore = restoring.restoreAssignedWallpapers()
     await vi.advanceTimersByTimeAsync(0)
     expect(h.launched).toBe(0)
 
@@ -358,7 +363,7 @@ describe('restoring a screen that is not up yet', () => {
   it('does not wait for a screen the user turned off', async () => {
     h.screens = ['DP-2']
     h.unused = ['DP-1']
-    const restore = display.restoreAssignedWallpapers()
+    const restore = restoring.restoreAssignedWallpapers()
     await restore
 
     expect(h.launched).toBe(0)
@@ -366,7 +371,7 @@ describe('restoring a screen that is not up yet', () => {
 
   it('gives up after a few tries', async () => {
     h.screens = ['DP-2']
-    const restore = display.restoreAssignedWallpapers()
+    const restore = restoring.restoreAssignedWallpapers()
     await vi.advanceTimersByTimeAsync(30_000)
     await restore
 
@@ -374,12 +379,111 @@ describe('restoring a screen that is not up yet', () => {
   })
 })
 
+describe('span groups', () => {
+  beforeEach(() => {
+    h.screens = ['DP-1', 'DP-2', 'DP-3']
+    state.clearAssignment()
+  })
+
+  it('launches one engine for the group and assigns every screen of it', async () => {
+    await display.showSpan(wallpaperW(1), ['DP-2', 'DP-1'])
+
+    expect(applyWallpaperMeta).toHaveBeenCalledTimes(1)
+    expect(applyWallpaperMeta.mock.calls[0][1]).toMatchObject({ screen: 'DP-1', span: ['DP-1', 'DP-2'] })
+    expect(state.getAssignments()).toEqual({ 'DP-1': 'w1', 'DP-2': 'w1' })
+    expect(display.getScreenAssignments().map((a) => a.span)).toEqual([['DP-1', 'DP-2'], ['DP-1', 'DP-2']])
+  })
+
+  it('leaves the other screens as they are', async () => {
+    state.setAssignment('DP-3', 'w2')
+    await display.showSpan(wallpaperW(1), ['DP-1', 'DP-2'])
+
+    expect(state.getAssignments()['DP-3']).toBe('w2')
+  })
+
+  it('ends when one of its screens takes a wallpaper of its own', async () => {
+    await display.showSpan(wallpaperW(1), ['DP-1', 'DP-2'])
+    await display.showWallpaper(wallpaperW(3), 'DP-2')
+
+    expect(state.getAssignments()).toEqual({ 'DP-2': 'w3' })
+    expect(state.getSpanGroups()).toEqual({})
+  })
+
+  it('refuses what the engine can not do', async () => {
+    await expect(display.showSpan(wallpaperW(1), ['DP-1'])).rejects.toThrow('span.needsTwo')
+    await expect(display.showSpan(wallpaperW(1), ['DP-1', 'HDMI-9'])).rejects.toThrow('span.notConnected')
+    h.engine = false
+    await expect(display.showSpan(wallpaperW(1), ['DP-1', 'DP-2'])).rejects.toThrow('span.needsEngine')
+    h.engine = true
+    h.spanOk = false
+    await expect(display.showSpan(wallpaperW(1), ['DP-1', 'DP-2'])).rejects.toThrow('display.spanEngineTooOld')
+    expect(applyWallpaperMeta).not.toHaveBeenCalled()
+  })
+
+  it('comes back as one group after a restart, not screen by screen', async () => {
+    await display.showSpan(wallpaperW(1), ['DP-1', 'DP-2'])
+    applyWallpaperMeta.mockClear()
+
+    await restoring.restoreAssignedWallpapers()
+
+    expect(applyWallpaperMeta).toHaveBeenCalledTimes(1)
+    expect(applyWallpaperMeta.mock.calls[0][1]).toMatchObject({ screen: 'DP-1', span: ['DP-1', 'DP-2'] })
+  })
+
+  it('waits for a screen of the group that is not connected yet', async () => {
+    await display.showSpan(wallpaperW(1), ['DP-1', 'DP-2'])
+    applyWallpaperMeta.mockClear()
+    h.screens = ['DP-1']
+
+    const restore = restoring.restoreAssignedWallpapers()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(applyWallpaperMeta).not.toHaveBeenCalled()
+
+    h.screens = ['DP-1', 'DP-2']
+    await vi.advanceTimersByTimeAsync(3500)
+    await restore
+    expect(applyWallpaperMeta).toHaveBeenCalledTimes(1)
+    expect(applyWallpaperMeta.mock.calls[0][1]).toMatchObject({ span: ['DP-1', 'DP-2'] })
+  })
+})
+
+describe('span groups with a screen switched off', () => {
+  it('go on over the screens that are left', async () => {
+    h.screens = ['DP-1', 'DP-2', 'DP-3']
+    state.clearAssignment()
+    await display.showSpan(wallpaperW(1), ['DP-1', 'DP-2', 'DP-3'])
+    applyWallpaperMeta.mockClear()
+    h.screens = ['DP-1', 'DP-2']
+    h.unused = ['DP-3']
+
+    await restoring.restoreAssignedWallpapers()
+
+    expect(applyWallpaperMeta).toHaveBeenCalledTimes(1)
+    expect(applyWallpaperMeta.mock.calls[0][1]).toMatchObject({ screen: 'DP-1', span: ['DP-1', 'DP-2'] })
+  })
+})
+
+describe('restoring a span group the engine can not show', () => {
+  it('puts the wallpaper on each screen of the group instead of leaving them black', async () => {
+    h.screens = ['DP-1', 'DP-2']
+    state.clearAssignment()
+    await display.showSpan(wallpaperW(1), ['DP-1', 'DP-2'])
+    applyWallpaperMeta.mockClear()
+    h.spanOk = false
+
+    await restoring.restoreAssignedWallpapers()
+
+    expect(applyWallpaperMeta.mock.calls.map((call) => (call[1] as { screen: string }).screen).sort()).toEqual(['DP-1', 'DP-2'])
+    expect(applyWallpaperMeta.mock.calls.every((call) => (call[1] as { span?: string[] }).span === undefined)).toBe(true)
+  })
+})
+
 describe('quitting', () => {
   it('starts nothing after the app began to quit', async () => {
     h.launches = ['fail', 'ok']
 
-    await display.restoreAssignedWallpapers()
-    display.cancelRestore()
+    await restoring.restoreAssignedWallpapers()
+    restoring.cancelRestore()
     await vi.advanceTimersByTimeAsync(3500)
 
     expect(h.launched).toBe(1)
@@ -387,9 +491,9 @@ describe('quitting', () => {
   })
 
   it('also starts nothing when the quit came before the restore began', async () => {
-    display.cancelRestore()
+    restoring.cancelRestore()
 
-    await display.restoreAssignedWallpapers()
+    await restoring.restoreAssignedWallpapers()
 
     expect(h.launched).toBe(0)
     expect(applyWallpaperMeta).not.toHaveBeenCalled()

@@ -2,6 +2,7 @@ import type { EngineFlagPreset, EngineFlags, FullscreenPauseMode } from '@shared
 import type { MessageKey } from '@shared/i18n'
 import type { GlobalOnlyFlag } from '@shared/engineFlags'
 import { t } from '../i18n'
+import { WE_TRANSITIONS } from '@shared/weTransitions'
 
 type ChoiceFlag =
   | 'postProcessing'
@@ -15,11 +16,13 @@ type ChoiceFlag =
   | 'hrtf'
   | 'transition'
   | 'transitionDuration'
+  | 'resolution'
+  | 'renderScale'
   | 'batteryFps'
   | 'idlePause'
 type BooleanFlag = Exclude<keyof EngineFlags, 'fullscreenPause' | GlobalOnlyFlag | ChoiceFlag>
 
-export const BOOLEAN_FLAGS: { key: BooleanFlag; label: MessageKey; hint?: MessageKey }[] = [
+export const BOOLEAN_FLAGS: { key: BooleanFlag; label: MessageKey; hint?: MessageKey; recommended?: boolean }[] = [
   { key: 'disableParticles', label: 'flags.disableParticles.label', hint: 'flags.disableParticles.hint' },
   { key: 'disableAnimations', label: 'flags.disableAnimations.label', hint: 'flags.disableAnimations.hint' },
   { key: 'noDesktopIcons', label: 'flags.noDesktopIcons.label', hint: 'flags.noDesktopIcons.hint' },
@@ -41,7 +44,11 @@ export const BOOLEAN_FLAGS: { key: BooleanFlag; label: MessageKey; hint?: Messag
     key: 'hdr',
     label: 'flags.hdr.label',
     hint: 'flags.hdr.hint'
-  }
+  },
+  { key: 'noLockPause', label: 'flags.noLockPause.label', hint: 'flags.noLockPause.hint' },
+  { key: 'effectBounds', label: 'flags.effectBounds.label', hint: 'flags.effectBounds.hint', recommended: true },
+  { key: 'allowParallaxOverflow', label: 'flags.allowParallaxOverflow.label', hint: 'flags.allowParallaxOverflow.hint' },
+  { key: 'noShaderCache', label: 'flags.noShaderCache.label', hint: 'flags.noShaderCache.hint' }
 ]
 
 export const FULLSCREEN_PAUSE_OPTIONS: { value: FullscreenPauseMode; label: MessageKey }[] = [
@@ -58,14 +65,12 @@ const LIGHTING_QUALITY = [
   { value: 'ultra', label: 'flags.opt.ultra' }
 ]
 
-/** `fallback` is the engine's default */
 export const CHOICE_FLAGS: {
   key: ChoiceFlag
   label: MessageKey
   hint: MessageKey
   note?: MessageKey
   warning?: MessageKey
-  /** Shown per wallpaper for values other than `fallback` */
   wallpaperNote?: MessageKey
   fallback: string
   options: { value: string; label: string }[]
@@ -183,7 +188,9 @@ export const CHOICE_FLAGS: {
       { value: 'slide-right', label: 'flags.opt.transitionSlideRight' },
       { value: 'wipe-left', label: 'flags.opt.transitionWipeLeft' },
       { value: 'wipe-right', label: 'flags.opt.transitionWipeRight' },
-      { value: 'zoom', label: 'flags.opt.transitionZoom' }
+      { value: 'zoom', label: 'flags.opt.transitionZoom' },
+      { value: 'we-random', label: 'flags.opt.transitionWeRandom' },
+      ...WE_TRANSITIONS.map((entry) => ({ value: `we-${entry.name}`, label: `Wallpaper Engine: ${entry.label}` }))
     ]
   },
   {
@@ -197,6 +204,30 @@ export const CHOICE_FLAGS: {
       { value: '1000', label: '1 s' },
       { value: '1500', label: '1.5 s' },
       { value: '2500', label: '2.5 s' }
+    ]
+  },
+  {
+    key: 'resolution',
+    label: 'flags.resolution.label',
+    hint: 'flags.resolution.hint',
+    fallback: 'full',
+    options: [
+      { value: 'full', label: 'flags.opt.resolutionFull' },
+      { value: 'half', label: 'flags.opt.resolutionHalf' },
+      { value: 'quarter', label: 'flags.opt.resolutionQuarter' }
+    ]
+  },
+  {
+    key: 'renderScale',
+    label: 'flags.renderScale.label',
+    hint: 'flags.renderScale.hint',
+    fallback: '1',
+    options: [
+      { value: '1', label: 'flags.opt.resolutionFull' },
+      { value: '0.75', label: '75 %' },
+      { value: '0.5', label: '50 %' },
+      { value: '0.33', label: '33 %' },
+      { value: '0.25', label: '25 %' }
     ]
   },
   {
@@ -228,8 +259,6 @@ export const CHOICE_FLAGS: {
     ]
   }
 ]
-
-/** Message keys, except names like 2x or VA-API */
 
 export function optionLabel(label: string): string {
   return label.startsWith('flags.') ? t(label as MessageKey) : label

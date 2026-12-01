@@ -4,6 +4,7 @@ import clsx from 'clsx'
 import CompatBadge from '../common/CompatBadge'
 import type { PlaylistItem, PlaylistMode, WallpaperMeta } from '@shared/types'
 import { getPreviewSrc } from '../../utils/preview'
+import { clamp } from '../../utils/math'
 import { t } from '../../i18n'
 import { parseTime } from '@shared/schedule'
 
@@ -29,7 +30,7 @@ interface PlaylistItemRowProps {
 }
 
 function formatMinute(minute: number): string {
-  const clamped = Math.min(Math.max(Math.round(minute), 0), 1439)
+  const clamped = clamp(Math.round(minute), 0, 1439)
   return `${String(Math.floor(clamped / 60)).padStart(2, '0')}:${String(clamped % 60).padStart(2, '0')}`
 }
 

@@ -22,7 +22,6 @@ export default function AudioInputSettings() {
 
   const [sliding, setSliding] = useState<EngineFlags>({})
 
-  // an engine without the option lists nothing, there is nothing to choose then
   if (!config || devices.length === 0) return null
 
   async function save(patch: EngineFlags) {

@@ -2,7 +2,18 @@ import type { Profile, ScheduleAction, ScreenAction, ScreenTarget } from '@share
 import { getWallpaper, updateWallpaper } from './library.service'
 import { getPlaylist } from './playlist.service'
 import { getSplitScreens } from './config.service'
-import { expandScreen, getDisplayTargets, isShownOn, showSplitScreen, showWallpaper, SplitUnavailableError, stopDisplay } from './display.service'
+import {
+  expandScreen,
+  getDisplayTargets,
+  isShownOn,
+  isSpanShown,
+  showSpan,
+  showSplitScreen,
+  showWallpaper,
+  SpanUnavailableError,
+  SplitUnavailableError,
+  stopDisplay
+} from './display.service'
 import { startPlaylist, stopPlaylist } from './playlist-player.service'
 import { getProfile } from './profile.service'
 import { t } from '../i18n'
@@ -27,31 +38,57 @@ async function whileStarting<T>(ids: string[], work: () => Promise<T>): Promise<
   }
 }
 
+async function runWallpaper(wallpaperId: string, screen: ScreenTarget): Promise<void> {
+  const wallpaper = getWallpaper(wallpaperId)
+  if (!wallpaper) throw new Error(t('rules.wallpaperGone'))
+  for (const s of expandScreen(screen)) stopPlaylist(s)
+  await whileStarting([wallpaper.id], () => showWallpaper(wallpaper, screen, { dependencyPrompt: 'once' }))
+  if (isShownOn(wallpaper.id, screen)) {
+    updateWallpaper(wallpaper.id, { appliedCount: (wallpaper.appliedCount ?? 0) + 1, lastAppliedAt: Date.now() })
+  }
+}
+
+async function runSplit(wallpaperId: string, screen: ScreenTarget): Promise<void> {
+  const slotIds = (getSplitScreens()[screen]?.slots ?? []).map((slot) => slot.wallpaperId)
+  try {
+    // nobody is there to see a launch fail on a drive that is not mounted, so those slots are left out
+    await whileStarting(slotIds, () => showSplitScreen(screen, () => { stopPlaylist(screen) }, 'once', true))
+  } catch (err) {
+    if (!(err instanceof SplitUnavailableError)) throw err
+    console.error(`[Rules] the split on ${screen} can't be shown, going back to its first wallpaper:`, err)
+    await runWallpaper(wallpaperId, screen)
+  }
+}
+
+async function runSpan(wallpaperId: string, screens: string[], screen: ScreenTarget): Promise<void> {
+  const wallpaper = getWallpaper(wallpaperId)
+  if (!wallpaper) throw new Error(t('rules.wallpaperGone'))
+  if (isSpanShown(wallpaper.id, screens)) return
+  try {
+    for (const s of screens) stopPlaylist(s)
+    await whileStarting([wallpaper.id], () => showSpan(wallpaper, screens, { dependencyPrompt: 'once' }))
+  } catch (err) {
+    if (!(err instanceof SpanUnavailableError)) throw err
+    console.error(`[Rules] the span over ${screens.join(', ')} can't be shown, showing the wallpaper on ${screen}:`, err)
+    await runWallpaper(wallpaperId, screen)
+  }
+}
+
 export async function runScreenAction(action: ScreenAction, screen: ScreenTarget): Promise<void> {
-  if (action.type === 'wallpaper') {
-    const wallpaper = getWallpaper(action.wallpaperId)
-    if (!wallpaper) throw new Error(t('rules.wallpaperGone'))
-    for (const s of expandScreen(screen)) stopPlaylist(s)
-    await whileStarting([wallpaper.id], () => showWallpaper(wallpaper, screen, { dependencyPrompt: 'once' }))
-    if (isShownOn(wallpaper.id, screen)) {
-      updateWallpaper(wallpaper.id, { appliedCount: (wallpaper.appliedCount ?? 0) + 1, lastAppliedAt: Date.now() })
-    }
-  } else if (action.type === 'split') {
-    const slotIds = (getSplitScreens()[screen]?.slots ?? []).map((slot) => slot.wallpaperId)
-    try {
-      // nobody is there to see a launch fail on a drive that is not mounted, so those slots are left out
-      await whileStarting(slotIds, () => showSplitScreen(screen, () => { stopPlaylist(screen) }, 'once', true))
-    } catch (err) {
-      if (!(err instanceof SplitUnavailableError)) throw err
-      console.error(`[Rules] the split on ${screen} can't be shown, going back to its first wallpaper:`, err)
-      await runScreenAction({ type: 'wallpaper', wallpaperId: action.wallpaperId }, screen)
-    }
-  } else if (action.type === 'playlist') {
-    if (!getPlaylist(action.playlistId)) throw new Error(t('rules.playlistGone'))
-    startPlaylist(action.playlistId, screen)
-  } else {
-    stopPlaylist(screen)
-    await stopDisplay(screen)
+  switch (action.type) {
+    case 'wallpaper':
+      return runWallpaper(action.wallpaperId, screen)
+    case 'split':
+      return runSplit(action.wallpaperId, screen)
+    case 'span':
+      return runSpan(action.wallpaperId, action.screens, screen)
+    case 'playlist':
+      if (!getPlaylist(action.playlistId)) throw new Error(t('rules.playlistGone'))
+      startPlaylist(action.playlistId, screen)
+      return
+    default:
+      stopPlaylist(screen)
+      await stopDisplay(screen)
   }
 }
 
@@ -67,7 +104,6 @@ function profileEntries(profile: Profile, targets = getDisplayTargets()): [Scree
   return known.sort(([a], [b]) => Number(b === '*') - Number(a === '*'))
 }
 
-/** The screens an action touches: a profile names its own, anything else the screen of the rule */
 export function actionScreens(action: ScheduleAction, screen: ScreenTarget, targets = getDisplayTargets()): ScreenTarget[] {
   if (action.type !== 'profile') return expandScreen(screen, targets)
   const profile = getProfile(action.profileId)

@@ -3,8 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AppWindow, Music } from 'lucide-react'
 import type { AppRule, AppRuleCondition } from '@shared/types'
 import { parseProcessNames } from '@shared/appRules'
-import { actionProblem } from './ActionPicker'
-import { AddRuleButton, RuleEditor, RuleRow } from './RuleParts'
+import { RuleDraftArea, RuleRow, reportActionProblem } from './RuleParts'
 import { inputClass } from '../common/inputClass'
 import { useToast } from '../common/Toast'
 import Toggle from '../common/Toggle'
@@ -66,11 +65,7 @@ export default function AppRuleSettings() {
       showToast(t('appRules.pickProgram'), { warning: true })
       return
     }
-    const problem = actionProblem(draft.action)
-    if (problem) {
-      showToast(t(problem), { warning: true })
-      return
-    }
+    if (reportActionProblem(draft.action, showToast)) return
     await window.electronAPI.appRules.save({
       ...draft,
       condition,
@@ -116,57 +111,55 @@ export default function AppRuleSettings() {
         ))}
       </div>
 
-      {!draft ? (
-        <AddRuleButton label={t('appRules.add')} onClick={() => { edit(EMPTY_DRAFT) }} />
-      ) : (
-        <RuleEditor
-          name={draft.name}
-          action={draft.action}
-          screen={draft.screen}
-          onChange={(patch) => { setDraft({ ...draft, ...patch }) }}
-          onSave={() => void save()}
-          onCancel={() => { setDraft(null) }}
-          footer={
-            <label className="flex items-center gap-3 cursor-pointer">
-              <Toggle on={draft.revert} onClick={() => { setDraft({ ...draft, revert: !draft.revert }) }} />
-              <span className="text-sm text-gray-300">{t('appRules.revert')}</span>
-            </label>
-          }
-        >
-          <div className="flex flex-wrap items-center gap-2 text-sm text-gray-300">
-            {draft.condition.type === 'audio' ? <Music size={14} /> : <AppWindow size={14} />}
-            <select
-              value={draft.condition.type}
-              onChange={(e) => {
-                setDraft({
-                  ...draft,
-                  condition: e.target.value === 'audio' ? { type: 'audio' } : { type: 'process', names: [] }
-                })
-              }}
-              className={inputClass}
-            >
-              <option value="process">{t('appRules.runs')}</option>
-              <option value="audio">{t('appRules.audio')}</option>
-            </select>
-          </div>
-
-          {draft.condition.type === 'audio' && audioAvailable === false && (
-            <p className="text-xs text-amber-400">{t('appRules.audioUnavailable')}</p>
-          )}
-
-          {draft.condition.type === 'process' && (
-            <div>
-              <input
-                value={names}
-                onChange={(e) => { setNames(e.target.value) }}
-                placeholder={t('appRules.programsPlaceholder')}
-                className={`${inputClass} w-full`}
-              />
-              <p className="mt-1 text-xs text-gray-600">{t('appRules.programsHint')}</p>
+      <RuleDraftArea
+        draft={draft}
+        addLabel={t('appRules.add')}
+        onAdd={() => { edit(EMPTY_DRAFT) }}
+        onDraft={setDraft}
+        onSave={() => void save()}
+        footer={draft && (
+          <label className="flex items-center gap-3 cursor-pointer">
+            <Toggle on={draft.revert} onClick={() => { setDraft({ ...draft, revert: !draft.revert }) }} />
+            <span className="text-sm text-gray-300">{t('appRules.revert')}</span>
+          </label>
+        )}
+        fields={draft && (
+          <>
+            <div className="flex flex-wrap items-center gap-2 text-sm text-gray-300">
+              {draft.condition.type === 'audio' ? <Music size={14} /> : <AppWindow size={14} />}
+              <select
+                value={draft.condition.type}
+                onChange={(e) => {
+                  setDraft({
+                    ...draft,
+                    condition: e.target.value === 'audio' ? { type: 'audio' } : { type: 'process', names: [] }
+                  })
+                }}
+                className={inputClass}
+              >
+                <option value="process">{t('appRules.runs')}</option>
+                <option value="audio">{t('appRules.audio')}</option>
+              </select>
             </div>
-          )}
-        </RuleEditor>
-      )}
+
+            {draft.condition.type === 'audio' && audioAvailable === false && (
+              <p className="text-xs text-amber-400">{t('appRules.audioUnavailable')}</p>
+            )}
+
+            {draft.condition.type === 'process' && (
+              <div>
+                <input
+                  value={names}
+                  onChange={(e) => { setNames(e.target.value) }}
+                  placeholder={t('appRules.programsPlaceholder')}
+                  className={`${inputClass} w-full`}
+                />
+                <p className="mt-1 text-xs text-gray-600">{t('appRules.programsHint')}</p>
+              </div>
+            )}
+          </>
+        )}
+      />
     </div>
   )
 }

@@ -3,17 +3,27 @@ import path from 'path'
 import { pathToFileURL } from 'url'
 import { IpcChannels } from '@shared/ipc-channels'
 import { isSteamRunning, startUserListSync, onFailedVotesChange, onFavoriteStatusChange, bindSteamToWindow } from './services/steam.service'
-import { initLibrary, checkUnavailableWallpapers, backfillResolutions, onHdrDetected, queueHdrCheck } from './services/library.service'
+import { initLibrary, checkUnavailableWallpapers, backfillResolutions, onHdrDetected, onVideoDurationsChanged, queueHdrCheck } from './services/library.service'
 import { startWatcher } from './services/watcher.service'
+import { initWorkshopLock, checkSteamChanges, retryUnfinished } from './services/workshop-lock.service'
 import { checkOutdatedBackups, recoverInterruptedCopiesIn } from './services/backup.service'
 import { registerAllHandlers } from './ipc'
+import { holdLaunchIntent, parseLaunchIntent, takeLaunchIntent, type LaunchIntent } from './utils/launchIntent'
+import { applyEditorWallpaper } from './services/editor-apply.service'
+import { installVideoCli, VIDEO_CLI_NAME } from './utils/editorTools'
+import { flushDurationCache } from './utils/videoDurationCache'
+import { setVideoProbe } from './utils/video'
+import { probeFile } from './services/video-tools.service'
 import { initDesktopIcons, cleanupDesktopIcons } from './services/desktop-icons.service'
 import { getTrayEnabled, getAutostartEnabled, getAutostartMinimized, getAutostartPlaylistId, getKillLweOnQuit, getConfiguredBackupPath } from './services/config.service'
 import { refreshAutostartExec } from './services/autostart.service'
 import { createTray } from './services/tray.service'
 import { initPlaylistPlayer, playlistRestoreSkipScreens, restoreVolume, startPlaylist } from './services/playlist-player.service'
-import { checkEarlierRunEngines, blockLaunches, killAllLweProcesses, getLweStatus } from './services/lwe.service'
-import { cancelRestore, expandScreen, getDisplayTargets, initDisplay, restoreAssignedWallpapers } from './services/display.service'
+import { checkEarlierRunEngines, killAllLweProcesses } from './services/lwe-instances'
+import { blockLaunches } from './services/lwe-launch'
+import { getLweStatus } from './services/lwe-binary'
+import { expandScreen, getDisplayTargets, initDisplay } from './services/display.service'
+import { cancelRestore, restoreAssignedWallpapers } from './services/display-restore'
 import { mergeSkipScreens } from './services/restore-plan'
 import { initSchedule, takeCatchUp } from './services/schedule.service'
 import { initAppRules } from './services/app-rules.service'
@@ -25,16 +35,18 @@ import { takeResetStores } from './utils/safeStore'
 import { t } from './i18n'
 import { getExtraLibraryRoots, getPreviewCachePath, getThumbnailsPath, getWorkshopPath } from './utils/paths'
 import { isAppUrl, isSafeExternalUrl, isServablePreview } from './utils/urlPolicy'
+import { rangeResponse } from './utils/rangeResponse'
 import { attachAppearance, prepareAppearance, windowAppearanceOptions } from './services/appearance.service'
 import appIcon from '../../resources/icon.png?asset'
+import { getMainWindow, sendToRenderer, setMainWindow } from './utils/notifyWindow'
 
 const startMinimized = process.argv.includes('--minimized')
+holdLaunchIntent(parseLaunchIntent(process.argv, process.cwd()))
 prepareAppearance()
 if (needsSoftwareCompositing(detectDesktopEnv(), process.env.WAYLAND_DISPLAY, readGpuVendors())) {
   app.commandLine.appendSwitch('disable-gpu-compositing')
 }
 
-// fetch() for GIF still frames in PreviewImage.tsx
 protocol.registerSchemesAsPrivileged([{ scheme: 'wallpaper', privileges: { supportFetchAPI: true, corsEnabled: true, stream: true } }])
 let isQuitting = false
 let hasKilledLweOnQuit = false
@@ -42,54 +54,75 @@ let hasKilledLweOnQuit = false
 const gotInstanceLock = app.requestSingleInstanceLock()
 if (!gotInstanceLock) app.quit()
 
-app.on('second-instance', (_event, argv) => {
-  const win = BrowserWindow.getAllWindows()[0]
-  if (!win || argv.includes('--minimized')) return
+async function applyFromEditor(folder: string): Promise<void> {
+  try {
+    await applyEditorWallpaper(folder)
+    sendToRenderer(IpcChannels.EVENT_LIBRARY_CHANGED)
+  } catch (err) {
+    console.error('[Apply] Applying', folder, 'failed:', err)
+    dialog.showErrorBox(t('dialog.applyFailedTitle'), t('dialog.applyFailed', { error: (err as Error).message }))
+  }
+}
+
+app.on('second-instance', (_event, argv, workingDirectory) => {
+  const win = getMainWindow()
+  const intent = parseLaunchIntent(argv, workingDirectory)
+  if (intent) runLaunchIntent(intent)
+  if (intent?.kind === 'apply' || !win || (argv.includes('--minimized') && !intent)) return
   if (win.isMinimized()) win.restore()
   win.show()
   win.focus()
 })
 
+// on a start the renderer pulls a publish folder or editor command itself (launch-intent handlers) once it is up
+function runLaunchIntent(intent: LaunchIntent): void {
+  if (intent.kind === 'apply') void applyFromEditor(intent.folder)
+  else if (intent.kind === 'publish') sendToRenderer(IpcChannels.EVENT_OPEN_PUBLISH, intent.folder)
+  else sendToRenderer(IpcChannels.EVENT_EDITOR_COMMAND, intent.command)
+}
+
 const BACKGROUND_SYNC_INTERVAL_MS = 3 * 60 * 1000
 const TRAY_HOST_WAIT_MS = 10_000
 
-// picks up votes/favorites made outside the app and items taken down from the Workshop
-function startBackgroundSync(win: BrowserWindow): void {
+// votes, dislikes and favorites made outside the app, and the failures of the ones made in it
+function forwardSteamListEvents(): void {
   startUserListSync({
-    onLikedChange: (ids) => {
-      if (!win.isDestroyed()) win.webContents.send(IpcChannels.EVENT_VOTED_IDS_CHANGED, ids)
-    },
-    onDislikedChange: (ids) => {
-      if (!win.isDestroyed()) win.webContents.send(IpcChannels.EVENT_DISLIKED_IDS_CHANGED, ids)
-    },
-    onFavoritesChange: (ids) => {
-      if (!win.isDestroyed()) win.webContents.send(IpcChannels.EVENT_FAVORITE_IDS_CHANGED, ids)
-    }
+    onLikedChange: (ids) => { sendToRenderer(IpcChannels.EVENT_VOTED_IDS_CHANGED, ids) },
+    onDislikedChange: (ids) => { sendToRenderer(IpcChannels.EVENT_DISLIKED_IDS_CHANGED, ids) },
+    onFavoritesChange: (ids) => { sendToRenderer(IpcChannels.EVENT_FAVORITE_IDS_CHANGED, ids) }
   })
-  onFailedVotesChange((failed) => {
-    if (!win.isDestroyed()) win.webContents.send(IpcChannels.EVENT_FAILED_VOTES_CHANGED, failed)
-  })
-  onFavoriteStatusChange((status) => {
-    if (!win.isDestroyed()) win.webContents.send(IpcChannels.EVENT_FAVORITE_STATUS_CHANGED, status)
+  onFailedVotesChange((failed) => { sendToRenderer(IpcChannels.EVENT_FAILED_VOTES_CHANGED, failed) })
+  onFavoriteStatusChange((status) => { sendToRenderer(IpcChannels.EVENT_FAVORITE_STATUS_CHANGED, status) })
+}
+
+function libraryBackgroundSync() {
+  const notifyLibraryChanged = (): void => { sendToRenderer(IpcChannels.EVENT_LIBRARY_CHANGED) }
+  onHdrDetected(notifyLibraryChanged)
+  onVideoDurationsChanged(notifyLibraryChanged)
+  setVideoProbe(async (file) => {
+    const info = await probeFile(file).catch(() => null)
+    return info?.duration ? { duration: info.duration, codec: info.codec || undefined } : undefined
   })
 
-  const syncResolutions = async (): Promise<void> => {
-    if (await backfillResolutions() && !win.isDestroyed()) {
-      win.webContents.send(IpcChannels.EVENT_LIBRARY_CHANGED)
-    }
-  }
-  onHdrDetected(() => {
-    if (!win.isDestroyed()) win.webContents.send(IpcChannels.EVENT_LIBRARY_CHANGED)
-  })
-  const syncOutdatedBackups = async (): Promise<void> => {
-    try {
-      if (await checkOutdatedBackups() && !win.isDestroyed()) {
-        win.webContents.send(IpcChannels.EVENT_LIBRARY_CHANGED)
+  return {
+    notifyLibraryChanged,
+    syncResolutions: async (): Promise<void> => {
+      if (await backfillResolutions()) notifyLibraryChanged()
+    },
+    syncOutdatedBackups: async (): Promise<void> => {
+      try {
+        if (await checkOutdatedBackups()) notifyLibraryChanged()
+      } catch (err) {
+        console.warn('[Backup] Outdated check failed:', err)
       }
-    } catch (err) {
-      console.warn('[Backup] Outdated check failed:', err)
     }
   }
+}
+
+// picks up votes/favorites made outside the app and items taken down from the Workshop
+function startBackgroundSync(win: BrowserWindow): void {
+  forwardSteamListEvents()
+  const { notifyLibraryChanged, syncResolutions, syncOutdatedBackups } = libraryBackgroundSync()
   win.webContents.once('did-finish-load', () => {
     void syncResolutions()
     void syncOutdatedBackups()
@@ -97,7 +130,7 @@ function startBackgroundSync(win: BrowserWindow): void {
   })
 
   const pushSteamStatus = (): void => {
-    if (!win.isDestroyed()) win.webContents.send(IpcChannels.EVENT_STEAM_STATUS, isSteamRunning())
+    sendToRenderer(IpcChannels.EVENT_STEAM_STATUS, isSteamRunning())
   }
   win.on('show', pushSteamStatus)
   win.on('restore', pushSteamStatus)
@@ -105,15 +138,17 @@ function startBackgroundSync(win: BrowserWindow): void {
   setInterval(async () => {
     if (win.isDestroyed()) return
     const running = isSteamRunning()
-    win.webContents.send(IpcChannels.EVENT_STEAM_STATUS, running)
+    sendToRenderer(IpcChannels.EVENT_STEAM_STATUS, running)
     await syncOutdatedBackups()
     if (!running) return
 
+    await checkSteamChanges().catch((err: unknown) => { console.warn('[WorkshopLock] Steam check failed:', err) })
+    await retryUnfinished().catch((err: unknown) => { console.warn('[WorkshopLock] Retry failed:', err) })
     try {
       const { changed } = await checkUnavailableWallpapers()
-      if (changed && !win.isDestroyed()) win.webContents.send(IpcChannels.EVENT_LIBRARY_CHANGED)
+      if (changed) notifyLibraryChanged()
       await syncResolutions()
-    } catch { /* retried next tick */ }
+    } catch { }
   }, BACKGROUND_SYNC_INTERVAL_MS)
 }
 
@@ -145,11 +180,11 @@ function createWindow(): BrowserWindow {
       preload: path.join(__dirname, '../preload/index.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      // the preload only needs electron's own modules
       sandbox: true
     }
   })
 
+  setMainWindow(win)
   attachAppearance(win)
 
   const devUrl = process.env.NODE_ENV === 'development' ? process.env['ELECTRON_RENDERER_URL'] : undefined
@@ -201,12 +236,16 @@ function announceResetStores(): void {
   })
 }
 
-app.whenReady().then(async () => {
-  if (!gotInstanceLock) return
-  const allowedPermission = (permission: string): boolean => permission === 'clipboard-sanitized-write'
+// only the clipboard may be asked for, nothing else the page could request
+const allowedPermission = (permission: string): boolean => permission === 'clipboard-sanitized-write'
+
+function restrictPermissions(): void {
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => { callback(allowedPermission(permission)) })
   session.defaultSession.setPermissionCheckHandler((_webContents, permission) => allowedPermission(permission))
+}
 
+// wallpaper:// serves previews of files inside the known folders
+function registerPreviewProtocol(): void {
   protocol.handle('wallpaper', async (request) => {
     let filePath: string
     try {
@@ -223,7 +262,9 @@ app.whenReady().then(async () => {
 
     try {
       const range = request.headers.get('range')
-      const res = await net.fetch(pathToFileURL(filePath).toString(), range ? { headers: { range } } : undefined)
+      const partial = range ? await rangeResponse(filePath, range, { 'Access-Control-Allow-Origin': '*' }) : null
+      if (partial) return partial
+      const res = await net.fetch(pathToFileURL(filePath).toString())
       const headers = new Headers(res.headers)
       headers.set('Access-Control-Allow-Origin', '*')
       return new Response(res.body, { status: res.status, headers })
@@ -233,46 +274,67 @@ app.whenReady().then(async () => {
       return new Response(null, { status: 404 })
     }
   })
+}
+
+function startAutostartPlaylist(resumed: boolean, targets: string[]): string[] {
+  const playlistId = getAutostartPlaylistId()
+  if (resumed || !playlistId || !getLweStatus().installed) return []
+  try {
+    startPlaylist(playlistId)
+    return targets
+  } catch (err) {
+    console.error('[App] Failed to autostart playlist:', err)
+    return []
+  }
+}
+
+function restoreScreensOnStart(targets: string[], skipped: string[][]): void {
+  const playlistScreens = playlistRestoreSkipScreens().flatMap((screen) => expandScreen(screen, targets))
+  const skip = mergeSkipScreens(playlistScreens, ...skipped)
+  void restoreAssignedWallpapers(skip, restoreVolume)
+    .catch((err: unknown) => { console.error('[Display] Restore failed:', err) })
+    .finally(() => {
+      const apply = takeLaunchIntent('apply')
+      if (apply) void applyFromEditor(apply.folder)
+    })
+}
+
+app.whenReady().then(async () => {
+  if (!gotInstanceLock) return
+  restrictPermissions()
+  registerPreviewProtocol()
 
   const copyRoots = [getConfiguredBackupPath(), ...getExtraLibraryRoots()].filter((root): root is string => !!root)
   await recoverInterruptedCopiesIn(copyRoots)
   initLibrary()
+  // the wallpaper editor runs our video optimizer; it finds it in the data folder, not in an AppImage's changing mount
+  installVideoCli(app.isPackaged ? path.join(process.resourcesPath, VIDEO_CLI_NAME) : path.join(app.getAppPath(), 'out', 'cli', VIDEO_CLI_NAME))
 
   const win = createWindow()
   announceResetStores()
   bindSteamToWindow(win)
   registerAllHandlers(win)
-  startWatcher(win)
+  void initWorkshopLock().catch((err: unknown) => { console.error('[WorkshopLock] Start failed:', err) })
+  startWatcher()
   startBackgroundSync(win)
   await checkEarlierRunEngines()
   initDesktopIcons()
-  initDisplay(win)
-  const resumed = initPlaylistPlayer(win)
+  initDisplay()
+  const resumed = initPlaylistPlayer()
   const targets = getDisplayTargets()
 
-  if (getTrayEnabled()) createTray(win)
+  if (getTrayEnabled()) createTray()
 
   if (getAutostartEnabled()) refreshAutostartExec(getAutostartMinimized())
 
-  const autostartPlaylistId = getAutostartPlaylistId()
-  let autostartScreens: string[] = []
-  if (!resumed && autostartPlaylistId && getLweStatus().installed) {
-    try {
-      startPlaylist(autostartPlaylistId)
-      autostartScreens = targets
-    } catch (err) {
-      console.error('[App] Failed to autostart playlist:', err)
-    }
-  }
+  const autostartScreens = startAutostartPlaylist(resumed, targets)
   const catchUp = takeCatchUp()
   const scheduleScreens = catchUp.flatMap((rule) => actionScreens(rule.action, rule.screen, targets))
-  initSchedule(win, catchUp)
-  initAppRules(win)
-  initUpdates(win)
+  initSchedule(catchUp)
+  initAppRules()
+  initUpdates()
 
-  const playlistScreens = playlistRestoreSkipScreens().flatMap((screen) => expandScreen(screen, targets))
-  const skip = mergeSkipScreens(playlistScreens, autostartScreens, scheduleScreens)
-  void restoreAssignedWallpapers(skip, restoreVolume).catch((err: unknown) => { console.error('[Display] Restore failed:', err) })
+  restoreScreensOnStart(targets, [autostartScreens, scheduleScreens])
 }).catch((err: unknown) => { console.error('[Main] startup failed:', err) })
 
 app.on('before-quit', (event) => {
@@ -288,6 +350,7 @@ app.on('before-quit', (event) => {
 })
 
 app.on('will-quit', () => {
+  flushDurationCache()
   cleanupDesktopIcons()
 })
 

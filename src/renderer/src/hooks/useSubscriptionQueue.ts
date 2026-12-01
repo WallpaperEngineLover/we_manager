@@ -1,7 +1,7 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type { DownloadProgressEvent } from '@shared/types'
-
-function noop(): void {}
+import { markWorkshopSubscribed } from './useWallpaperActions'
 
 export type SubscribeState =
   | 'queued'
@@ -34,13 +34,83 @@ export interface SubscribeEntry {
 // 'subscribe-error' means the item never actually got subscribed.
 const SETTLE_TIMEOUT_MS = 90_000
 
+type Outcome = 'completed' | 'error'
+
+interface Waiter {
+  onProgress: (percentage: number) => void
+  resolve: (outcome: Outcome) => void
+}
+
+// resolves when the item's download ends or nothing has been heard for the timeout. An item that waits for its turn in the
+// download queue may already have finished: the hook's listener keeps that outcome in `ended`
+function waitForSettled(id: string, waiters: Map<string, Waiter>, ended: Map<string, Outcome>, onProgress: (percentage: number) => void): Promise<Outcome> {
+  const early = ended.get(id)
+  if (early) {
+    ended.delete(id)
+    return Promise.resolve(early)
+  }
+  return new Promise((resolve) => {
+    const resolveWith = (outcome: Outcome) => {
+      clearTimeout(timer)
+      waiters.delete(id)
+      resolve(outcome)
+    }
+    const timer = setTimeout(() => { resolveWith('error') }, SETTLE_TIMEOUT_MS)
+    waiters.set(id, { onProgress, resolve: resolveWith })
+  })
+}
+
+// where the item stands after the subscribe call; only 'download-queued' still has a download to wait for
+async function subscribeItem(id: string, queryClient: QueryClient): Promise<SubscribeState> {
+  let result: { locked: boolean; installed: boolean }
+  try {
+    result = await window.electronAPI.steam.subscribe(id)
+  } catch {
+    return 'subscribe-error'
+  }
+  markWorkshopSubscribed(queryClient, [id], true)
+  if (result.installed) return 'done'
+  return result.locked ? 'download-error' : 'download-queued'
+}
+
+// one worker per queue: a second call while it runs only adds to the queue
+async function drain(running: RefObject<boolean>, queue: RefObject<string[]>, work: (id: string) => Promise<void>): Promise<void> {
+  if (running.current) return
+  running.current = true
+  try {
+    while (queue.current.length > 0) await work(queue.current.shift()!)
+  } finally {
+    running.current = false
+  }
+}
+
 export function useSubscriptionQueue(onSettled?: () => void) {
+  const queryClient = useQueryClient()
   const [entries, setEntries] = useState<Map<string, SubscribeEntry>>(new Map())
   const subscribeQueueRef = useRef<string[]>([])
   const downloadQueueRef = useRef<string[]>([])
   const activeRef = useRef<Set<string>>(new Set())
   const subscribingRef = useRef(false)
   const downloadingRef = useRef(false)
+  const waitersRef = useRef<Map<string, Waiter>>(new Map())
+  const endedRef = useRef<Map<string, Outcome>>(new Map())
+
+  // main sends an item's final status once: it goes to the item's waiter, or is kept when the item still waits for its turn
+  useEffect(
+    () =>
+      window.electronAPI.on.downloadProgress((progress: DownloadProgressEvent) => {
+        const waiter = waitersRef.current.get(progress.itemId)
+        if (progress.status === 'downloading') waiter?.onProgress(progress.percentage)
+        else if (waiter) waiter.resolve(progress.status)
+        else if (activeRef.current.has(progress.itemId)) endedRef.current.set(progress.itemId, progress.status)
+      }),
+    []
+  )
+
+  const forget = useCallback((id: string) => {
+    activeRef.current.delete(id)
+    endedRef.current.delete(id)
+  }, [])
 
   const setEntry = useCallback((id: string, entry: SubscribeEntry | null) => {
     setEntries((prev) => {
@@ -51,62 +121,41 @@ export function useSubscriptionQueue(onSettled?: () => void) {
     })
   }, [])
 
-  const waitForSettled = useCallback((id: string) => {
-    return new Promise<'completed' | 'error'>((resolve) => {
-      let settled = false
-      let off: () => void = noop
-      const finish = (status: 'completed' | 'error') => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        off()
-        resolve(status)
-      }
-      off = window.electronAPI.on.downloadProgress((progress: DownloadProgressEvent) => {
-        if (progress.itemId !== id) return
-        if (progress.status === 'downloading') {
-          setEntry(id, { state: 'downloading', percentage: progress.percentage })
-          return
-        }
-        finish(progress.status)
-      })
-      const timer = setTimeout(() => { finish('error') }, SETTLE_TIMEOUT_MS)
-    })
-  }, [setEntry])
-
-  const processDownloadQueue = useCallback(async () => {
-    if (downloadingRef.current) return
-    downloadingRef.current = true
-    while (downloadQueueRef.current.length > 0) {
-      const id = downloadQueueRef.current.shift()!
-      setEntry(id, { state: 'downloading', percentage: 0 })
-      const result = await waitForSettled(id)
-      setEntry(id, result === 'completed' ? { state: 'done' } : { state: 'download-error' })
-      activeRef.current.delete(id)
+  // the item is out of the queues, whatever state it ended in
+  const finishItem = useCallback(
+    (id: string) => {
+      forget(id)
       onSettled?.()
-    }
-    downloadingRef.current = false
-  }, [setEntry, waitForSettled, onSettled])
+    },
+    [forget, onSettled]
+  )
 
-  const processSubscribeQueue = useCallback(async () => {
-    if (subscribingRef.current) return
-    subscribingRef.current = true
-    while (subscribeQueueRef.current.length > 0) {
-      const id = subscribeQueueRef.current.shift()!
-      setEntry(id, { state: 'subscribing' })
-      try {
-        await window.electronAPI.steam.subscribe(id)
-        setEntry(id, { state: 'download-queued' })
-        downloadQueueRef.current.push(id)
-        void processDownloadQueue()
-      } catch {
-        setEntry(id, { state: 'subscribe-error' })
-        activeRef.current.delete(id)
-        onSettled?.()
-      }
-    }
-    subscribingRef.current = false
-  }, [setEntry, processDownloadQueue, onSettled])
+  const processDownloadQueue = useCallback(
+    () =>
+      drain(downloadingRef, downloadQueueRef, async (id) => {
+        setEntry(id, { state: 'downloading', percentage: 0 })
+        const result = await waitForSettled(id, waitersRef.current, endedRef.current, (percentage) => { setEntry(id, { state: 'downloading', percentage }) })
+        setEntry(id, result === 'completed' ? { state: 'done' } : { state: 'download-error' })
+        finishItem(id)
+      }),
+    [setEntry, finishItem]
+  )
+
+  const processSubscribeQueue = useCallback(
+    () =>
+      drain(subscribingRef, subscribeQueueRef, async (id) => {
+        setEntry(id, { state: 'subscribing' })
+        const state = await subscribeItem(id, queryClient)
+        setEntry(id, { state })
+        if (state === 'download-queued') {
+          downloadQueueRef.current.push(id)
+          void processDownloadQueue()
+        } else {
+          finishItem(id)
+        }
+      }),
+    [setEntry, processDownloadQueue, finishItem, queryClient]
+  )
 
   const enqueue = useCallback(
     (ids: string[]) => {
@@ -114,6 +163,7 @@ export function useSubscriptionQueue(onSettled?: () => void) {
       for (const id of ids) {
         if (activeRef.current.has(id)) continue
         activeRef.current.add(id)
+        endedRef.current.delete(id)
         subscribeQueueRef.current.push(id)
         setEntry(id, { state: 'queued' })
         added = true
@@ -126,13 +176,13 @@ export function useSubscriptionQueue(onSettled?: () => void) {
   const clear = useCallback(
     (ids: string[]) => {
       for (const id of ids) {
-        activeRef.current.delete(id)
+        forget(id)
         subscribeQueueRef.current = subscribeQueueRef.current.filter((q) => q !== id)
         downloadQueueRef.current = downloadQueueRef.current.filter((q) => q !== id)
         setEntry(id, null)
       }
     },
-    [setEntry]
+    [forget, setEntry]
   )
 
   return { entries, enqueue, clear }

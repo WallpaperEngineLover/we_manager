@@ -7,7 +7,6 @@ import { useAllWallpapers, usePlaylists, useProfiles } from '../../hooks/queries
 import { t } from '../../i18n'
 import type { MessageKey } from '@shared/i18n'
 
-/** The sentence a rule shows for its action */
 export function useDescribeAction(): (action: ScheduleAction) => string {
   const wallpapers = useAllWallpapers()
   const playlists = usePlaylists()
@@ -30,7 +29,6 @@ export function useDescribeAction(): (action: ScheduleAction) => string {
   }
 }
 
-/** The message to show when the action is not finished, null when it is */
 export function actionProblem(action: ScheduleAction): MessageKey | null {
   if (action.type === 'wallpaper' && !action.wallpaperId) return 'schedule.pickWallpaper'
   if (action.type === 'playlist' && !action.playlistId) return 'schedule.pickPlaylist'

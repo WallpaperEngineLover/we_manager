@@ -1,5 +1,6 @@
 import { execFile, execFileSync } from 'child_process'
 import * as fs from 'fs'
+import { COMPOSITOR_VARS } from './compositorVars'
 
 let inside: boolean | undefined
 
@@ -9,8 +10,7 @@ export function isFlatpak(): boolean {
 }
 
 // the host helper can lack these (Hyprland from a tty); not DISPLAY, the sandbox's isn't the host's
-const SESSION_VARIABLES = ['WAYLAND_DISPLAY', 'XDG_CURRENT_DESKTOP', 'XDG_SESSION_TYPE',
-  'HYPRLAND_INSTANCE_SIGNATURE', 'SWAYSOCK', 'NIRI_SOCKET']
+const SESSION_VARIABLES = ['WAYLAND_DISPLAY', 'XDG_SESSION_TYPE', ...COMPOSITOR_VARS]
 
 function sessionEnvArgs(env: NodeJS.ProcessEnv = process.env): string[] {
   return SESSION_VARIABLES.filter((name) => env[name]).map((name) => `--env=${name}=${env[name]}`)
@@ -51,7 +51,6 @@ export function isHostCommandAvailable(cmd: string): boolean {
 
 let infoCache: string | undefined
 
-// written once when the sandbox starts
 function flatpakInfo(): string {
   if (infoCache === undefined) {
     try {
@@ -63,7 +62,6 @@ function flatpakInfo(): string {
   return infoCache
 }
 
-/** The sandbox's /app as the host sees it */
 export function hostAppPath(info = flatpakInfo()): string | undefined {
   return info.match(/^app-path=(.+)$/m)?.[1]?.trim() || undefined
 }
@@ -111,7 +109,6 @@ function parseHostCommandLine(stdout: string): string | null | undefined {
   return stdout.startsWith('alive ') ? stdout.slice('alive '.length) : undefined
 }
 
-/** null when gone, undefined when the host couldn't be asked */
 export function hostProcessCommandLine(hostPid: number): string | null | undefined {
   try {
     return parseHostCommandLine(execFileSync('flatpak-spawn', ['--host', 'sh', '-c', HOST_CMDLINE_SCRIPT, 'sh', String(hostPid)],
@@ -127,8 +124,6 @@ export function hostProcessCommandLineAsync(hostPid: number): Promise<string | n
       (err, stdout) => { resolve(err ? undefined : parseHostCommandLine(stdout)) })
   })
 }
-
-/** process.kill for a host pid */
 
 export function killHostProcess(hostPid: number, signal: NodeJS.Signals): void {
   execFileSync('flatpak-spawn', ['--host', 'kill', '-s', signal.replace(/^SIG/, ''), String(hostPid)],

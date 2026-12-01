@@ -16,7 +16,7 @@ vi.mock('./config.service', () => ({
   getDismissedUpdates: () => dismissed,
   setDismissedUpdates: (next: object) => { dismissed = next }
 }))
-vi.mock('./lwe.service', () => ({ getLweStatus: () => lweStatus }))
+vi.mock('./lwe-binary', () => ({ getLweStatus: () => lweStatus }))
 vi.mock('../utils/flatpak', () => ({ isFlatpak: () => false }))
 let failing = false
 vi.mock('../utils/github', () => ({

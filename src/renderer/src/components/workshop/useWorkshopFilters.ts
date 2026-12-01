@@ -1,0 +1,105 @@
+import { useEffect, useMemo } from 'react'
+import type { WorkshopQueryType, WorkshopSource } from '@shared/types'
+import { usePersistentState, useSessionState } from '../../hooks/usePersistentState'
+import { parseSearchQuery } from '../../utils/searchQuery'
+import {
+  DEFAULT_STATE,
+  OR_CATEGORIES,
+  QUERY_TYPES,
+  SOURCES,
+  STORAGE_KEY,
+  TAG_CATEGORIES,
+  effectiveTags,
+  loadFilters,
+  type WorkshopFilterState
+} from './workshopFilters'
+
+export type AssetRequest = { assets: 'asset' | 'script'; serial: number } | null
+
+export function useWorkshopFilters(creatorFilter: string | null, assetRequest: AssetRequest) {
+  const [searchText, setSearchText] = useSessionState(`we-workshop-search:${creatorFilter ?? ''}`, '')
+  const searchQuery = useMemo(() => parseSearchQuery(searchText), [searchText])
+  const steamSearchText = searchQuery.steamText
+  const [queryType, setQueryType] = usePersistentState<WorkshopQueryType>(
+    'we-workshop-sort',
+    'RankedByPublicationDate',
+    (v) => (typeof v === 'string' && QUERY_TYPES.includes(v as WorkshopQueryType) ? (v as WorkshopQueryType) : 'RankedByPublicationDate')
+  )
+  const [source, setSource] = usePersistentState<WorkshopSource>(
+    'we-workshop-source',
+    'all',
+    (v) => (typeof v === 'string' && SOURCES.includes(v as WorkshopSource) ? (v as WorkshopSource) : 'all')
+  )
+  const activeSource = creatorFilter ? 'all' : source
+  const [filters, setFilters] = usePersistentState(STORAGE_KEY, DEFAULT_STATE, loadFilters)
+
+  function setFilter<K extends keyof WorkshopFilterState>(key: K, value: WorkshopFilterState[K]) {
+    setFilters((prev) => ({ ...prev, [key]: value }))
+  }
+
+  const assetSerial = assetRequest?.serial
+  const assetKind = assetRequest?.assets
+  useEffect(() => {
+    if (assetSerial === undefined) return
+    setSource('all')
+    setFilters((prev) => ({
+      ...prev,
+      types: ['Asset'],
+      showOnly: [],
+      assetTypes: assetKind === 'script' ? ['Script'] : [],
+      assetGenres: [],
+      scriptTypes: []
+    }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per request
+  }, [assetSerial])
+
+  const effective = useMemo(() => effectiveTags(filters), [filters])
+
+  const steamTags: string[] = [
+    ...filters.showOnly,
+    ...effective.assetTypes,
+    ...effective.assetGenres,
+    ...effective.scriptTypes,
+    ...OR_CATEGORIES.flatMap((key) =>
+      filters.filterMode === 'and' || effective[key].length === 1 ? effective[key] : []
+    )
+  ]
+
+  const statusFilterCount = [filters.notDownloaded, filters.notInLibrary, filters.notLiked, filters.notDisliked, filters.notFavorited].filter(
+    Boolean
+  ).length
+  const activeCount =
+    filters.showOnly.length +
+    TAG_CATEGORIES.reduce((sum, key) => sum + effective[key].length, 0) +
+    statusFilterCount +
+    (filters.sizeFilterMode !== 'none' ? 1 : 0)
+
+  function clearAll() {
+    setFilters((prev) => ({ ...DEFAULT_STATE, filterMode: prev.filterMode }))
+  }
+
+  const assetSelected = filters.types.includes('Asset') || effective.types.length === 0
+
+  return {
+    searchText,
+    setSearchText,
+    searchQuery,
+    steamSearchText,
+    queryType,
+    setQueryType,
+    source,
+    setSource,
+    activeSource,
+    filters,
+    setFilters,
+    setFilter,
+    effective,
+    steamTags,
+    statusFilterCount,
+    activeCount,
+    clearAll,
+    assetSelected
+  }
+}
+
+export type WorkshopFilterControls = ReturnType<typeof useWorkshopFilters>

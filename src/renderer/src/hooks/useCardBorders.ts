@@ -14,9 +14,11 @@ export function useCardBadges(): CardBadges {
   return useConfig()?.cardBadges ?? DEFAULT_CARD_BADGES
 }
 
+export const FAILED_VOTES_KEY = ['steam-failed-votes']
+
 function useFailedVotes(): Record<string, string> {
   const { data } = useQuery({
-    queryKey: ['steam-failed-votes'],
+    queryKey: FAILED_VOTES_KEY,
     queryFn: () => window.electronAPI.steam.getFailedVotes()
   })
   return data ?? {}
@@ -53,7 +55,6 @@ export interface CardFrame {
   color: string
 }
 
-// vote frame + favorite frame, a failed change replaces its state
 export function cardFrames(borders: CardBorders, state: CardSteamState): { frames: CardFrame[]; title?: string } {
   const frames: CardFrame[] = []
   const errors: string[] = []

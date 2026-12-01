@@ -1,0 +1,57 @@
+import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import type { Playlist, PlaylistPlaybackState, ScreenTarget } from '@shared/types'
+
+export function usePlaylistPlayback(playlist: Playlist | null, screen: ScreenTarget, playbackStates: PlaylistPlaybackState[]) {
+  const queryClient = useQueryClient()
+  const [error, setError] = useState<string | null>(null)
+
+  const thisStates = playbackStates.filter((s) => s.playlistId === playlist?.id && (screen === '*' || s.screen === screen))
+  const isThisPlaylistActive = thisStates.length > 0
+  const isPlaying = thisStates.some((s) => s.isPlaying)
+  const currentItemIds = new Set(thisStates.map((s) => s.currentItemId))
+
+  const refreshState = () => void queryClient.invalidateQueries({ queryKey: ['playlist-playback-state'] })
+
+  async function attempt(start: () => Promise<unknown>) {
+    setError(null)
+    try {
+      await start()
+      refreshState()
+    } catch (err) {
+      setError((err as Error).message)
+    }
+  }
+
+  const play = () => (playlist ? attempt(() => window.electronAPI.playlist.start(playlist.id, screen)) : Promise.resolve())
+
+  async function playItem(wallpaperId: string) {
+    if (!playlist) return
+    const playingIt = thisStates.filter((s) => s.isPlaying && s.currentItemId === wallpaperId)
+    if (playingIt.length > 0) {
+      for (const s of playingIt) await window.electronAPI.playlist.pause(s.screen)
+      refreshState()
+      return
+    }
+    await attempt(() => window.electronAPI.playlist.playItem(playlist.id, wallpaperId, isThisPlaylistActive ? undefined : screen))
+  }
+
+  async function forEachScreen(action: (target: ScreenTarget) => Promise<unknown>) {
+    for (const s of thisStates) await action(s.screen)
+    refreshState()
+  }
+
+  return {
+    error,
+    thisStates,
+    isThisPlaylistActive,
+    isPlaying,
+    currentItemIds,
+    play,
+    playItem,
+    pauseResume: () => forEachScreen((s) => (isPlaying ? window.electronAPI.playlist.pause(s) : window.electronAPI.playlist.resume(s))),
+    stop: () => forEachScreen((s) => window.electronAPI.playlist.stop(s)),
+    next: () => forEachScreen((s) => window.electronAPI.playlist.next(s)),
+    previous: () => forEachScreen((s) => window.electronAPI.playlist.previous(s))
+  }
+}

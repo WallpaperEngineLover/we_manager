@@ -3,27 +3,52 @@ import path from 'path'
 import { execFileSync, execSync } from 'child_process'
 import { parseDesktopEnv, type DesktopEnvironment } from '@shared/desktop'
 import { hostCommand } from './flatpak'
+import { COMPOSITOR_VARS } from './compositorVars'
+import { runtimeDir } from './xdg'
 
-/** stdout of a program on the host, stderr dropped; the words are the program and its arguments */
 function hostOutput(commandLine: string, timeout: number): string {
   const [program, ...args] = commandLine.split(' ')
   const [file, fileArgs] = hostCommand(program, args)
-  return execFileSync(file, fileArgs, { encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'ignore'] })
+  // kscreen-doctor and wlr-randr connect to wayland-0 when the variable is missing (Electron under XWayland)
+  const display = isWaylandSession() ? getWaylandDisplay() : undefined
+  const env = display ? { ...process.env, WAYLAND_DISPLAY: display } : process.env
+  return execFileSync(file, fileArgs, { encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'ignore'], env })
 }
 
 export type DisplayServer = 'wayland' | 'x11' | 'unknown'
 export type { DesktopEnvironment }
 
+interface SessionEnv {
+  desktopEnv: DesktopEnvironment
+  displayServer: DisplayServer
+  waylandDisplay: string | undefined
+  sessionType: string | undefined
+  display: string | undefined
+  runtimeDir: string
+  compositorVars: string[]
+}
+
+/** The session variables as they are set now; the only place that reads them. See getWaylandDisplay for the display that is really in use. */
+export function sessionEnv(): SessionEnv {
+  const { WAYLAND_DISPLAY, DISPLAY, XDG_SESSION_TYPE, XDG_CURRENT_DESKTOP } = process.env
+  const unsupported = process.platform === 'win32' || process.platform === 'darwin'
+  return {
+    desktopEnv: unsupported ? 'other' : parseDesktopEnv(XDG_CURRENT_DESKTOP, process.env),
+    displayServer: unsupported ? 'unknown' : WAYLAND_DISPLAY ? 'wayland' : DISPLAY ? 'x11' : 'unknown',
+    waylandDisplay: WAYLAND_DISPLAY || undefined,
+    sessionType: XDG_SESSION_TYPE || undefined,
+    display: DISPLAY || undefined,
+    runtimeDir: runtimeDir(),
+    compositorVars: COMPOSITOR_VARS.filter((name) => process.env[name]).map((name) => `${name}=${process.env[name]}`)
+  }
+}
+
 export function detectDisplayServer(): DisplayServer {
-  if (process.platform === 'win32' || process.platform === 'darwin') return 'unknown'
-  if (process.env.WAYLAND_DISPLAY) return 'wayland'
-  if (process.env.DISPLAY) return 'x11'
-  return 'unknown'
+  return sessionEnv().displayServer
 }
 
 export function detectDesktopEnv(): DesktopEnvironment {
-  if (process.platform === 'win32' || process.platform === 'darwin') return 'other'
-  return parseDesktopEnv(process.env.XDG_CURRENT_DESKTOP, process.env)
+  return sessionEnv().desktopEnv
 }
 
 /** children of an AppImage inherit APPIMAGE and APPDIR too */
@@ -34,7 +59,8 @@ export function runningAppImage(): string | undefined {
 
 /** Electron often runs under XWayland without WAYLAND_DISPLAY, so the session type counts too. */
 export function isWaylandSession(): boolean {
-  return !!process.env.WAYLAND_DISPLAY || process.env.XDG_SESSION_TYPE === 'wayland'
+  const { waylandDisplay, sessionType } = sessionEnv()
+  return !!waylandDisplay || sessionType === 'wayland'
 }
 
 /**
@@ -42,22 +68,87 @@ export function isWaylandSession(): boolean {
  * without it set, so fall back to the session type and loginctl.
  */
 export function getWaylandDisplay(): string | undefined {
-  if (process.env.WAYLAND_DISPLAY) return process.env.WAYLAND_DISPLAY
-  if (process.env.XDG_SESSION_TYPE === 'wayland') return 'wayland-0'
+  const { waylandDisplay, sessionType } = sessionEnv()
+  if (waylandDisplay) return waylandDisplay
+  if (sessionType === 'wayland') return findWaylandSocket() ?? 'wayland-0'
 
   try {
-    const sessionType = execSync(
+    const loginctlType = execSync(
       'loginctl show-session $(loginctl 2>/dev/null | grep $USER | head -1 | awk \'{print $1}\') -p Type --value 2>/dev/null',
       { encoding: 'utf8', timeout: 3000 }
     ).trim()
-    if (sessionType === 'wayland') return 'wayland-0'
+    if (loginctlType === 'wayland') return findWaylandSocket() ?? 'wayland-0'
   } catch { }
 
   return undefined
 }
 
-export function getXdgRuntimeDir(): string {
-  return process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid?.() ?? 1000}`
+// AppRun points LD_LIBRARY_PATH into /tmp/.mount_*, which must not reach host programs
+const APPIMAGE_MOUNT = /^\/tmp\/\.mount_[^/]+(\/|$)/
+
+export function isAppImageEntry(entry: string, appDir: string | undefined): boolean {
+  if (appDir && (entry === appDir || entry.startsWith(`${appDir}/`))) return true
+  return APPIMAGE_MOUNT.test(entry)
+}
+
+interface AppImageEnvOptions {
+  dropVars: string[]
+  /** the lists to clean, by default every variable holding a path */
+  pathLists?: string[]
+  alsoUnwanted?: (entry: string) => boolean
+}
+
+/** env without what the AppImage runtime and AppRun added, which points into the mount */
+export function appImageFreeEnv(env: NodeJS.ProcessEnv, { dropVars, pathLists, alsoUnwanted }: AppImageEnvOptions): NodeJS.ProcessEnv {
+  const appDir = env.APPDIR
+  const dropEmpty = pathLists !== undefined
+  const unwanted = (entry: string): boolean =>
+    (dropEmpty && entry === '') || isAppImageEntry(entry, appDir) || !!alsoUnwanted?.(entry)
+  const clean: NodeJS.ProcessEnv = { ...env }
+  for (const name of dropVars) delete clean[name]
+  for (const name of pathLists ?? Object.keys(clean).filter((key) => clean[key]?.includes('/'))) {
+    const value = clean[name]
+    if (value === undefined) continue
+    const entries = value.split(':')
+    if (!entries.some(unwanted)) continue
+    const kept = entries.filter((entry) => !unwanted(entry))
+    if (kept.length > 0) clean[name] = kept.join(':')
+    else delete clean[name]
+  }
+  return clean
+}
+
+export function waylandSocketName(names: string[]): string | undefined {
+  const found = names.filter((name) => /^wayland-\d+$/.test(name))
+  if (found.includes('wayland-0')) return 'wayland-0'
+  return found.sort((a, b) => Number(a.slice(8)) - Number(b.slice(8)))[0]
+}
+
+/** The compositor is not always wayland-0 (a second client of the runtime dir, a relogin, a nested session take it first) */
+function findWaylandSocket(): string | undefined {
+  const dir = runtimeDir()
+  let sockets: string[]
+  try {
+    sockets = fs.readdirSync(dir).filter((name) => /^wayland-\d+$/.test(name) && fs.statSync(path.join(dir, name)).isSocket())
+  } catch {
+    return undefined
+  }
+  if (sockets.length <= 1) return sockets[0]
+  const owner = waylandDisplayOf('plasmashell') ?? waylandDisplayOf('kwin_wayland')
+  return owner && sockets.includes(owner) ? owner : waylandSocketName(sockets)
+}
+
+function waylandDisplayOf(comm: string): string | undefined {
+  try {
+    for (const pid of fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
+      try {
+        if (fs.readFileSync(`/proc/${pid}/comm`, 'utf8').trim() !== comm) continue
+        const entry = fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').find((v) => v.startsWith('WAYLAND_DISPLAY='))
+        if (entry) return entry.slice('WAYLAND_DISPLAY='.length)
+      } catch { }
+    }
+  } catch { }
+  return undefined
 }
 
 function parseJson(output: string): unknown {
@@ -126,69 +217,77 @@ export function getMirroredScreens(): string[] {
   }
 }
 
+/** Output names from the unindented lines of `wlr-randr` */
+export function parseWlrRandr(output: string): string[] {
+  return output
+    .split('\n')
+    .filter((line) => /^[A-Za-z]/.test(line) && !line.startsWith(' '))
+    .map((line) => line.split(/\s+/)[0])
+    .filter(Boolean)
+}
+
+/** Output names from the `Output: <id> <name>` lines of `kscreen-doctor --outputs` */
+export function parseKscreenOutputs(output: string): string[] {
+  const clean = output.replace(/\x1b\[[0-9;]*m/g, '')
+  return clean
+    .split('\n')
+    .map((line) => line.match(/Output:\s+\d+\s+(\S+)/)?.[1] ?? null)
+    .filter((name): name is string => name !== null)
+}
+
+/** gdbus prints Mutter's monitors as ('connector', 'vendor', 'product', 'serial') tuples */
+export function parseMutterConnectors(output: string): string[] {
+  return [...new Set([...output.matchAll(/\(\('([^']+)',\s*'[^']*',\s*'[^']*',\s*'[^']*'\)/g)].map((m) => m[1]))]
+}
+
+/** The names of the `NAME connected ...` lines of xrandr */
+export function parseXrandrConnected(output: string): string[] {
+  return output
+    .split('\n')
+    .filter((line) => / connected/i.test(line))
+    .map((line) => line.split(/\s+/)[0])
+    .filter(Boolean)
+}
+
+const MUTTER_STATE_COMMAND =
+  'gdbus call --session --dest org.gnome.Mutter.DisplayConfig --object-path /org/gnome/Mutter/DisplayConfig --method org.gnome.Mutter.DisplayConfig.GetCurrentState'
+
+function screensFrom(command: string, parse: (output: string) => string[]): string[] {
+  try {
+    return parse(hostOutput(command, 5000))
+  } catch {
+    return []
+  }
+}
+
+function waylandScreens(): string[] {
+  for (const { marker, command, parse } of COMPOSITOR_QUERIES) {
+    if (!process.env[marker]) continue
+    const screens = screensFrom(command, parse)
+    if (screens.length > 0) return screens
+  }
+  for (const [command, parse] of [
+    ['wlr-randr', parseWlrRandr],
+    ['kscreen-doctor --outputs', parseKscreenOutputs],
+    [MUTTER_STATE_COMMAND, parseMutterConnectors]
+  ] as const) {
+    const screens = screensFrom(command, parse)
+    if (screens.length > 0) return screens
+  }
+  return []
+}
+
 export function getConnectedScreens(): string[] {
   if (process.platform !== 'linux') return []
 
   // On Wayland, we MUST use native Wayland output names (not xrandr/XWayland names)
   if (isWaylandSession()) {
-    // the compositor's own IPC knows which outputs are enabled
-    for (const { marker, command, parse } of COMPOSITOR_QUERIES) {
-      if (!process.env[marker]) continue
-      try {
-        const output = hostOutput(command, 5000)
-        const screens = parse(output)
-        if (screens.length > 0) return screens
-      } catch { }
-    }
-
-    try {
-      const output = hostOutput('wlr-randr', 5000)
-      const screens = output
-        .split('\n')
-        .filter(line => /^[A-Za-z]/.test(line) && !line.startsWith(' '))
-        .map(line => line.split(/\s+/)[0])
-        .filter(Boolean)
-      if (screens.length > 0) return screens
-    } catch { }
-
-    try {
-      const output = hostOutput('kscreen-doctor --outputs', 5000)
-      const clean = output.replace(/\x1b\[[0-9;]*m/g, '')
-      const screens = clean
-        .split('\n')
-        .map(line => {
-          const m = line.match(/Output:\s+\d+\s+(\S+)/)
-          return m ? m[1] : null
-        })
-        .filter((s): s is string => s !== null)
-      if (screens.length > 0) return screens
-    } catch { }
-
-    try {
-      const output = hostOutput(
-        'gdbus call --session --dest org.gnome.Mutter.DisplayConfig --object-path /org/gnome/Mutter/DisplayConfig --method org.gnome.Mutter.DisplayConfig.GetCurrentState',
-        5000
-      )
-      // gdbus prints the monitors as ('connector', 'vendor', 'product', 'serial') tuples
-      const screens = [...new Set([...output.matchAll(/\(\('([^']+)',\s*'[^']*',\s*'[^']*',\s*'[^']*'\)/g)].map(m => m[1]))]
-      if (screens.length > 0) return screens
-    } catch { }
-  }
-
-  try {
-    const output = hostOutput('xrandr --query', 5000)
-    const screens = output
-      .split('\n')
-      .filter(line => / connected/i.test(line))
-      .map(line => line.split(/\s+/)[0])
-      .filter(Boolean)
+    const screens = waylandScreens()
     if (screens.length > 0) return screens
-  } catch { }
-
-  return []
+  }
+  return screensFrom('xrandr --query', parseXrandrConnected)
 }
 
-/** `NAME connected [primary] WxH+X+Y` lines of xrandr, as the engine's XxYxWxH */
 export function parseXrandrGeometries(output: string): Map<string, string> {
   const geometries = new Map<string, string>()
   for (const line of output.split('\n')) {
@@ -198,7 +297,6 @@ export function parseXrandrGeometries(output: string): Map<string, string> {
   return geometries
 }
 
-/** Geometry of the named screen, else of the first one */
 export function getScreenGeometry(screen?: string): string | null {
   try {
     const output = hostOutput('xrandr --query', 5000)

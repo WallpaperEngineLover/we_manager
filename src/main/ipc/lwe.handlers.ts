@@ -1,6 +1,13 @@
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import { IpcChannels } from '@shared/ipc-channels'
-import { getLweStatus, detectDistro, installLweDeps, installLwe, uninstallLwe, launchLweAsync, isLweRunning, listLweObjects, hotswapLweSettings, listLweProperties, listLweAudioObjects, listLweEffects, listLweFonts, listAudioInputs, listInputFiles, type HotswapOptions } from '../services/lwe.service'
+import { getLweStatus } from '../services/lwe-binary'
+import { detectDistro, installLweDeps } from '../services/lwe-deps'
+import { installLwe, uninstallLwe } from '../services/lwe-install'
+import { launchLweAsync } from '../services/lwe-launch'
+import { isLweRunning, listInputFiles } from '../services/lwe-instances'
+import { supports } from '../services/lwe-features'
+import { hotswapLweSettings, type HotswapOptions } from '../services/lwe-hotswap'
+import { listLweObjects, listLweProperties, listLweAudioObjects, listLweEffects, listLweFonts, listAudioInputs } from '../services/lwe-list'
 import { getPrebuiltTarget, installLwePrebuilt } from '../services/lwe-prebuilt.service'
 import { installLibnode, libnodeNeeded } from '../services/lwe-libnode.service'
 import { addUserFonts, listUserFonts, removeUserFont } from '../services/fonts.service'
@@ -107,7 +114,6 @@ export function registerLweHandlers(win: BrowserWindow): void {
   ipcMain.handle(IpcChannels.LWE_KILL_ALL, () => killAllEngines())
 
   ipcMain.handle(IpcChannels.LWE_LIST_OBJECTS, async (_e, wallpaperPath: string) => {
-    // a parse failure means "no objects"
     try {
       return await listLweObjects(wallpaperPath)
     } catch (err) {
@@ -126,6 +132,8 @@ export function registerLweHandlers(win: BrowserWindow): void {
   })
 
   ipcMain.handle(IpcChannels.LWE_MIRRORED_SCREENS, () => getMirroredScreens())
+
+  ipcMain.handle(IpcChannels.LWE_SPAN_SUPPORTED, () => supports('span'))
 
   ipcMain.handle(IpcChannels.LWE_INPUT_FILES, () => listInputFiles(getConnectedScreens()))
 
@@ -146,7 +154,6 @@ export function registerLweHandlers(win: BrowserWindow): void {
   })
 
   ipcMain.handle(IpcChannels.LWE_LIST_PROPERTIES, async (_e, wallpaperPath: string) => {
-    // a parse failure means "no properties"
     try {
       return await listLweProperties(wallpaperPath)
     } catch (err) {
@@ -156,7 +163,6 @@ export function registerLweHandlers(win: BrowserWindow): void {
   })
 
   ipcMain.handle(IpcChannels.LWE_LIST_AUDIO_OBJECTS, async (_e, wallpaperPath: string) => {
-    // a parse failure means "nothing detected"
 
     try {
       return await listLweAudioObjects(wallpaperPath)

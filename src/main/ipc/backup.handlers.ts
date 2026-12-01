@@ -1,11 +1,12 @@
 import { ipcMain, BrowserWindow } from 'electron'
-import * as fs from 'fs'
 import * as path from 'path'
 import { IpcChannels } from '@shared/ipc-channels'
 import * as backup from '../services/backup.service'
 import * as library from '../services/library.service'
 import * as steam from '../services/steam.service'
 import { getAutoUnsubscribeAfterBackup } from '../services/config.service'
+import { reportBlocked } from '../services/workshop-lock.service'
+import { WorkshopLockedError, removeWallpaperDir } from '../utils/workshopLockState'
 
 interface BackupItemResult {
   ok: boolean
@@ -50,8 +51,9 @@ async function backupOne(id: string, win: BrowserWindow): Promise<BackupItemResu
       })
       if (path.resolve(sourcePath) !== path.resolve(backupDir)) {
         try {
-          await fs.promises.rm(sourcePath, { recursive: true, force: true })
-        } catch {
+          await removeWallpaperDir(sourcePath)
+        } catch (err) {
+          if (err instanceof WorkshopLockedError) reportBlocked('unsubscribe', id)
         }
       }
       unsubscribed = true

@@ -74,11 +74,31 @@ jobs:
 
       - run: npx electron-builder --linux --publish never
 
+      # electron-builder embeds no update information and no AppStream metadata, so repack the AppImage with both
+      - name: Add update information and metainfo to the AppImage
+        env:
+          APPIMAGETOOL_VERSION: 1.9.1
+          APPIMAGETOOL_SHA256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsync appstream
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" \
+            "https://github.com/AppImage/appimagetool/releases/download/$APPIMAGETOOL_VERSION/appimagetool-x86_64.AppImage"
+          echo "$APPIMAGETOOL_SHA256  $RUNNER_TEMP/appimagetool" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          APPIMAGETOOL="$RUNNER_TEMP/appimagetool" bash packaging/appimage/postprocess.sh dist/WE-Manager-*.AppImage
+
+      - name: Smoke test the AppImage
+        run: |
+          sudo apt-get install -y xvfb x11-utils
+          bash packaging/appimage/smoke_test.sh dist/WE-Manager-*.AppImage
+
       - uses: actions/upload-artifact@v7
         with:
           name: we-manager
           path: |
             dist/*.AppImage
+            dist/*.AppImage.zsync
             dist/*.deb
           if-no-files-found: error
 
@@ -214,6 +234,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v7
 
@@ -230,6 +252,12 @@ jobs:
           path: release
           merge-multiple: true
 
+      - name: Checksums
+        run: |
+          cd release
+          sha256sum -- *.AppImage *.AppImage.zsync *.deb $(ls steamworks.js-*.tgz *.flatpak *.rpm 2>/dev/null) > SHA256SUMS
+          cat SHA256SUMS
+
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -241,7 +269,16 @@ jobs:
             notes=(--notes "> **Built without the patched steamworks.js** (its build ended with \`$STEAMWORKS_RESULT\`): likes, dislikes and favorites are not confirmed by Steam in this release.")
           fi
           gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes "${notes[@]}" \
-            release/*.AppImage release/*.deb $(ls release/steamworks.js-*.tgz release/*.flatpak release/*.rpm 2>/dev/null)
+            release/*.AppImage release/*.AppImage.zsync release/*.deb release/SHA256SUMS $(ls release/steamworks.js-*.tgz release/*.flatpak release/*.rpm 2>/dev/null)
+
+      - name: Attest the release files
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            release/*.AppImage
+            release/*.deb
+            release/*.rpm
+            release/*.flatpak
 
   aur:
     needs: release
@@ -268,3 +305,91 @@ jobs:
           commit_email: ${{ secrets.AUR_EMAIL }}
           ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
           commit_message: Update to ${{ github.ref_name }}
+
+  # a dnf repository on GitHub Pages (branch gh-pages, /rpm): the release's .rpm signed with the key in the secrets
+  # RPM_GPG_PRIVATE_KEY (armored secret key, no passphrase needed unless RPM_GPG_PASSPHRASE is set) and published with its repodata,
+  # the public key and a we-manager.repo file, so Fedora / Nobara users can `dnf config-manager addrepo --from-repofile=...`.
+  # Without the key the job does nothing. The last three versions stay in the repository; the branch is one commit, rewritten
+  # on every release. Pages has to serve the gh-pages branch (Settings > Pages)
+  dnf-repo:
+    needs: release
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    container: fedora:44
+    permissions:
+      contents: write
+    env:
+      HAS_RPM_KEY: ${{ secrets.RPM_GPG_PRIVATE_KEY != '' }}
+    steps:
+      - name: Install the tools
+        if: env.HAS_RPM_KEY == 'true'
+        run: dnf install -y rpm-sign createrepo_c gnupg2 git
+
+      - uses: actions/download-artifact@v8
+        if: env.HAS_RPM_KEY == 'true'
+        with:
+          name: we-manager-rpm
+          path: new-rpm
+
+      - name: Sign the rpm
+        if: env.HAS_RPM_KEY == 'true'
+        env:
+          RPM_GPG_PRIVATE_KEY: ${{ secrets.RPM_GPG_PRIVATE_KEY }}
+          RPM_GPG_PASSPHRASE: ${{ secrets.RPM_GPG_PASSPHRASE }}
+        run: |
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
+          echo "allow-loopback-pinentry" > "$GNUPGHOME/gpg-agent.conf"
+          printf '%s\n' "$RPM_GPG_PRIVATE_KEY" | gpg --batch --import
+          keyid=$(gpg --list-secret-keys --with-colons | awk -F: '/^sec/ {print $5; exit}')
+          gpg --batch --armor --export "$keyid" > RPM-GPG-KEY-we-manager
+          printf '%s' "$RPM_GPG_PASSPHRASE" > "$RUNNER_TEMP/passphrase"
+          cat > "$HOME/.rpmmacros" <<MACROS
+          %_gpg_name $keyid
+          %__gpg_sign_cmd %{__gpg} gpg --batch --no-verbose --no-armor --pinentry-mode loopback --passphrase-file $RUNNER_TEMP/passphrase --no-secmem-warning -u "%{_gpg_name}" -sbo %{__signature_filename} --digest-algo sha256 %{__plaintext_filename}
+          MACROS
+          rpmsign --addsign new-rpm/*.rpm
+          rpm --import RPM-GPG-KEY-we-manager
+          rpm --checksig new-rpm/*.rpm
+          rm -f "$RUNNER_TEMP/passphrase"
+
+      - name: Publish the repository
+        if: env.HAS_RPM_KEY == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config --global --add safe.directory "$PWD"
+          git config --global user.name "github-actions"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          mkdir pages && cd pages
+          git init -q .
+          git remote add origin "$remote"
+          if git ls-remote --exit-code --heads origin gh-pages > /dev/null; then
+            git fetch -q --depth 1 origin gh-pages
+            git checkout -q FETCH_HEAD -- . || true
+          fi
+          mkdir -p rpm
+          cp ../new-rpm/*.rpm rpm/
+          cp ../RPM-GPG-KEY-we-manager rpm/
+          # the last three versions only (a release rpm is over 100 MB)
+          ls -1 rpm/*.rpm | sort -V | head -n -3 | xargs -r rm -f
+          createrepo_c --simple-md-filenames rpm
+          owner=${GITHUB_REPOSITORY_OWNER}
+          name=${GITHUB_REPOSITORY#*/}
+          cat > rpm/we-manager.repo <<REPO
+          [we-manager]
+          name=we_manager
+          baseurl=https://${owner}.github.io/${name}/rpm
+          enabled=1
+          gpgcheck=1
+          repo_gpgcheck=0
+          gpgkey=https://${owner}.github.io/${name}/rpm/RPM-GPG-KEY-we-manager
+          REPO
+          sed -i 's/^          //' rpm/we-manager.repo
+          touch .nojekyll
+          git checkout -q --orphan publish
+          git add -A
+          git commit -q -m "we_manager ${GITHUB_REF_NAME}"
+          git push -q --force origin publish:gh-pages
+          echo "dnf repository: https://${owner}.github.io/${name}/rpm/we-manager.repo" >> "$GITHUB_STEP_SUMMARY"

@@ -1,4 +1,4 @@
-import { Tray, Menu, nativeImage, type BrowserWindow } from 'electron'
+import { Tray, Menu, nativeImage } from 'electron'
 import { app } from 'electron'
 import {
   getPlaybackState,
@@ -8,13 +8,20 @@ import {
   onPlaybackStateChanged
 } from './playlist-player.service'
 import { getAllPlaylists } from './playlist.service'
+import { findEditorBinary, launchEditor } from './editor.service'
 import { t } from '../i18n'
+import { getMainWindow } from '../utils/notifyWindow'
 import appIcon from '../../../resources/icon.png?asset'
 
-
 let tray: Tray | null = null
-let trayWin: BrowserWindow | null = null
 let unsubscribePlayback: (() => void) | null = null
+
+function toggleWindow(): void {
+  const win = getMainWindow()
+  if (!win) return
+  if (win.isVisible()) win.hide()
+  else win.show()
+}
 
 function buildMenu(): Menu {
   const state = getPlaybackState()
@@ -23,12 +30,8 @@ function buildMenu(): Menu {
 
   return Menu.buildFromTemplate([
     {
-      label: trayWin?.isVisible() ? t('tray.hide') : t('tray.show'),
-      click: () => {
-        if (!trayWin) return
-        if (trayWin.isVisible()) trayWin.hide()
-        else trayWin.show()
-      }
+      label: getMainWindow()?.isVisible() ? t('tray.hide') : t('tray.show'),
+      click: toggleWindow
     },
     { type: 'separator' },
     {
@@ -52,6 +55,19 @@ function buildMenu(): Menu {
       }
     },
     { type: 'separator' },
+    ...(findEditorBinary()
+      ? [
+          {
+            label: t('settings.editorOpen'),
+            click: () => {
+              void launchEditor().then((result) => {
+                if (!result.ok) console.error('[Tray] The wallpaper editor did not start:', result.message)
+              })
+            }
+          },
+          { type: 'separator' as const }
+        ]
+      : []),
     {
       label: t('tray.quit'),
       click: () => { app.quit() }
@@ -63,19 +79,14 @@ export function refreshTray(): void {
   if (tray) tray.setContextMenu(buildMenu())
 }
 
-export function createTray(win: BrowserWindow): void {
+export function createTray(): void {
   if (tray) return
-  trayWin = win
 
   const icon = nativeImage.createFromPath(appIcon).resize({ width: 32, height: 32, quality: 'best' })
   tray = new Tray(icon)
   tray.setToolTip('WE Manager')
   tray.setContextMenu(buildMenu())
-  tray.on('click', () => {
-    if (!trayWin) return
-    if (trayWin.isVisible()) trayWin.hide()
-    else trayWin.show()
-  })
+  tray.on('click', toggleWindow)
 
   unsubscribePlayback = onPlaybackStateChanged(refreshTray)
 }

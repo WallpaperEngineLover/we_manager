@@ -1,9 +1,6 @@
 export interface SearchQuery {
-  // what goes to Steam's own search
   steamText: string
-  // every one of these must appear in the item, "luna+god"
   requiredTerms: string[]
-  // none of these may appear, "-hololive"
   excludeTerms: string[]
 }
 

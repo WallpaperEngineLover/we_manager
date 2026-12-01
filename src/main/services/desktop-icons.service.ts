@@ -3,10 +3,13 @@ import * as path from 'path'
 import * as fs from 'fs'
 import { openStore } from '../utils/safeStore'
 import { app } from 'electron'
-import { detectDesktopEnv, getWaylandDisplay, getXdgRuntimeDir, isCommandAvailable, isWaylandSession } from '../utils/platform'
+import { appImageFreeEnv, detectDesktopEnv, getWaylandDisplay, isCommandAvailable, isWaylandSession, sessionEnv } from '../utils/platform'
+import { installCommand, type KnownDistro } from '../utils/packageManager'
 import { hostCommand, isFlatpak, isHostCommandAvailable } from '../utils/flatpak'
-import { distroFromIds, getActiveScreens, getRunningInstances, isLweRunning, isOstreeSystem, parseOsReleaseIds, onLweLaunched } from './lwe.service'
-import type { DesktopIconsStatus, LinuxDistro } from '@shared/types'
+import { getActiveScreens } from './lwe-args'
+import { hostDistro, hostIsImmutable, hostOsReleaseIds } from './lwe-deps'
+import { getRunningInstances, isLweRunning, onLweLaunched } from './lwe-instances'
+import type { DesktopIconsStatus } from '@shared/types'
 
 interface DesktopIconsStoreSchema {
   desktopIconsEnabled: boolean
@@ -46,40 +49,26 @@ const LAYER_SHELL_DIRS = [
 const LAYER_SHELL_NAMES = ['libgtk4-layer-shell.so.0', 'libgtk4-layer-shell.so']
 const LAYER_SHELL_LIBS = LAYER_SHELL_DIRS.flatMap((dir) => LAYER_SHELL_NAMES.map((name) => `${dir}/${name}`))
 
-const PACKAGES: Record<string, string> = {
-  fedora: 'sudo dnf install gtk4-layer-shell python3-gobject python3-cairo',
-  arch: 'sudo pacman -S gtk4-layer-shell python-gobject python-cairo',
-  debian: 'sudo apt install gir1.2-gtk4layershell-1.0 libgtk4-layer-shell0 python3-gi python3-gi-cairo gir1.2-gtk-4.0',
-  suse: 'sudo zypper install libgtk4-layer-shell0 typelib-1_0-Gtk4LayerShell-1_0 python3-gobject python3-cairo typelib-1_0-Gtk-4_0'
+const OVERLAY_PACKAGES: Record<KnownDistro, string[]> = {
+  fedora: ['gtk4-layer-shell', 'python3-gobject', 'python3-cairo'],
+  arch: ['gtk4-layer-shell', 'python-gobject', 'python-cairo'],
+  debian: ['gir1.2-gtk4layershell-1.0', 'libgtk4-layer-shell0', 'python3-gi', 'python3-gi-cairo', 'gir1.2-gtk-4.0'],
+  suse: ['libgtk4-layer-shell0', 'typelib-1_0-Gtk4LayerShell-1_0', 'python3-gobject', 'python3-cairo', 'typelib-1_0-Gtk-4_0']
 }
 
-const WAYLAND_DEV: Record<string, string> = { fedora: 'wayland-devel', debian: 'libwayland-dev', suse: 'wayland-devel' }
+const WAYLAND_DEV: Partial<Record<KnownDistro, string>> = { fedora: 'wayland-devel', debian: 'libwayland-dev', suse: 'wayland-devel' }
 
-function withWaylandDev(command: string | undefined): string | undefined {
-  const dev = WAYLAND_DEV[hostDistro()]
-  return command && dev ? `${command} ${dev}` : command
+function installDependenciesCommand(withWaylandDev = false): string[] | undefined {
+  const distro = hostDistro()
+  if (distro === 'unknown') return undefined
+  const packages = OVERLAY_PACKAGES[distro]
+  const dev = withWaylandDev ? WAYLAND_DEV[distro] : undefined
+  return installCommand(distro, dev ? [...packages, dev] : packages)
 }
 
-/** In a Flatpak /etc/os-release is the runtime's, the packages go onto the host */
-let cachedHostIds: string[] | undefined
-
-function hostOsReleaseIds(): string[] {
-  if (cachedHostIds) return cachedHostIds
-  try {
-    if (!isFlatpak()) {
-      cachedHostIds = parseOsReleaseIds(fs.readFileSync('/etc/os-release', 'utf8'))
-    } else {
-      const [file, args] = hostCommand('cat', ['/etc/os-release'])
-      cachedHostIds = parseOsReleaseIds(execFileSync(file, args, { encoding: 'utf8', timeout: 5000 }))
-    }
-  } catch {
-    cachedHostIds = []
-  }
-  return cachedHostIds
-}
-
-function hostDistro(): LinuxDistro {
-  return distroFromIds(hostOsReleaseIds())
+function installDependenciesLine(withWaylandDev = false): string | undefined {
+  const command = installDependenciesCommand(withWaylandDev)
+  return command && `sudo ${command.join(' ')}`
 }
 
 /** Leap 16's repositories have no gtk4-layer-shell at all, neither the library nor the typelib */
@@ -87,26 +76,8 @@ function hostIsOpenSuseLeap(): boolean {
   return hostOsReleaseIds().includes('opensuse-leap')
 }
 
-function hostIsImmutable(): boolean {
-  if (!isFlatpak()) return isOstreeSystem()
-  try {
-    const [file, args] = hostCommand('test', ['-e', '/run/ostree-booted'])
-    execFileSync(file, args, { stdio: 'ignore', timeout: 5000 })
-    return true
-  } catch {
-    return false
-  }
-}
-
-const INSTALL_ARGS: Record<string, string[]> = {
-  fedora: ['dnf', 'install', '-y', 'gtk4-layer-shell', 'python3-gobject', 'python3-cairo'],
-  arch: ['pacman', '-S', '--needed', '--noconfirm', 'gtk4-layer-shell', 'python-gobject', 'python-cairo'],
-  debian: ['apt-get', 'install', '-y', 'gir1.2-gtk4layershell-1.0', 'libgtk4-layer-shell0', 'python3-gi', 'python3-gi-cairo', 'gir1.2-gtk-4.0'],
-  suse: ['zypper', '--non-interactive', 'install', 'libgtk4-layer-shell0', 'typelib-1_0-Gtk4LayerShell-1_0', 'python3-gobject', 'python3-cairo', 'typelib-1_0-Gtk-4_0']
-}
-
 export function installDesktopIconsDependencies(): Promise<{ ok: boolean; error?: string }> {
-  const install = INSTALL_ARGS[hostDistro()]
+  const install = installDependenciesCommand()
   if (!install) return Promise.resolve({ ok: false, error: 'unknown-distro' })
   if (hostIsImmutable()) return Promise.resolve({ ok: false, error: 'immutable' })
   const hasPkexec = isFlatpak() ? isHostCommandAvailable('pkexec') : isCommandAvailable('pkexec')
@@ -179,12 +150,21 @@ function flatpakOverlayCommand(scriptPath: string, envVars: string[], screen?: s
   return ['flatpak-spawn', args]
 }
 
+/** AppRun's library path and preload point into the mount, the overlay's GTK is the host's */
+function overlayProcessEnv(): NodeJS.ProcessEnv {
+  return appImageFreeEnv(process.env, { dropVars: ['LD_PRELOAD'], pathLists: ['LD_LIBRARY_PATH'] })
+}
+
 /** Env vars for the overlay; Electron runs under XWayland so the Wayland env must be passed explicitly. */
 function buildOverlayEnvVars(layerShellLib: string | undefined): string[] {
   const vars: string[] = []
+  const session = sessionEnv()
 
   const linkDir = isFlatpak() ? undefined : ensureWaylandClientLink()
-  if (linkDir) vars.push(`LD_LIBRARY_PATH=${linkDir}${process.env.LD_LIBRARY_PATH ? `:${process.env.LD_LIBRARY_PATH}` : ''}`)
+  // the Flatpak host has its own libraries, and an AppImage's mount must not reach the host's python
+  const inherited = isFlatpak() ? undefined : overlayProcessEnv().LD_LIBRARY_PATH
+  const libraryPath = [linkDir, inherited].filter((part): part is string => !!part).join(':')
+  if (libraryPath) vars.push(`LD_LIBRARY_PATH=${libraryPath}`)
 
   if (layerShellLib) vars.push(`LD_PRELOAD=${layerShellLib}`)
 
@@ -194,9 +174,9 @@ function buildOverlayEnvVars(layerShellLib: string | undefined): string[] {
   const waylandDisplay = getWaylandDisplay()
   if (waylandDisplay) vars.push(`WAYLAND_DISPLAY=${waylandDisplay}`)
 
-  vars.push(`XDG_RUNTIME_DIR=${getXdgRuntimeDir()}`)
+  vars.push(`XDG_RUNTIME_DIR=${session.runtimeDir}`)
 
-  if (process.env.DISPLAY) vars.push(`DISPLAY=${process.env.DISPLAY}`)
+  if (session.display) vars.push(`DISPLAY=${session.display}`)
 
   return vars
 }
@@ -221,13 +201,55 @@ export function getDesktopIconsStatus(): DesktopIconsStatus {
   const enabled = getDesktopIconsEnabled()
   const unsupported = unsupportedReason()
   if (unsupported) return { enabled, problem: unsupported }
-  const command = PACKAGES[hostDistro()]
+  const command = installDependenciesLine()
   if (!isFlatpak() && !findLayerShellLib()) {
     if (hostIsOpenSuseLeap()) return { enabled, problem: 'unavailable-distro' }
     return { enabled, problem: 'missing-lib', command }
   }
   if (startFailure) return { enabled, problem: startFailure.problem, detail: startFailure.detail, command: startFailure.command ?? command }
   return { enabled }
+}
+
+// what a stopped overlay means: a restart for a changed monitor layout, a recorded failure for a real one
+function handleOverlayExit(child: ChildProcess, errors: string[], screen: string | undefined, code: number | null, signal: NodeJS.Signals | null): void {
+  const mine = overlayProcesses.includes(child)
+  overlayProcesses = overlayProcesses.filter((p) => p !== child)
+  if (mine && errors.some((line) => line.includes('failed to dlopen libwayland'))) {
+    startFailure = { problem: 'failed', detail: errors.join('\n'), command: installDependenciesLine(true) }
+    return
+  }
+  if (!mine || signal || code === 0 || code === null) return
+  if (code === EXIT_NO_MONITOR) {
+    // one screen can miss while the others stay up, every screen missing used to look like success
+    if (overlayProcesses.length === 0) startFailure = { problem: 'failed', detail: errors.join('\n') || `no monitor ${screen ?? ''}`.trim() }
+    return
+  }
+  if (code === EXIT_MONITORS_CHANGED) {
+    clearTimeout(restartTimer)
+    restartTimer = setTimeout(() => {
+      if (overlayWanted()) startDesktopIconsOverlay()
+    }, 500)
+    return
+  }
+  const detail = errors.join('\n')
+  console.error(`[DesktopIcons] Overlay for ${screen ?? 'default screen'} exited with ${code}: ${detail}`)
+  startFailure = { problem: code === EXIT_MISSING_MODULES ? 'missing-modules' : 'failed', detail }
+  if (code === EXIT_NO_LAYER_SHELL) startFailure.detail = detail || 'the compositor has no layer-shell'
+}
+
+function spawnOverlay(scriptPath: string, envVars: string[], screen: string | undefined): void {
+  const [command, commandArgs] = isFlatpak()
+    ? flatpakOverlayCommand(scriptPath, envVars, screen)
+    : ['env', [...envVars, 'python3', scriptPath, ...(screen ? [screen] : [])]]
+  const child = spawn(command, commandArgs, { stdio: ['ignore', 'ignore', 'pipe'], detached: true, env: isFlatpak() ? undefined : overlayProcessEnv() })
+  const errors: string[] = []
+  child.stderr?.on('data', (chunk: Buffer) => {
+    errors.push(...chunk.toString('utf8').split('\n').filter(Boolean))
+    if (errors.length > STDERR_LINES) errors.splice(0, errors.length - STDERR_LINES)
+  })
+  child.on('exit', (code, signal) => { handleOverlayExit(child, errors, screen, code, signal) })
+  child.unref()
+  overlayProcesses.push(child)
 }
 
 function startDesktopIconsOverlay(): void {
@@ -251,48 +273,8 @@ function startDesktopIconsOverlay(): void {
 
   const envVars = buildOverlayEnvVars(layerShellLib)
   const screens = getActiveScreens()
-
   const targets = screens.length > 0 ? screens : [undefined]
-  for (const screen of targets) {
-    const args = ['python3', scriptPath]
-    if (screen) args.push(screen)
-
-    const [command, commandArgs] = isFlatpak()
-      ? flatpakOverlayCommand(scriptPath, envVars, screen)
-      : ['env', [...envVars, ...args]]
-    const child = spawn(command, commandArgs, {
-      stdio: ['ignore', 'ignore', 'pipe'],
-      detached: true
-    })
-    const errors: string[] = []
-    child.stderr?.on('data', (chunk: Buffer) => {
-      errors.push(...chunk.toString('utf8').split('\n').filter(Boolean))
-      if (errors.length > STDERR_LINES) errors.splice(0, errors.length - STDERR_LINES)
-    })
-    child.on('exit', (code, signal) => {
-      const mine = overlayProcesses.includes(child)
-      overlayProcesses = overlayProcesses.filter((p) => p !== child)
-      if (mine && errors.some((line) => line.includes('failed to dlopen libwayland'))) {
-        startFailure = { problem: 'failed', detail: errors.join('\n'), command: withWaylandDev(PACKAGES[hostDistro()]) }
-        return
-      }
-      if (!mine || signal || code === 0 || code === null) return
-      if (code === EXIT_NO_MONITOR) return
-      if (code === EXIT_MONITORS_CHANGED) {
-        clearTimeout(restartTimer)
-        restartTimer = setTimeout(() => {
-          if (overlayWanted()) startDesktopIconsOverlay()
-        }, 500)
-        return
-      }
-      const detail = errors.join('\n')
-      console.error(`[DesktopIcons] Overlay for ${screen ?? 'default screen'} exited with ${code}: ${detail}`)
-      startFailure = { problem: code === EXIT_MISSING_MODULES ? 'missing-modules' : 'failed', detail }
-      if (code === EXIT_NO_LAYER_SHELL) startFailure.detail = detail || 'the compositor has no layer-shell'
-    })
-    child.unref()
-    overlayProcesses.push(child)
-  }
+  for (const screen of targets) spawnOverlay(scriptPath, envVars, screen)
 
   console.log(`[DesktopIcons] Started ${targets.length} overlay(s)`)
 }

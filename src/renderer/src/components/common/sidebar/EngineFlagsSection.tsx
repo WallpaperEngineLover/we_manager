@@ -1,9 +1,9 @@
-import { useState } from 'react'
 import { Gauge, TriangleAlert } from 'lucide-react'
 import type { EngineFlags, FullscreenPauseMode, WallpaperEngineFlags, WallpaperMeta } from '@shared/types'
 import { hasEngineFlags, normalizeWallpaperFlags } from '@shared/engineFlags'
 import { BOOLEAN_FLAGS, CHOICE_FLAGS, FULLSCREEN_PAUSE_OPTIONS, optionLabel, presetName } from '../../../constants/engineFlags'
 import { useConfig } from '../../../hooks/queries'
+import { useBusy } from '../../../hooks/useBusy'
 import { t } from '../../../i18n'
 import SidebarSection, { CustomBadge } from './SidebarSection'
 
@@ -18,19 +18,14 @@ const onOff = (value: boolean | undefined) => (value ? 'on' : 'off')
 const onOffLabel = (value: boolean | undefined) => (value ? t('common.on') : t('common.off'))
 
 export default function EngineFlagsSection({ flags = {}, onChange }: Props) {
-  const [busy, setBusy] = useState(false)
+  const [busy, runBusy] = useBusy()
 
   const config = useConfig()
   const global = config?.engineFlags ?? {}
   const presets = config?.engineFlagPresets ?? []
 
-  async function commit(patch: Pick<WallpaperMeta, 'engineFlags' | 'fpsOverride'>) {
-    setBusy(true)
-    try {
-      await onChange(patch)
-    } finally {
-      setBusy(false)
-    }
+  function commit(patch: Pick<WallpaperMeta, 'engineFlags' | 'fpsOverride'>) {
+    return runBusy(() => onChange(patch))
   }
 
   function setFlag<K extends keyof WallpaperEngineFlags>(key: K, value: WallpaperEngineFlags[K] | undefined) {
@@ -82,9 +77,12 @@ export default function EngineFlagsSection({ flags = {}, onChange }: Props) {
           )}
         </div>
 
-        {BOOLEAN_FLAGS.map(({ key, label, hint }) => (
+        {BOOLEAN_FLAGS.map(({ key, label, hint, recommended }) => (
           <label key={key} className="flex items-center justify-between gap-2 text-xs text-gray-300" title={hint && t(hint)}>
-            <span>{t(label)}</span>
+            <span className="flex items-center gap-2">
+              {t(label)}
+              {recommended && <span className="rounded bg-green-500/15 px-1.5 py-0.5 text-[10px] font-medium text-green-400">{t('flags.recommended')}</span>}
+            </span>
             <select
               value={flags[key] === undefined ? 'inherit' : onOff(flags[key])}
               disabled={busy}

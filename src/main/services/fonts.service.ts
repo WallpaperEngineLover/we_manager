@@ -1,7 +1,7 @@
 import * as fs from 'fs'
-import * as os from 'os'
 import * as path from 'path'
 import type { UserFont } from '@shared/types'
+import { dataHome } from '../utils/xdg'
 
 const FONT_EXTENSIONS = new Set(['.ttf', '.otf', '.ttc', '.otc'])
 const MAX_FONT_BYTES = 128 * 1024 * 1024
@@ -9,10 +9,7 @@ const MAX_FONT_BYTES = 128 * 1024 * 1024
 export function userFontDir(): string {
   const forced = process.env.LWE_FONT_DIR
   if (forced && path.isAbsolute(forced)) return forced
-  const dataHome = process.env.XDG_DATA_HOME && path.isAbsolute(process.env.XDG_DATA_HOME)
-    ? process.env.XDG_DATA_HOME
-    : path.join(os.homedir(), '.local', 'share')
-  return path.join(dataHome, 'linux-wallpaperengine', 'fonts')
+  return path.join(dataHome(), 'linux-wallpaperengine', 'fonts')
 }
 
 function isFontFile(file: string): boolean {

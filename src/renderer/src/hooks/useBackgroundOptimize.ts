@@ -12,7 +12,6 @@ interface BackgroundState {
 
 const idle: BackgroundState = { id: null, phase: null, percent: 0, result: null, error: null, finishing: false }
 
-// Outside React so a job handed over from the dialog keeps going after the dialog is gone.
 const store = createStore<BackgroundState>(idle)
 let cancelRequested = false
 

@@ -1,6 +1,6 @@
 import { forgetAssignments } from './display.service'
 import { getForgetOnKillAll, getStopPlaylistsOnKillAll } from './config.service'
-import { killAllLweProcesses } from './lwe.service'
+import { killAllLweProcesses } from './lwe-instances'
 import { getPlaybackStates, pausePlaylist, stopPlaylist, suspendPlaylist } from './playlist-player.service'
 
 type KillResult = Awaited<ReturnType<typeof killAllLweProcesses>>

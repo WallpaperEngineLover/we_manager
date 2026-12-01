@@ -9,7 +9,6 @@ export function parseTime(time: string): { hours: number; minutes: number } | nu
   return { hours, minutes }
 }
 
-/** Every moment in (from, to] a time rule was meant to fire at, oldest first */
 export function fireTimesBetween(rule: ScheduleRule, from: Date, to: Date): Date[] {
   if (rule.trigger.type !== 'time') return []
   const time = parseTime(rule.trigger.time)
@@ -26,12 +25,6 @@ export function fireTimesBetween(rule: ScheduleRule, from: Date, to: Date): Date
   return result
 }
 
-/**
- * The time rules that came due in (from, to], oldest first and at most one per screen: when several
- * did (the app was closed or the machine asleep across more than one), only the most recent still
- * matters. A '*' rule stands for every screen, so it replaces all older ones, and a later rule for
- * one screen then takes over just that screen.
- */
 export function dueTimeRules(rules: ScheduleRule[], from: Date, to: Date): ScheduleRule[] {
   const fired: { rule: ScheduleRule; at: number }[] = []
   for (const rule of rules) {

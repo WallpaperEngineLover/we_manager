@@ -1,7 +1,7 @@
 import * as fs from 'fs'
 import * as os from 'os'
 import type { GraphicsWarning } from '@shared/types'
-import { getEngineRenderer } from './lwe.service'
+import { getEngineRenderer } from './lwe-instances'
 import { hostAppPath, hostCommand, isFlatpak } from '../utils/flatpak'
 import { execFileAsync } from '../utils/exec'
 

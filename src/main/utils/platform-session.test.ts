@@ -1,4 +1,5 @@
 import * as fs from 'fs'
+import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -107,13 +108,62 @@ describe('Wayland session detection', () => {
     expect(execSync).not.toHaveBeenCalled()
   })
 
-  it('assumes wayland-0 for a Wayland session under XWayland', () => {
-    vi.stubEnv('XDG_SESSION_TYPE', 'wayland')
-    expect(platform.getWaylandDisplay()).toBe('wayland-0')
-    expect(execSync).not.toHaveBeenCalled()
+  describe('without the variable (Electron under XWayland)', () => {
+    let runtime: string
+
+    beforeEach(() => {
+      runtime = fs.mkdtempSync(path.join(os.tmpdir(), 'wem-runtime-'))
+      vi.stubEnv('XDG_RUNTIME_DIR', runtime)
+      vi.stubEnv('XDG_SESSION_TYPE', 'wayland')
+    })
+
+    afterEach(() => {
+      fs.rmSync(runtime, { recursive: true, force: true })
+    })
+
+    function listen(name: string): void {
+      const server = net.createServer()
+      servers.push(server)
+      server.listen(path.join(runtime, name))
+    }
+
+    const servers: net.Server[] = []
+
+    afterEach(() => {
+      for (const server of servers.splice(0)) server.close()
+    })
+
+    it('assumes wayland-0 when no socket can be found', () => {
+      expect(platform.getWaylandDisplay()).toBe('wayland-0')
+      expect(execSync).not.toHaveBeenCalled()
+    })
+
+    it('takes the socket the compositor really made', () => {
+      listen('wayland-1')
+      fs.writeFileSync(path.join(runtime, 'wayland-1.lock'), '')
+      fs.writeFileSync(path.join(runtime, 'wayland-0'), 'not a socket')
+      expect(platform.getWaylandDisplay()).toBe('wayland-1')
+    })
+
+    it('ignores a stray socket in an X11 session', () => {
+      listen('wayland-1')
+      vi.stubEnv('XDG_SESSION_TYPE', 'x11')
+      execSync.mockReturnValue('x11\n')
+      expect(platform.getWaylandDisplay()).toBeUndefined()
+    })
+
+    it('lists the screens with that socket in the environment of the tools', () => {
+      listen('wayland-1')
+      vi.stubEnv('XDG_CURRENT_DESKTOP', 'KDE')
+      answer({ 'kscreen-doctor --outputs': 'Output: 1 DP-1\nOutput: 2 HDMI-A-1\n' })
+      expect(platform.getConnectedScreens()).toEqual(['DP-1', 'HDMI-A-1'])
+      const options = execSync.mock.calls.find((call) => call[0].includes('kscreen-doctor'))?.[1] as { env: NodeJS.ProcessEnv }
+      expect(options.env.WAYLAND_DISPLAY).toBe('wayland-1')
+    })
   })
 
   it('asks loginctl as the last resort', () => {
+    vi.stubEnv('XDG_RUNTIME_DIR', os.tmpdir())
     execSync.mockReturnValue('wayland\n')
     expect(platform.getWaylandDisplay()).toBe('wayland-0')
     expect(execSync.mock.calls[0][0]).toContain('loginctl show-session')
@@ -127,12 +177,104 @@ describe('Wayland session detection', () => {
   })
 })
 
-describe('getXdgRuntimeDir', () => {
-  it('uses the variable, else the per-user folder', () => {
+describe('Wayland socket names', () => {
+  it('picks wayland-0, else the lowest number, and ignores other names', () => {
+    expect(platform.waylandSocketName([])).toBeUndefined()
+    expect(platform.waylandSocketName(['wayland-1.lock', 'something'])).toBeUndefined()
+    expect(platform.waylandSocketName(['wayland-10', 'wayland-2'])).toBe('wayland-2')
+    expect(platform.waylandSocketName(['wayland-1', 'wayland-0'])).toBe('wayland-0')
+  })
+})
+
+describe('appImageFreeEnv', () => {
+  const launcherOptions = {
+    dropVars: ['APPDIR', 'APPIMAGE', 'ARGV0', 'OWD'],
+    pathLists: ['PATH', 'LD_LIBRARY_PATH', 'XDG_DATA_DIRS', 'GSETTINGS_SCHEMA_DIR']
+  }
+
+  it('recognizes entries of the AppDir and of any AppImage mount', () => {
+    expect(platform.isAppImageEntry('/opt/app', '/opt/app')).toBe(true)
+    expect(platform.isAppImageEntry('/opt/app/lib', '/opt/app')).toBe(true)
+    expect(platform.isAppImageEntry('/opt/app-extra', '/opt/app')).toBe(false)
+    expect(platform.isAppImageEntry('/tmp/.mount_WE-abc/usr/lib', undefined)).toBe(true)
+    expect(platform.isAppImageEntry('/tmp/.mount_WE-abc', undefined)).toBe(true)
+    expect(platform.isAppImageEntry('/usr/lib', undefined)).toBe(false)
+  })
+
+  it('drops the named variables and the mount from path lists', () => {
+    const env = platform.appImageFreeEnv({
+      APPDIR: '/tmp/.mount_WE-Man123',
+      APPIMAGE: '/home/u/WE-Manager.AppImage',
+      ARGV0: '/home/u/WE-Manager.AppImage',
+      OWD: '/home/u',
+      PATH: '/tmp/.mount_WE-Man123:/tmp/.mount_WE-Man123/usr/sbin:/usr/local/bin:/usr/bin',
+      LD_LIBRARY_PATH: '/tmp/.mount_WE-Man123/usr/lib',
+      XDG_DATA_DIRS: '/tmp/.mount_WE-Man123/usr/share/::/usr/share/gnome:/usr/share/',
+      HOME: '/home/u'
+    }, launcherOptions)
+    expect(env).toEqual({
+      PATH: '/usr/local/bin:/usr/bin',
+      XDG_DATA_DIRS: '/usr/share/gnome:/usr/share/',
+      HOME: '/home/u'
+    })
+  })
+
+  it('keeps a prefix-alike folder that is not inside the AppDir', () => {
+    const env = platform.appImageFreeEnv({ APPDIR: '/opt/app', PATH: '/opt/app-extra:/opt/app/bin:/usr/bin' }, launcherOptions)
+    expect(env.PATH).toBe('/opt/app-extra:/usr/bin')
+  })
+
+  it('leaves the input alone and lists without a mount as they are', () => {
+    const input = { APPIMAGE: '/x.AppImage', PATH: '/usr/bin:/bin', LD_LIBRARY_PATH: '/opt/lib' }
+    const env = platform.appImageFreeEnv(input, launcherOptions)
+    expect(env).toEqual({ PATH: '/usr/bin:/bin', LD_LIBRARY_PATH: '/opt/lib' })
+    expect(input.APPIMAGE).toBe('/x.AppImage')
+  })
+
+  it('removes a path list that only held the mount or nothing, and skips unset ones', () => {
+    const env = platform.appImageFreeEnv({ APPDIR: '/tmp/.mount_a', LD_LIBRARY_PATH: '/tmp/.mount_a/usr/lib:/tmp/.mount_a', GSETTINGS_SCHEMA_DIR: '' }, launcherOptions)
+    expect(env).toEqual({})
+  })
+
+  it('cleans every variable holding a path when no lists are named, with extra entries to drop', () => {
+    const env = platform.appImageFreeEnv({
+      LD_PRELOAD: '/tmp/.mount_a/libx.so',
+      CFLAGS: '-O2',
+      CMAKE_PREFIX_PATH: '/opt/bundled:/usr',
+      PATH: '/usr/bin:/tmp/.mount_a/usr/bin'
+    }, { dropVars: ['LD_PRELOAD'], alsoUnwanted: (entry) => entry === '/opt/bundled' })
+    expect(env).toEqual({ CFLAGS: '-O2', CMAKE_PREFIX_PATH: '/usr', PATH: '/usr/bin' })
+  })
+
+  it('keeps empty list entries when no lists are named, they mean something in MANPATH and no_proxy', () => {
+    const env = platform.appImageFreeEnv({
+      MANPATH: '/usr/share/man:',
+      no_proxy: 'localhost,::1,10.0.0.0/8',
+      PATH: '/usr/bin:/tmp/.mount_a/usr/bin:'
+    }, { dropVars: [] })
+    expect(env).toEqual({ MANPATH: '/usr/share/man:', no_proxy: 'localhost,::1,10.0.0.0/8', PATH: '/usr/bin:' })
+  })
+})
+
+describe('sessionEnv', () => {
+  it('reads the session variables, treating empty ones as unset', () => {
+    vi.stubEnv('WAYLAND_DISPLAY', 'wayland-2')
+    vi.stubEnv('DISPLAY', ':1')
+    vi.stubEnv('XDG_SESSION_TYPE', 'wayland')
+    vi.stubEnv('XDG_CURRENT_DESKTOP', 'KDE')
     vi.stubEnv('XDG_RUNTIME_DIR', '/run/custom')
-    expect(platform.getXdgRuntimeDir()).toBe('/run/custom')
-    vi.stubEnv('XDG_RUNTIME_DIR', '')
-    expect(platform.getXdgRuntimeDir()).toBe(`/run/user/${process.getuid?.() ?? 1000}`)
+    vi.stubEnv('SWAYSOCK', '/run/sway.sock')
+    expect(platform.sessionEnv()).toEqual({
+      desktopEnv: 'kde',
+      displayServer: 'wayland',
+      waylandDisplay: 'wayland-2',
+      sessionType: 'wayland',
+      display: ':1',
+      runtimeDir: '/run/custom',
+      compositorVars: ['XDG_CURRENT_DESKTOP=KDE', 'SWAYSOCK=/run/sway.sock']
+    })
+    clearSession()
+    expect(platform.sessionEnv()).toMatchObject({ desktopEnv: 'other', displayServer: 'unknown', waylandDisplay: undefined, sessionType: undefined, display: undefined, compositorVars: [] })
   })
 })
 
@@ -144,7 +286,7 @@ describe.skipIf(process.platform !== 'linux')('getMirroredScreens', () => {
     vi.stubEnv('XDG_CURRENT_DESKTOP', 'KDE')
     answer({ 'kscreen-doctor -j': kscreen })
     expect(platform.getMirroredScreens()).toEqual(['HDMI-A-1'])
-    expect(execSync.mock.calls[0][1]).toEqual({ encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] })
+    expect(execSync.mock.calls[0][1]).toMatchObject({ encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] })
   })
 
   it('stays out of other sessions and survives a failing tool', () => {

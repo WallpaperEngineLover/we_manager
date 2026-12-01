@@ -1,11 +1,12 @@
 import { openStore } from '../utils/safeStore'
-import { nativeTheme, type BrowserWindow } from 'electron'
+import { nativeTheme } from 'electron'
 import { randomUUID } from 'crypto'
 import { IpcChannels } from '@shared/ipc-channels'
 import type { ScheduleRule } from '@shared/types'
 import { dueTimeRules } from '@shared/schedule'
 import { setBusyWallpaperSource } from './display.service'
 import { runAction, runningWallpaperIds } from './rule-actions.service'
+import { sendToRenderer } from '../utils/notifyWindow'
 
 interface ScheduleStore {
   rules: ScheduleRule[]
@@ -22,7 +23,6 @@ const TICK_MS = 30_000
 // rules older than this are not caught up on after a long time closed
 const MAX_CATCH_UP_MS = 7 * 24 * 60 * 60 * 1000
 
-let win: BrowserWindow | null = null
 let timer: ReturnType<typeof setInterval> | null = null
 let lastDark: boolean | null = null
 
@@ -47,7 +47,7 @@ export function deleteScheduleRule(id: string): void {
 export async function runRule(rule: ScheduleRule): Promise<void> {
   console.log(`[Schedule] Running "${rule.name}" on ${rule.screen}`)
   await runAction(rule.action, rule.screen)
-  if (win && !win.isDestroyed()) win.webContents.send(IpcChannels.EVENT_SCHEDULE_FIRED, rule.name)
+  sendToRenderer(IpcChannels.EVENT_SCHEDULE_FIRED, rule.name)
 }
 
 // one after another, a later rule for a single screen has to land after an earlier one for all of them
@@ -86,8 +86,7 @@ export function takeCatchUp(now = Date.now()): ScheduleRule[] {
 }
 
 /** Call after the playlist player resumed, so a rule that came due while closed (takeCatchUp) wins over it */
-export function initSchedule(window: BrowserWindow, catchUp: readonly ScheduleRule[]): void {
-  win = window
+export function initSchedule(catchUp: readonly ScheduleRule[]): void {
   setBusyWallpaperSource('schedule', runningWallpaperIds)
   lastDark = nativeTheme.shouldUseDarkColors
   nativeTheme.on('updated', onThemeChanged)

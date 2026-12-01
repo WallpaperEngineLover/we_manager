@@ -2,6 +2,14 @@ export const IpcChannels = {
   WORKSHOP_QUERY: 'workshop:query',
   WORKSHOP_GET_ITEM: 'workshop:get-item',
   WORKSHOP_QUERY_BY_CREATOR: 'workshop:query-by-creator',
+  WORKSHOP_PUBLISH_PICK: 'workshop:publish-pick',
+  WORKSHOP_PUBLISH_INSPECT: 'workshop:publish-inspect',
+  WORKSHOP_PUBLISH_START: 'workshop:publish-start',
+  WORKSHOP_PUBLISH_PENDING: 'workshop:publish-pending',
+  WORKSHOP_UPLOADS_LIST: 'workshop:uploads-list',
+  WORKSHOP_UPLOADS_DELETE: 'workshop:uploads-delete',
+  WORKSHOP_UPLOADS_EDIT: 'workshop:uploads-edit',
+  EDITOR_COMMAND_PENDING: 'editor:command-pending',
 
   STEAM_SUBSCRIBE: 'steam:subscribe',
   STEAM_UNSUBSCRIBE: 'steam:unsubscribe',
@@ -25,6 +33,7 @@ export const IpcChannels = {
   STEAM_GET_AUTHOR_INFO: 'steam:get-author-info',
 
   LIBRARY_GET_ALL: 'library:get-all',
+  LIBRARY_PROBE_DURATIONS: 'library:probe-durations',
   LIBRARY_GET_ONE: 'library:get-one',
   LIBRARY_TRANSFER: 'library:transfer',
   LIBRARY_UPDATE: 'library:update',
@@ -55,6 +64,7 @@ export const IpcChannels = {
   WALLPAPER_STOP: 'wallpaper:stop',
   WALLPAPER_SET_SPLIT: 'wallpaper:set-split',
   WALLPAPER_SHOW_SPLIT: 'wallpaper:show-split',
+  WALLPAPER_SHOW_SPAN: 'wallpaper:show-span',
   WALLPAPER_TEST_LAUNCH: 'wallpaper:test-launch',
   WALLPAPER_GENERATE_THUMBNAIL: 'wallpaper:generate-thumbnail',
   WALLPAPER_PICK_THUMBNAIL: 'wallpaper:pick-thumbnail',
@@ -91,6 +101,7 @@ export const IpcChannels = {
   CONFIG_SET_DISABLE_PUPPET_ANIMATION: 'config:set-disable-puppet-animation',
   CONFIG_SET_SCRIPT_LIMITS: 'config:set-script-limits',
   CONFIG_SET_LEDS: 'config:set-leds',
+  CONFIG_SET_FULLSCREEN_PAUSE_IGNORE: 'config:set-fullscreen-pause-ignore',
   CONFIG_SET_LOADER: 'config:set-loader',
   CONFIG_SET_ENGINE_FLAGS: 'config:set-engine-flags',
   CONFIG_SET_ENGINE_PRESETS: 'config:set-engine-presets',
@@ -98,6 +109,7 @@ export const IpcChannels = {
   CONFIG_RESET_ENGINE_SETTINGS: 'config:reset-engine-settings',
   CONFIG_SET_DISABLED_SCREENS: 'config:set-disabled-screens',
   LWE_MIRRORED_SCREENS: 'lwe:mirrored-screens',
+  LWE_SPAN_SUPPORTED: 'lwe:span-supported',
   CONFIG_SET_STEAM_IDENTITY: 'config:set-steam-identity',
   CONFIG_IGNORE_CREATOR: 'config:ignore-creator',
   CONFIG_UNIGNORE_CREATOR: 'config:unignore-creator',
@@ -141,7 +153,6 @@ export const IpcChannels = {
   PLAYLIST_PREVIOUS: 'playlist:previous',
   PLAYLIST_GET_STATE: 'playlist:get-state',
 
-  // Tray & autostart
   CONFIG_SET_TRAY_ENABLED: 'config:set-tray-enabled',
   CONFIG_SET_KILL_LWE_ON_QUIT: 'config:set-kill-lwe-on-quit',
   CONFIG_SET_SKIP_PLAYLIST_RESUME: 'config:set-skip-playlist-resume',
@@ -175,6 +186,8 @@ export const IpcChannels = {
   LWE_PREBUILT_TARGET: 'lwe:prebuilt-target',
   LWE_INSTALL_PREBUILT: 'lwe:install-prebuilt',
   LWE_UNINSTALL: 'lwe:uninstall',
+  EDITOR_STATUS: 'editor:status',
+  EDITOR_LAUNCH: 'editor:launch',
   LWE_LAUNCH: 'lwe:launch',
   LWE_STOP: 'lwe:stop',
   LWE_KILL_ALL: 'lwe:kill-all',
@@ -211,13 +224,23 @@ export const IpcChannels = {
   GRAPHICS_WARNING: 'graphics:warning',
   GRAPHICS_INSTALL_NVIDIA: 'graphics:install-nvidia',
 
-  // Events pushed from main to renderer
+  WORKSHOP_LOCK_GET: 'workshop-lock:get',
+  WORKSHOP_LOCK_SET_ENABLED: 'workshop-lock:set-enabled',
+  WORKSHOP_LOCK_LOCK: 'workshop-lock:lock',
+  WORKSHOP_LOCK_UNLOCK: 'workshop-lock:unlock',
+  WORKSHOP_LOCK_DISMISS: 'workshop-lock:dismiss',
+  WORKSHOP_ACF_CHECK: 'workshop-acf:check',
+  WORKSHOP_ACF_CLEAR: 'workshop-acf:clear',
+
   EVENT_DOWNLOAD_PROGRESS: 'event:download-progress',
   EVENT_WALLPAPER_IMPORTED: 'event:wallpaper-imported',
   EVENT_STEAM_STATUS: 'event:steam-status',
   EVENT_LWE_INSTALL_PROGRESS: 'event:lwe-install-progress',
   EVENT_BACKUP_PROGRESS: 'event:backup-progress',
   EVENT_VIDEO_TOOLS_PROGRESS: 'event:video-tools-progress',
+  EVENT_WORKSHOP_PUBLISH_PROGRESS: 'event:workshop-publish-progress',
+  EVENT_OPEN_PUBLISH: 'event:open-publish',
+  EVENT_EDITOR_COMMAND: 'event:editor-command',
   EVENT_VIDEO_TOOLS_QUICK: 'event:video-tools-quick',
   EVENT_VERIFY_PROGRESS: 'event:verify-progress',
   EVENT_REPAIR_PROGRESS: 'event:repair-progress',
@@ -232,5 +255,6 @@ export const IpcChannels = {
   EVENT_WALLPAPER_CRASHED: 'event:wallpaper-crashed',
   EVENT_SCHEDULE_FIRED: 'event:schedule-fired',
   EVENT_APP_RULE: 'event:app-rule',
-  EVENT_UPDATE_STATUS: 'event:update-status'
+  EVENT_UPDATE_STATUS: 'event:update-status',
+  EVENT_WORKSHOP_LOCK: 'event:workshop-lock'
 } as const

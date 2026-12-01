@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Wifi, WifiOff, ListVideo, Play, Pause, SkipForward } from 'lucide-react'
+import { Wifi, WifiOff, ListVideo, Lock, Play, Pause, SkipForward } from 'lucide-react'
 import { screenLabel } from '../../utils/screens'
 import { usePlaybackStates, usePlaylists } from '../../hooks/queries'
+import { useWorkshopLock } from '../../hooks/useWorkshopLock'
 import { t } from '../../i18n'
 
 export default function StatusBar() {
@@ -14,6 +15,7 @@ export default function StatusBar() {
     return unsub
   }, [])
 
+  const workshopLock = useWorkshopLock()
   const players = usePlaybackStates()
   const playlists = usePlaylists()
 
@@ -34,6 +36,14 @@ export default function StatusBar() {
           </>
         )}
       </span>
+
+      {workshopLock?.locked && (
+        <span className="flex items-center gap-1" title={t('workshopLock.statusBarTitle')}>
+          <span className="h-3 w-px bg-fg/10" />
+          <Lock size={12} className="text-amber-400" />
+          {t('workshopLock.statusBar')}
+        </span>
+      )}
 
       {active.map((playback) => (
         <span key={playback.screen} className="flex items-center gap-1.5">

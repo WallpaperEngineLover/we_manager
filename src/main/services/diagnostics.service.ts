@@ -4,20 +4,15 @@ import { app } from 'electron'
 import { getAllWallpapers, getWallpaper } from './library.service'
 import { compatStatus } from '@shared/compat'
 import { applyWallpaperMeta } from './wallpaper.service'
-import {
-  getEngineHistory,
-  getLweStatus,
-  getRunningInstances,
-  onLweExit,
-  setDiagnosticStats,
-  type EngineHistory
-} from './lwe.service'
+import { getLweStatus, setDiagnosticStats } from './lwe-binary'
+import { getEngineHistory, getRunningInstances, onLweExit, type EngineHistory } from './lwe-instances'
 import { stopDisplay } from './display.service'
 import { getPlaybackStates, restoreVolume, suspendPlaylist } from './playlist-player.service'
 import { detectDesktopEnv, detectDisplayServer, getConnectedScreens, runningAppImage } from '../utils/platform'
 import { hostCommand, hostAppPath, isFlatpak } from '../utils/flatpak'
 import { setTimeout as sleep } from 'timers/promises'
 import { execFileAsync } from '../utils/exec'
+import { instanceDrawingOn } from '../utils/instanceCover'
 
 const DEFAULT_SECONDS = 20
 const SOFTWARE_RENDERER = /llvmpipe|softpipe|swrast/i
@@ -118,7 +113,7 @@ async function restartPlaying(): Promise<string[]> {
       notes.push(`${inst.screen}: not restarted (${inst.split ? 'split screen' : 'not in the library'})`)
       continue
     }
-    await applyWallpaperMeta(wallpaper, { screen: inst.screen, forceFresh: true, volume: restoreVolume(inst.screen, wallpaper.id) })
+    await applyWallpaperMeta(wallpaper, { screen: inst.screen, span: inst.span ?? undefined, forceFresh: true, volume: restoreVolume(inst.screen, wallpaper.id) })
   }
   return notes
 }
@@ -197,16 +192,12 @@ function crashedWallpapers(): string {
   return `${flagged.length} flagged of ${getAllWallpapers().length}\n\n${entries.join('\n\n')}${more}`
 }
 
-/**
- * Restarts what is playing with per-frame timings on, lets it run, then collects its output and
- * the machine's graphics setup into one text report. The wallpapers are restarted again afterwards.
- */
 async function runTarget(target: DiagnosticsTarget, seconds: number, notes: string[]): Promise<{ histories: EngineHistory[]; snapshot: string }> {
   const wallpaper = getWallpaper(target.wallpaperId)
   if (!wallpaper) throw new Error(`Wallpaper ${target.wallpaperId} is not in the library`)
 
   const library = getAllWallpapers()
-  const before = getRunningInstances().find((i) => i.screen === target.screen)
+  const before = instanceDrawingOn(getRunningInstances(), target.screen)
   const previous = before && !before.split ? library.find((w) => w.localPath === before.wallpaperPath) : undefined
   const pausedPlaylists = getPlaybackStates().filter(
     (s) => s.isPlaying && (s.screen === target.screen || s.screen === '*' || target.screen === '*')
@@ -243,7 +234,7 @@ async function runTarget(target: DiagnosticsTarget, seconds: number, notes: stri
     setDiagnosticStats(false)
     stopListening()
     try {
-      if (previous) await applyWallpaperMeta(previous, { screen: target.screen, forceFresh: true, volume })
+      if (previous) await applyWallpaperMeta(previous, { screen: before?.screen ?? target.screen, span: before?.span ?? undefined, forceFresh: true, volume })
       else await stopDisplay(target.screen)
     } catch (err) {
       notes.push(`could not restore the previous wallpaper: ${(err as Error).message}`)

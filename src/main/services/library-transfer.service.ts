@@ -1,24 +1,20 @@
 import { BrowserWindow } from 'electron'
-import * as fs from 'fs'
 import * as path from 'path'
 import type { WallpaperMeta } from '@shared/types'
 import * as library from './library.service'
-import {
-  copyWallpaperFolder,
-  exists,
-  hasBackupFiles,
-  recoverInterruptedCopy,
-  sameFileList,
-  syncDir,
-  verifyOnDisk
-} from './backup.service'
+import { copyWallpaperFolder, hasBackupFiles, recoverInterruptedCopy, sameFileList, verifyOnDisk } from './backup.service'
 import { getWallpapersInUse } from './display.service'
 import { unsubscribeFromItem } from './steam.service'
+import { reportBlocked } from './workshop-lock.service'
+import { exists } from '../utils/fsutil'
+import { fsyncPath } from '../utils/fsync'
 import { getExtraLibraryRoots } from '../utils/paths'
+import { WorkshopLockedError, isInLockedWorkshop, removeWallpaperDir } from '../utils/workshopLockState'
+import { t } from '../i18n'
 
 export type TransferMode = 'copy' | 'move'
 
-export interface TransferResult {
+ interface TransferResult {
   done: number
   alreadyThere: number
   failed: { id: string; title: string; reason: string }[]
@@ -32,7 +28,15 @@ function rebase(file: string | undefined, from: string, to: string): string | un
   return rel.startsWith('..') || path.isAbsolute(rel) ? file : path.join(to, rel)
 }
 
-// returns false when it already was in that library
+function refuseMove(id: string): never {
+  reportBlocked('remove', id)
+  throw new Error(t('workshopLock.blocked'))
+}
+
+function refuseWhileLocked(id: string, sourcePath: string): void {
+  if (isInLockedWorkshop(sourcePath)) refuseMove(id)
+}
+
 async function transferOne(
   wallpaper: WallpaperMeta,
   root: string,
@@ -47,6 +51,7 @@ async function transferOne(
   if (mode === 'move' && getWallpapersInUse().has(wallpaper.id)) {
     throw new Error('it is on a screen, or a playlist or schedule is switching to it right now')
   }
+  if (mode === 'move') refuseWhileLocked(wallpaper.id, sourcePath)
 
   const destDir = path.join(root, path.basename(sourcePath))
   await recoverInterruptedCopy(destDir)
@@ -65,6 +70,9 @@ async function transferOne(
     throw new Error(`the copy at ${destDir} does not match the original, nothing was deleted`)
   }
 
+  // the copy can take long enough for the folder to be locked in the meantime, nothing is changed then
+  refuseWhileLocked(wallpaper.id, sourcePath)
+
   // Steam would download a moved item again while subscribed
   if (wallpaper.source === 'workshop' && wallpaper.subscribed) {
     try {
@@ -75,6 +83,11 @@ async function transferOne(
         { cause: err }
       )
     }
+    if (isInLockedWorkshop(sourcePath)) {
+      library.updateWallpaper(wallpaper.id, { subscribed: false, downloading: false, downloadFailed: false })
+      reportBlocked('unsubscribe', wallpaper.id)
+    }
+    refuseWhileLocked(wallpaper.id, sourcePath)
   }
 
   const patch: Partial<WallpaperMeta> = {
@@ -90,8 +103,13 @@ async function transferOne(
     patch.backupDir = undefined
   }
   library.updateWallpaper(wallpaper.id, patch)
-  await fs.promises.rm(sourcePath, { recursive: true, force: true })
-  await syncDir(path.dirname(sourcePath)).catch(() => {})
+  try {
+    await removeWallpaperDir(sourcePath)
+  } catch (err) {
+    if (err instanceof WorkshopLockedError) refuseMove(wallpaper.id)
+    throw err
+  }
+  await fsyncPath(path.dirname(sourcePath)).catch(() => {})
   return true
 }
 

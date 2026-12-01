@@ -1,16 +1,13 @@
+import { clamp } from './math'
+
 export type ThemeMode = 'dark' | 'light' | 'system'
-/** 'hover' keeps GIF previews still until hovered */
 export type PreviewAnimation = 'always' | 'hover'
 
 export interface Appearance {
   theme: ThemeMode
-  /** oklch hue */
   accentHue: number
-  /** 0 = gray (Graphite) */
   accentChroma: number
-  /** 100 = opaque, lower needs a restart */
   windowOpacity: number
-  /** KDE blur, via XWayland on Wayland */
   blur: boolean
   previewAnimation: PreviewAnimation
 }
@@ -40,17 +37,17 @@ export const ACCENT_PRESETS: { name: string; hue: number; chroma: number }[] = [
 
 export const MIN_WINDOW_OPACITY = 40
 
-function clamp(value: unknown, min: number, max: number, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback
+function clampOr(value: unknown, min: number, max: number, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? clamp(value, min, max) : fallback
 }
 
 export function normalizeAppearance(raw: Partial<Appearance> | undefined): Appearance {
   const theme = raw?.theme === 'light' || raw?.theme === 'system' ? raw.theme : 'dark'
   return {
     theme,
-    accentHue: clamp(raw?.accentHue, 0, 360, DEFAULT_APPEARANCE.accentHue),
-    accentChroma: clamp(raw?.accentChroma, 0, 1, DEFAULT_APPEARANCE.accentChroma),
-    windowOpacity: Math.round(clamp(raw?.windowOpacity, MIN_WINDOW_OPACITY, 100, 100)),
+    accentHue: clampOr(raw?.accentHue, 0, 360, DEFAULT_APPEARANCE.accentHue),
+    accentChroma: clampOr(raw?.accentChroma, 0, 1, DEFAULT_APPEARANCE.accentChroma),
+    windowOpacity: Math.round(clampOr(raw?.windowOpacity, MIN_WINDOW_OPACITY, 100, 100)),
     blur: raw?.blur === true,
     previewAnimation: raw?.previewAnimation === 'hover' ? 'hover' : 'always'
   }
@@ -64,7 +61,6 @@ export function wantsBlur(appearance: Appearance): boolean {
   return isTranslucent(appearance) && appearance.blur
 }
 
-/** Fixed at window creation */
 export function launchAppearanceKey(appearance: Appearance): string {
   return `${isTranslucent(appearance)}:${wantsBlur(appearance)}`
 }

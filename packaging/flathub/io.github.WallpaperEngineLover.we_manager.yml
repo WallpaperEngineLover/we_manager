@@ -182,6 +182,95 @@ modules:
         url: https://nodejs.org/dist/v24.18.0/node-v24.18.0.tar.xz
         sha256: e94afde24db08e0c564ee7110a2d5aab51ee0059382c9fd8233c54eec47b28f9
 
+  # the editor starts a private session bus (dbus-daemon) for the engine of its live preview; the runtime has libdbus only
+  - name: dbus-daemon
+    buildsystem: meson
+    config-opts:
+      # a prefix of its own: dbus-daemon needs the libdbus it was built with, the runtime's is another build
+      - --prefix=/app/dbus
+      - -Dsystemd=disabled
+      - -Dselinux=disabled
+      - -Dapparmor=disabled
+      - -Dlibaudit=disabled
+      - -Dx11_autolaunch=disabled
+      - -Dtools=false
+      - -Dxml_docs=disabled
+      - -Ddoxygen_docs=disabled
+      - -Dducktype_docs=disabled
+      - -Dqt_help=disabled
+      - -Dmodular_tests=disabled
+      - -Dinstalled_tests=false
+    post-install:
+      - mkdir -p ${FLATPAK_DEST}/bin && ln -s ../dbus/bin/dbus-daemon ${FLATPAK_DEST}/bin/dbus-daemon
+    cleanup:
+      - /dbus/include
+      - /dbus/libexec
+      - /dbus/lib/pkgconfig
+      - /dbus/lib/cmake
+      - /dbus/lib/dbus-1.0
+      - /dbus/share/doc
+      - /dbus/share/xml
+    sources:
+      - type: archive
+        url: https://dbus.freedesktop.org/releases/dbus/dbus-1.16.2.tar.xz
+        sha256: 0ba2a1a4b16afe7bceb2c07e9ce99a8c2c3508e5dec290dbb643384bd6beb7e2
+
+  # Qt 6 for the wallpaper editor (lwe-editor): Widgets and OpenGL on the X11 and Wayland platform plugins, nothing else
+  - name: qtbase
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_SHARED_LIBS=ON
+      - -DBUILD_EXAMPLES=OFF
+      - -DBUILD_TESTING=OFF
+      - -DQT_BUILD_EXAMPLES=OFF
+      - -DQT_BUILD_TESTS=OFF
+      - -DQT_GENERATE_SBOM=OFF
+      - -DFEATURE_sql=OFF
+      - -DFEATURE_testlib=OFF
+      - -DFEATURE_network=OFF
+      - -DFEATURE_printsupport=OFF
+      - -DFEATURE_gtk3=OFF
+      - -DFEATURE_vulkan=OFF
+      - -DFEATURE_xcb=ON
+      - -DFEATURE_system_harfbuzz=ON
+      - -DFEATURE_system_freetype=ON
+      - -DFEATURE_system_zlib=ON
+      - -DFEATURE_system_png=ON
+      - -DFEATURE_system_jpeg=ON
+      - -DINPUT_opengl=desktop
+    cleanup:
+      - /bin/qt*
+      - /bin/qmake*
+      - /bin/syncqt
+      - /bin/moc
+      - /bin/rcc
+      - /bin/uic
+      - /lib/qt6/libexec
+      - /lib/qt6/metatypes
+      - /lib/qt6/mkspecs
+      - /lib/qt6/modules
+      - /lib/qt6/sbom
+    sources:
+      - type: archive
+        url: https://download.qt.io/official_releases/qt/6.11/6.11.3/submodules/qtbase-everywhere-src-6.11.3.tar.xz
+        sha256: 46de0710b594945a5d446ae44354daa386141c6903c53781b2ca547bc62f8f8f
+
+  # the Wayland platform plugin (the client side)
+  - name: qtwayland
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_EXAMPLES=OFF
+      - -DBUILD_TESTING=OFF
+      - -DQT_BUILD_EXAMPLES=OFF
+      - -DQT_BUILD_TESTS=OFF
+      - -DQT_GENERATE_SBOM=OFF
+    sources:
+      - type: archive
+        url: https://download.qt.io/official_releases/qt/6.11/6.11.3/submodules/qtwayland-everywhere-src-6.11.3.tar.xz
+        sha256: 7f6185eb6e7d75202c42dfaf18dc54ae96f2d9a7a265358d061a6f85366f6c97
+
   - name: linux-wallpaperengine
     buildsystem: simple
     build-commands:
@@ -194,6 +283,10 @@ modules:
       - ninja -C build
       - ninja -C build install
       - ln -s ../lib/linux-wallpaperengine-kde/linux-wallpaperengine ${FLATPAK_DEST}/bin/linux-wallpaperengine
+      # the wallpaper editor: the same app id, a second launcher (flatpak run --command=lwe-editor, or from the menu)
+      - ln -s ../lib/linux-wallpaperengine-kde/lwe-editor ${FLATPAK_DEST}/bin/lwe-editor
+      - sed "s/^Icon=.*/Icon=${FLATPAK_ID}/" resources/lwe-editor.desktop > ${FLATPAK_ID}.Editor.desktop
+      - install -Dm644 ${FLATPAK_ID}.Editor.desktop ${FLATPAK_DEST}/share/applications/${FLATPAK_ID}.Editor.desktop
     cleanup:
       # drop kissfft and glslang tools
       - /lib/linux-wallpaperengine-kde/*-float

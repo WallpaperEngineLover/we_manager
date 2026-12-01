@@ -1,15 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Plus, SkipForward, X } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { cutRangesProblem, type CutRange } from '@shared/video-tools'
 import { formatVideoTimeExact, parseVideoTime } from '@shared/videoTrim'
 import Toggle from './Toggle'
-import { inputClass } from './inputClass'
+import { nextKeptStart, useCutPreview } from './useCutPreview'
+import { CutPartRow, CutPreviewVideo, CutSliders, CutTimeline, type CutPartText } from './CutRangesParts'
 import { t } from '../../i18n'
-
-export interface CutPartText {
-  start: string
-  end: string
-}
 
 export function partsFromRanges(ranges: CutRange[]): CutPartText[] {
   return ranges.map((r) => ({ start: formatVideoTimeExact(r.start), end: formatVideoTimeExact(r.end) }))
@@ -29,12 +25,6 @@ export function cutProblem(parts: CutPartText[], duration: number): 'range' | 'o
   return cutRangesProblem(parsed as CutRange[], duration)
 }
 
-const SEAM_LEAD = 2
-const SLIDER_STEP = 10
-
-// whole milliseconds, 1.1 * 10 is 11.000000000000002 and would count as a step more
-const toSteps = (seconds: number): number => Math.round(seconds * 1000) / (1000 / SLIDER_STEP)
-
 interface Props {
   parts: CutPartText[]
   duration: number
@@ -51,10 +41,6 @@ export default function CutRangesEditor({ parts, duration, previewUrl, onChange 
   const parsed = parseParts(parts)
   const problem = cutProblem(parts, duration)
   const valid = parsed.filter((r): r is CutRange => r !== null && r.end > r.start)
-  const steps = toSteps(duration)
-  const endMax = Math.max(1, Math.ceil(steps))
-  // the end of the video sits on the last step, which can be short of a whole one, any other time on the nearest
-  const endStep = (end: number): number => (Math.abs(end - duration) < 0.001 ? endMax : Math.min(Math.round(toSteps(end)), endMax))
   const kept = valid.reduce((sum, r) => sum + Math.min(r.end, duration) - r.start, 0)
   const validRef = useRef<CutRange[]>([])
   const validKey = valid.map((r) => `${r.start}-${r.end}`).join(',')
@@ -88,108 +74,39 @@ export default function CutRangesEditor({ parts, duration, previewUrl, onChange 
     void el.play().catch(() => { setPlayError(true) })
   }
 
-  useEffect(() => {
+  // playback that starts in a cut-out stretch jumps to the next kept one
+  function skipCutOut() {
     const el = video.current
-    if (!previewOn || !el) return
-    let frame = 0
-    const tick = () => {
-      const ranges = validRef.current
-      if (!el.paused && ranges.length > 0) {
-        const now = el.currentTime
-        const inside = ranges.some((r) => now >= r.start && now < r.end)
-        if (!inside) {
-          const next = ranges.find((r) => r.start > now)
-          // past the last part the preview starts over
-          el.currentTime = (next ?? ranges[0]).start
-        }
-      }
-      frame = requestAnimationFrame(tick)
-    }
-    const start = () => {
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(tick)
-    }
-    const stop = () => { cancelAnimationFrame(frame) }
-    el.addEventListener('play', start)
-    el.addEventListener('pause', stop)
-    el.addEventListener('ended', stop)
-    if (!el.paused) start()
-    return () => {
-      stop()
-      el.removeEventListener('play', start)
-      el.removeEventListener('pause', stop)
-      el.removeEventListener('ended', stop)
-    }
-  }, [previewOn])
+    const jump = el ? nextKeptStart(valid, el.currentTime) : null
+    if (el && jump !== null) el.currentTime = jump
+  }
+
+  useCutPreview(video, previewOn, validRef)
 
   const part = index >= 0 ? parsed[index] : null
 
   return (
     <div className="flex flex-col gap-2 text-sm text-gray-400">
-      <div className="relative h-3 overflow-hidden rounded bg-fg/10" title={t('optimize.cutJoinHint')}>
-        {valid.map((r, i) => (
-          <div
-            key={i}
-            className="absolute inset-y-0 bg-accent-500/80"
-            style={{ left: `${(r.start / duration) * 100}%`, width: `${((Math.min(r.end, duration) - r.start) / duration) * 100}%` }}
-          />
-        ))}
-      </div>
+      <CutTimeline ranges={valid} duration={duration} />
 
       {parts.map((p, i) => (
-        <div
+        <CutPartRow
           key={i}
-          onClick={() => { setSelected(i) }}
-          className={`flex items-center gap-2 rounded px-1 py-0.5 ${i === index ? 'bg-fg/5' : ''}`}
-        >
-          <span className="w-14 text-xs text-gray-500">{t('optimize.cutPartLabel', { n: i + 1 })}</span>
-          <input value={p.start} onChange={(e) => { setPart(i, { start: e.target.value }) }} className={`${inputClass} w-24`} />
-          <span>-</span>
-          <input value={p.end} onChange={(e) => { setPart(i, { end: e.target.value }) }} className={`${inputClass} w-24`} />
-          {i === 0 && <span className="text-xs text-gray-500">/ {formatVideoTimeExact(duration)}</span>}
-          {previewOn && i < parts.length - 1 && parsed[i] && (
-            <button
-              type="button"
-              title={t('optimize.cutSeam')}
-              onClick={() => { playFrom(Math.max(parsed[i]!.start, parsed[i]!.end - SEAM_LEAD)) }}
-              className="rounded p-1 text-gray-400 hover:bg-fg/10"
-            >
-              <SkipForward size={14} />
-            </button>
-          )}
-          {parts.length > 1 && (
-            <button
-              type="button"
-              title={t('optimize.cutRemovePart')}
-              onClick={(e) => { e.stopPropagation(); removePart(i) }}
-              className="ml-auto rounded p-1 text-gray-400 hover:bg-fg/10"
-            >
-              <X size={14} />
-            </button>
-          )}
-        </div>
+          index={i}
+          text={p}
+          range={parsed[i]}
+          selected={i === index}
+          duration={duration}
+          canRemove={parts.length > 1}
+          showSeam={previewOn && i < parts.length - 1}
+          onSelect={() => { setSelected(i) }}
+          onChange={(patch) => { setPart(i, patch) }}
+          onSeam={playFrom}
+          onRemove={() => { removePart(i) }}
+        />
       ))}
 
-      {part && index >= 0 && (
-        <>
-          <input
-            type="range"
-            min={0}
-            max={Math.max(1, Math.floor(steps))}
-            value={Math.round(part.start * SLIDER_STEP)}
-            onChange={(e) => { setPart(index, { start: formatVideoTimeExact(Number(e.target.value) / SLIDER_STEP) }) }}
-            className="w-full"
-          />
-          <input
-            type="range"
-            min={0}
-            max={endMax}
-            value={endStep(part.end)}
-            onChange={(e) => { setPart(index, { end: formatVideoTimeExact(Math.min(Number(e.target.value) / SLIDER_STEP, duration)) }) }}
-            className="w-full"
-          />
-        </>
-      )}
+      {part && index >= 0 && <CutSliders range={part} duration={duration} onChange={(patch) => { setPart(index, patch) }} />}
 
       <div className="flex items-center gap-3">
         <button
@@ -212,23 +129,7 @@ export default function CutRangesEditor({ parts, duration, previewUrl, onChange 
       {!previewUrl && <p className="text-xs text-gray-500">{t('optimize.cutPreviewUnsupported')}</p>}
 
       {previewOn && previewUrl && (
-        <div className="flex flex-col gap-1">
-          <video
-            ref={video}
-            src={previewUrl}
-            controls
-            muted
-            onPlay={() => {
-              const el = video.current
-              if (el && valid.length > 0 && !valid.some((r) => el.currentTime >= r.start && el.currentTime < r.end)) {
-                el.currentTime = (valid.find((r) => r.start > el.currentTime) ?? valid[0]).start
-              }
-            }}
-            onError={() => { setPlayError(true) }}
-            className="w-full rounded bg-black"
-          />
-          {playError && <p className="text-xs text-red-400">{t('optimize.cutPreviewUnsupported')}</p>}
-        </div>
+        <CutPreviewVideo video={video} url={previewUrl} playError={playError} onPlay={skipCutOut} onError={() => { setPlayError(true) }} />
       )}
     </div>
   )

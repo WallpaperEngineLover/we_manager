@@ -3,7 +3,6 @@ import { normalizeProcessName } from '@shared/appRules'
 import { hostCommand, isFlatpak } from './flatpak'
 import { execFileAsync } from './exec'
 
-/** The names a process goes by: its comm, the program it runs and, for Wine, the .exe on its command line */
 export function processNames(comm: string, cmdline: string, exe: string): string[] {
   const names = new Set<string>()
   const add = (name: string) => {
@@ -34,7 +33,6 @@ const COMM_WIDTH = 15
 
 const namesByPid = new Map<string, { comm: string; names: string[] }>()
 
-/** Every process the user can see, by normalized name. Empty where /proc cannot be read */
 export async function listProcessNames(): Promise<Set<string>> {
   const found = new Set<string>()
   if (isFlatpak()) {
@@ -85,7 +83,6 @@ export async function listProcessNames(): Promise<Set<string>> {
   return found
 }
 
-/** Every process's parent from one `ps` call on the host, for walking several ancestries without a spawn per step */
 export async function parentSnapshot(): Promise<Map<number, number>> {
   const parents = new Map<number, number>()
   try {
@@ -101,7 +98,6 @@ export async function parentSnapshot(): Promise<Map<number, number>> {
   return parents
 }
 
-/** The parent of a process, 0 when it is gone or unreadable */
 export async function parentPid(pid: number): Promise<number> {
   if (isFlatpak()) {
     try {

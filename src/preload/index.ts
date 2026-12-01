@@ -30,6 +30,7 @@ import type {
   DownloadProgressEvent,
   WallpaperEnvironment,
   LweStatus,
+  EditorStatus,
   GnomeExtensionStatus,
   LwePrebuiltTarget,
   LweInstallProgress,
@@ -69,8 +70,14 @@ import type {
   UpdateStatus,
   DesktopIconsStatus,
   GraphicsWarning,
+  WorkshopLockState,
+  StaleAcfReport,
+  StaleAcfClearResult,
   UpdateTarget
 } from '../shared/types'
+
+import type { EditorCommand, EditUploadResult } from '../shared/editorCommand'
+import type { PublishInspection, PublishProgress, PublishRequest, PublishResult } from '../shared/workshop-publish'
 
 const api = {
   workshop: {
@@ -82,12 +89,23 @@ const api = {
       creatorSteamId: string,
       params?: CreatorWorkshopQueryParams
     ): Promise<WorkshopQueryResult> =>
-      ipcRenderer.invoke(IpcChannels.WORKSHOP_QUERY_BY_CREATOR, creatorSteamId, params)
+      ipcRenderer.invoke(IpcChannels.WORKSHOP_QUERY_BY_CREATOR, creatorSteamId, params),
+    takePendingPublish: (): Promise<string | null> => ipcRenderer.invoke(IpcChannels.WORKSHOP_PUBLISH_PENDING),
+    takePendingEditorCommand: (): Promise<EditorCommand | null> => ipcRenderer.invoke(IpcChannels.EDITOR_COMMAND_PENDING),
+    listUploads: (): Promise<WorkshopItem[]> => ipcRenderer.invoke(IpcChannels.WORKSHOP_UPLOADS_LIST),
+    deleteUpload: (id: string): Promise<{ ok: boolean; stillListed?: boolean; error?: string }> =>
+      ipcRenderer.invoke(IpcChannels.WORKSHOP_UPLOADS_DELETE, id),
+    editUpload: (id: string): Promise<EditUploadResult> => ipcRenderer.invoke(IpcChannels.WORKSHOP_UPLOADS_EDIT, id),
+    pickPublishFolder: (): Promise<string | null> => ipcRenderer.invoke(IpcChannels.WORKSHOP_PUBLISH_PICK),
+    inspectPublish: (folder: string): Promise<PublishInspection> =>
+      ipcRenderer.invoke(IpcChannels.WORKSHOP_PUBLISH_INSPECT, folder),
+    publish: (request: PublishRequest): Promise<PublishResult> =>
+      ipcRenderer.invoke(IpcChannels.WORKSHOP_PUBLISH_START, request)
   },
 
   steam: {
     isRunning: (): Promise<boolean> => ipcRenderer.invoke(IpcChannels.STEAM_IS_RUNNING),
-    subscribe: (itemId: string): Promise<{ ok: boolean }> =>
+    subscribe: (itemId: string): Promise<{ ok: boolean; locked: boolean; installed: boolean }> =>
       ipcRenderer.invoke(IpcChannels.STEAM_SUBSCRIBE, itemId),
     unsubscribe: (itemId: string): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.STEAM_UNSUBSCRIBE, itemId),
@@ -126,6 +144,7 @@ const api = {
   library: {
     getAll: (filters?: LibraryFilters): Promise<WallpaperMeta[]> =>
       ipcRenderer.invoke(IpcChannels.LIBRARY_GET_ALL, filters),
+    probeDurations: (ids: string[]): Promise<void> => ipcRenderer.invoke(IpcChannels.LIBRARY_PROBE_DURATIONS, ids),
     getOne: (id: string): Promise<WallpaperMeta | null> =>
       ipcRenderer.invoke(IpcChannels.LIBRARY_GET_ONE, id),
     update: (id: string, patch: Partial<WallpaperMeta>): Promise<WallpaperMeta | null> =>
@@ -189,7 +208,9 @@ const api = {
       ipcRenderer.invoke(IpcChannels.CONFIG_PICK_FOLDER, title),
     pickFile: (): Promise<string | null> =>
       ipcRenderer.invoke(IpcChannels.CONFIG_PICK_FILE),
-    importWE: (sourcePath: string): Promise<{ folders: number; playlists: number; configPath: string }> =>
+    importWE: (
+      sourcePath: string
+    ): Promise<{ folders: number; playlists: number; appRules: { imported: number; skipped: number }; configPath: string }> =>
       ipcRenderer.invoke(IpcChannels.CONFIG_IMPORT_WE, sourcePath),
     createFresh: (): Promise<{ configPath: string }> =>
       ipcRenderer.invoke(IpcChannels.CONFIG_CREATE_FRESH),
@@ -234,6 +255,8 @@ const api = {
     setLoader: (loader: LoaderSettings): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.CONFIG_SET_LOADER, loader),
     setLeds: (leds: LedSettings): Promise<{ ok: boolean }> => ipcRenderer.invoke(IpcChannels.CONFIG_SET_LEDS, leds),
+    setFullscreenPauseIgnore: (ids: string[]): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke(IpcChannels.CONFIG_SET_FULLSCREEN_PAUSE_IGNORE, ids),
     setSteamIdentity: (identity: SteamIdentity): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.CONFIG_SET_STEAM_IDENTITY, identity),
     ignoreCreator: (steamId: string): Promise<{ ok: boolean }> =>
@@ -287,8 +310,8 @@ const api = {
   folders: {
     getAll: (): Promise<WallpaperFolder[]> =>
       ipcRenderer.invoke(IpcChannels.FOLDERS_GET_ALL),
-    create: (title: string): Promise<WallpaperFolder> =>
-      ipcRenderer.invoke(IpcChannels.FOLDERS_CREATE, title),
+    create: (title: string, parentId?: string): Promise<WallpaperFolder> =>
+      ipcRenderer.invoke(IpcChannels.FOLDERS_CREATE, title, parentId),
     rename: (id: string, title: string): Promise<WallpaperFolder | null> =>
       ipcRenderer.invoke(IpcChannels.FOLDERS_RENAME, id, title),
     delete: (id: string): Promise<{ ok: boolean }> =>
@@ -314,11 +337,12 @@ const api = {
       ipcRenderer.invoke(IpcChannels.WALLPAPER_GET_TARGETS),
     stop: (screen?: ScreenTarget): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.WALLPAPER_STOP, screen),
-    /** null forgets the screen's split */
     setSplit: (screen: ScreenTarget, split: SplitScreen | null): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.WALLPAPER_SET_SPLIT, screen, split),
     showSplit: (screen: ScreenTarget): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.WALLPAPER_SHOW_SPLIT, screen),
+    showSpan: (wallpaperId: string, screens: ScreenTarget[]): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke(IpcChannels.WALLPAPER_SHOW_SPAN, wallpaperId, screens),
     testLaunch: (wallpaperId: string, screen?: ScreenTarget): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.WALLPAPER_TEST_LAUNCH, wallpaperId, screen),
     generateThumbnail: (wallpaperId: string): Promise<WallpaperMeta> =>
@@ -366,6 +390,8 @@ const api = {
       ipcRenderer.invoke(IpcChannels.LWE_LIST_SCREENS),
     mirroredScreens: (): Promise<string[]> =>
       ipcRenderer.invoke(IpcChannels.LWE_MIRRORED_SCREENS),
+    spanSupported: (): Promise<boolean> =>
+      ipcRenderer.invoke(IpcChannels.LWE_SPAN_SUPPORTED),
     inputFiles: (): Promise<{ screen: string; path: string }[]> =>
       ipcRenderer.invoke(IpcChannels.LWE_INPUT_FILES),
     videoDuration: (wallpaperPath: string, projectFile?: string): Promise<number | null> =>
@@ -485,6 +511,19 @@ const api = {
       ipcRenderer.invoke(IpcChannels.GRAPHICS_INSTALL_NVIDIA)
   },
 
+  workshopAcf: {
+    check: (): Promise<StaleAcfReport> => ipcRenderer.invoke(IpcChannels.WORKSHOP_ACF_CHECK),
+    clear: (): Promise<StaleAcfClearResult> => ipcRenderer.invoke(IpcChannels.WORKSHOP_ACF_CLEAR)
+  },
+  workshopLock: {
+    get: (): Promise<WorkshopLockState> => ipcRenderer.invoke(IpcChannels.WORKSHOP_LOCK_GET),
+    setEnabled: (enabled: boolean): Promise<WorkshopLockState> =>
+      ipcRenderer.invoke(IpcChannels.WORKSHOP_LOCK_SET_ENABLED, enabled),
+    lock: (): Promise<WorkshopLockState> => ipcRenderer.invoke(IpcChannels.WORKSHOP_LOCK_LOCK),
+    unlock: (): Promise<WorkshopLockState> => ipcRenderer.invoke(IpcChannels.WORKSHOP_LOCK_UNLOCK),
+    dismiss: (id?: string): Promise<WorkshopLockState> => ipcRenderer.invoke(IpcChannels.WORKSHOP_LOCK_DISMISS, id)
+  },
+
   diagnostics: {
     collect: (target?: {
       wallpaperId: string
@@ -492,6 +531,11 @@ const api = {
     }): Promise<{ status: 'saved'; path: string } | { status: 'cancelled' | 'no-engine' }> =>
       ipcRenderer.invoke(IpcChannels.DIAGNOSTICS_COLLECT, target),
     resetCrashes: (): Promise<number> => ipcRenderer.invoke(IpcChannels.DIAGNOSTICS_RESET_CRASHES)
+  },
+
+  editor: {
+    status: (): Promise<EditorStatus> => ipcRenderer.invoke(IpcChannels.EDITOR_STATUS),
+    launch: (): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke(IpcChannels.EDITOR_LAUNCH)
   },
 
   gnomeExtension: {
@@ -543,6 +587,21 @@ const api = {
       const listener = (_: Electron.IpcRendererEvent, progress: VerifyProgressEvent) => { cb(progress) }
       ipcRenderer.on(IpcChannels.EVENT_REPAIR_PROGRESS, listener)
       return () => ipcRenderer.off(IpcChannels.EVENT_REPAIR_PROGRESS, listener)
+    },
+    editorCommand: (cb: (command: EditorCommand) => void): (() => void) => {
+      const listener = (_: Electron.IpcRendererEvent, command: EditorCommand) => { cb(command) }
+      ipcRenderer.on(IpcChannels.EVENT_EDITOR_COMMAND, listener)
+      return () => ipcRenderer.off(IpcChannels.EVENT_EDITOR_COMMAND, listener)
+    },
+    openPublish: (cb: (folder: string) => void): (() => void) => {
+      const listener = (_: Electron.IpcRendererEvent, folder: string) => { cb(folder) }
+      ipcRenderer.on(IpcChannels.EVENT_OPEN_PUBLISH, listener)
+      return () => ipcRenderer.off(IpcChannels.EVENT_OPEN_PUBLISH, listener)
+    },
+    publishProgress: (cb: (progress: PublishProgress) => void): (() => void) => {
+      const listener = (_: Electron.IpcRendererEvent, progress: PublishProgress) => { cb(progress) }
+      ipcRenderer.on(IpcChannels.EVENT_WORKSHOP_PUBLISH_PROGRESS, listener)
+      return () => ipcRenderer.off(IpcChannels.EVENT_WORKSHOP_PUBLISH_PROGRESS, listener)
     },
     videoToolsProgress: (cb: (progress: OptimizeProgress) => void): (() => void) => {
       const listener = (_: Electron.IpcRendererEvent, progress: OptimizeProgress) => { cb(progress) }
@@ -618,6 +677,11 @@ const api = {
       const listener = (_: Electron.IpcRendererEvent, status: UpdateStatus) => { cb(status) }
       ipcRenderer.on(IpcChannels.EVENT_UPDATE_STATUS, listener)
       return () => ipcRenderer.off(IpcChannels.EVENT_UPDATE_STATUS, listener)
+    },
+    workshopLock: (cb: (state: WorkshopLockState) => void): (() => void) => {
+      const listener = (_: Electron.IpcRendererEvent, state: WorkshopLockState) => { cb(state) }
+      ipcRenderer.on(IpcChannels.EVENT_WORKSHOP_LOCK, listener)
+      return () => ipcRenderer.off(IpcChannels.EVENT_WORKSHOP_LOCK, listener)
     }
   }
 }

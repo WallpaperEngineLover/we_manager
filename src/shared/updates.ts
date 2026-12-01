@@ -13,7 +13,6 @@ export function parseVersion(raw: string): ParsedVersion | null {
   return { parts: match[1].split('.').map(Number), prerelease }
 }
 
-/** < 0 when a is older than b, null when either can't be read */
 export function compareVersions(a: string, b: string): number | null {
   const va = parseVersion(a)
   const vb = parseVersion(b)

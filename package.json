@@ -1,6 +1,6 @@
 {
   "name": "we-manager",
-  "version": "0.9.10",
+  "version": "0.9.11",
   "type": "module",
   "description": "Wallpaper Engine workshop manager",
   "desktopName": "we-manager.desktop",
@@ -10,14 +10,16 @@
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build",
+    "build": "electron-vite build && npm run build:video-cli",
     "preview": "electron-vite preview",
     "dist": "npm run build && electron-builder",
     "dist:linux": "npm run build && electron-builder --linux",
     "dist:rpm": "sh packaging/rpm/build-local.sh",
     "lint": "oxlint",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit"
+    "test:coverage": "vitest run --coverage",
+    "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "build:video-cli": "vite build -c tools/video-optimize-cli/vite.config.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.4",
@@ -31,13 +33,17 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
     "@types/node": "^26.6.10",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.3.0",
+    "@vitest/coverage-v8": "^5.1.1",
     "electron": "^45.5.0",
     "electron-builder": "^26.15.3",
     "electron-vite": "^6.0.0",
+    "jsdom": "^31.0.1",
     "oxlint": "^1.95.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
@@ -102,9 +108,14 @@
       "node_modules/**/*",
       "!node_modules/steamworks.js/dist/{osx,win64}/**",
       "!node_modules/@koromix/koffi-linux-x64/musl_x64/**",
-      "resources/icon.png"
+      "resources/icon.png",
+      "!out/cli/**"
     ],
     "extraResources": [
+      {
+        "from": "out/cli/video-optimize-cli.mjs",
+        "to": "video-optimize-cli.mjs"
+      },
       {
         "from": "src/main/services/desktop-icons-overlay.py",
         "to": "desktop-icons-overlay.py"

@@ -1,12 +1,12 @@
 import * as fs from 'fs'
-import * as os from 'os'
 import * as path from 'path'
 import type { GnomeExtensionStatus } from '@shared/types'
 import { detectDesktopEnv, isWaylandSession } from '../utils/platform'
 import { hostCommand, isFlatpak, toHostPath } from '../utils/flatpak'
-import { getLweStatus } from './lwe.service'
+import { getLweStatus } from './lwe-binary'
 import { t } from '../i18n'
 import { execFileAsync } from '../utils/exec'
+import { defaultDataHome, dataHome } from '../utils/xdg'
 
 /** GNOME has no layer-shell, the engine's extension makes desktop windows. A fresh install needs a re-login */
 const GNOME_EXTENSION_UUID = 'linux-wallpaperengine@wallpaperenginelover.github.io'
@@ -14,8 +14,8 @@ const GNOME_HELPER = 'linux-wallpaperengine-gnome-helper'
 
 function userExtensionDir(): string {
   // the Flatpak's XDG_DATA_HOME is under ~/.var/app, the Shell reads the host's
-  const dataHome = (!isFlatpak() && process.env.XDG_DATA_HOME) || path.join(os.homedir(), '.local', 'share')
-  return path.join(dataHome, 'gnome-shell', 'extensions', GNOME_EXTENSION_UUID)
+  const home = isFlatpak() ? defaultDataHome() : dataHome()
+  return path.join(home, 'gnome-shell', 'extensions', GNOME_EXTENSION_UUID)
 }
 
 function bundledExtensionDir(enginePath = getLweStatus().path): string | undefined {

@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import type { WallpaperMeta } from '@shared/types'
 import { useWallpaperPicker } from '../../hooks/queries'
 import { Plus } from 'lucide-react'
-import { PickerCard, PickerFrame, PickerGrid, PickerSearch } from '../common/PickerParts'
+import { PickerFrame, PickerSearch, PickerWallpapers } from '../common/PickerParts'
 import { t } from '../../i18n'
 
 interface WallpaperPickerModalProps {
@@ -42,21 +42,12 @@ export default function WallpaperPickerModal({
         <PickerSearch value={search} onChange={setSearch} />
       </div>
 
-      <PickerGrid loading={isLoading} empty={filtered.length === 0}>
-        {filtered.map((w) => (
-          <PickerCard
-            key={w.id}
-            wallpaper={w}
-            selected={selected.has(w.id)}
-            onClick={() => { toggle(w.id) }}
-            label={
-              <span className="truncate text-xs text-gray-300" title={w.title}>
-                {w.title}
-              </span>
-            }
-          />
-        ))}
-      </PickerGrid>
+      <PickerWallpapers
+        wallpapers={filtered}
+        loading={isLoading}
+        isSelected={(w) => selected.has(w.id)}
+        onPick={(w) => { toggle(w.id) }}
+      />
 
       <div className="flex items-center justify-between border-t border-fg/5 px-4 py-3">
         <span className="text-xs text-gray-500">{t('picker.selected', { count: selected.size })}</span>

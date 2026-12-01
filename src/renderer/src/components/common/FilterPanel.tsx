@@ -29,7 +29,6 @@ export function CheckItem({
   label: string
   checked: boolean
   indeterminate?: boolean
-  // drawn as a CheckGroup branch
   nested?: boolean
   count?: number
   title?: string

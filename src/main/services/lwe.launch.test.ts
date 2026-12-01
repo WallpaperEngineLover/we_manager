@@ -1,0 +1,315 @@
+import { EventEmitter } from 'events'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const h = vi.hoisted(() => ({
+  runtime: '',
+  help: '--control-file --screen-root',
+  spawned: [] as { file: string; args: string[]; options: Record<string, unknown>; child: unknown }[],
+  nextPid: 91_000_000,
+  signals: [] as { pid: number; signal: string | number }[],
+  dead: new Set<number>()
+}))
+
+vi.mock('electron', () => ({ app: { getPath: () => '/tmp' } }))
+vi.mock('child_process', async (importOriginal) => {
+  const { EventEmitter: Emitter } = await import('events')
+  class FakeChild extends Emitter {
+    pid = h.nextPid++
+    exitCode: number | null = null
+    signalCode: string | null = null
+    stdout = new Emitter()
+    stderr = new Emitter()
+    unref(): void {}
+    kill(): void {}
+  }
+  return {
+    ...(await importOriginal<typeof import('child_process')>()),
+    execFileSync: () => h.help,
+    spawn: (file: string, args: string[], options: Record<string, unknown>) => {
+      const child = new FakeChild()
+      h.spawned.push({ file, args, options, child })
+      return child
+    }
+  }
+})
+vi.mock('../utils/platform', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/platform')>()
+  return {
+    ...actual,
+    sessionEnv: () => ({ ...actual.sessionEnv(), runtimeDir: h.runtime }),
+    getScreenGeometry: () => '0x0x1920x1080',
+    getConnectedScreens: () => ['DP-1', 'HDMI-A-1'],
+    getMirroredScreens: () => [],
+    isWaylandSession: () => false
+  }
+})
+vi.mock('../utils/xdg', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../utils/xdg')>()),
+  runtimeDir: () => h.runtime
+}))
+vi.mock('./config.service', () => ({
+  getConfiguredWorkshopPath: () => null,
+  getLweRepoUrl: () => null,
+  getLweRepoBranch: () => null,
+  getLweCmakeArgs: () => null,
+  getAudioScreen: () => null,
+  getAmbientVolume: () => null,
+  getLeds: () => ({ enabled: false, server: '127.0.0.1:6742', brightness: 100, boost: true, reduceFps: false, scene: true, video: true, sourceMonitor: '' }),
+  getFullscreenPauseIgnore: () => [],
+  getDefaultAudioSensitivity: () => 1,
+  getDisablePuppetAnimation: () => false,
+  getScriptLimits: () => false,
+  getFreshProcessOnPathChange: () => false,
+  getLoader: () => ({ textures: true, shaders: true, threads: 0 }),
+  getDisabledScreens: () => [],
+  getDisplayMode: () => 'per-screen'
+}))
+
+type Fake = EventEmitter & { pid: number; exitCode: number | null; stdout: EventEmitter; stderr: EventEmitter }
+
+async function boot() {
+  vi.resetModules()
+  return { ...(await import('./lwe-instances')), ...(await import('./lwe-launch')) }
+}
+
+function lastChild(): Fake {
+  return h.spawned.at(-1)!.child as Fake
+}
+
+function exitWith(child: Fake, code: number | null, signal: string | null = null): void {
+  child.exitCode = code
+  child.emit('exit', code, signal)
+}
+
+async function begin(
+  service: Awaited<ReturnType<typeof boot>>,
+  wallpaper: string,
+  options: Parameters<Awaited<ReturnType<typeof boot>>['launchLweAsync']>[1] = {}
+): Promise<{ pending: Promise<void> }> {
+  const pending = service.launchLweAsync(wallpaper, options)
+  pending.catch(() => {})
+  await vi.advanceTimersByTimeAsync(0)
+  return { pending }
+}
+
+async function startFor(
+  service: Awaited<ReturnType<typeof boot>>,
+  wallpaper: string,
+  options: Parameters<Awaited<ReturnType<typeof boot>>['launchLweAsync']>[1] = {}
+): Promise<void> {
+  const pending = service.launchLweAsync(wallpaper, options)
+  await vi.advanceTimersByTimeAsync(2000)
+  await pending
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] })
+  h.runtime = fs.mkdtempSync(path.join(os.tmpdir(), 'wem-launch-'))
+  h.help = '--control-file --screen-root'
+  h.spawned = []
+  h.signals = []
+  h.dead = new Set()
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.spyOn(process, 'kill').mockImplementation(((pid: number, signal?: string | number) => {
+    if (signal === 0 || signal === undefined) {
+      if (h.dead.has(pid)) throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' })
+      return true
+    }
+    h.signals.push({ pid, signal })
+    if (signal === 'SIGTERM' || signal === 'SIGKILL') h.dead.add(pid)
+    return true
+  }) as typeof process.kill)
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  fs.rmSync(h.runtime, { recursive: true, force: true })
+})
+
+describe('launchLweAsync', () => {
+  it('spawns the engine through env, tracks it and resolves after two quiet seconds', async () => {
+    const service = await boot()
+    const launched = vi.fn<() => void>()
+    service.onLweLaunched(launched)
+    const { pending } = await begin(service, '/w/a', { screen: 'DP-1', fps: 30 })
+    await vi.advanceTimersByTimeAsync(1999)
+    expect(launched).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    await pending
+
+    expect(h.spawned).toHaveLength(1)
+    const { file, args, options } = h.spawned[0]
+    expect(file).toBe('env')
+    expect(options).toEqual({ stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+    const controlFile = path.join(h.runtime, 'lwe-control-DP-1')
+    expect(args.slice(-8)).toEqual([
+      'linux-wallpaperengine', '--control-file', controlFile, '--screen-root', 'DP-1', '--fps', '30', '/w/a'
+    ])
+    expect(args).toContain(`XDG_RUNTIME_DIR=${h.runtime}`)
+    expect(launched).toHaveBeenCalledTimes(1)
+
+    const running = service.getRunningInstances()
+    expect(running).toHaveLength(1)
+    expect(running[0]).toMatchObject({ screen: 'DP-1', wallpaperPath: '/w/a', split: false, span: null, pid: lastChild().pid })
+    const saved = JSON.parse(fs.readFileSync(path.join(h.runtime, 'lwe-instances.json'), 'utf8'))
+    expect(saved).toHaveLength(1)
+    expect(saved[0]).toMatchObject({ screen: 'DP-1', pid: lastChild().pid, wallpaperPath: '/w/a', controlFile, sandbox: null, hostPid: null })
+  })
+
+  it('keeps what the engine prints and picks up the renderer line', async () => {
+    const service = await boot()
+    const { pending } = await begin(service, '/w/a', { screen: 'DP-1' })
+    lastChild().stdout.emit('data', Buffer.from('  first line\nOpenGL renderer: Radeon RX 9070\n'))
+    lastChild().stderr.emit('data', Buffer.from('warning here'))
+    lastChild().stdout.emit('data', Buffer.from('   \n'))
+    await vi.advanceTimersByTimeAsync(2000)
+    await pending
+
+    expect(service.getEngineRenderer()).toBe('Radeon RX 9070')
+    expect(service.getEngineHistory()[0].lines).toEqual(['first line', 'OpenGL renderer: Radeon RX 9070', 'warning here'])
+  })
+
+  it('keeps only the newest 60 lines for the crash report', async () => {
+    const service = await boot()
+    const exits: { log: string[] }[] = []
+    service.onLweExit((info) => exits.push(info))
+    const { pending } = await begin(service, '/w/a', { screen: 'DP-1' })
+    const lines = Array.from({ length: 80 }, (_, i) => `line ${i}`)
+    lastChild().stdout.emit('data', Buffer.from(lines.join('\n')))
+    exitWith(lastChild(), 1)
+    await expect(pending).rejects.toThrow('linux-wallpaperengine failed: line 77\nline 78\nline 79')
+    expect(exits[0].log).toHaveLength(60)
+    expect(exits[0].log[0]).toBe('line 20')
+  })
+
+  it('rejects when the engine crashes during start and reports the exit', async () => {
+    const service = await boot()
+    const exits: Parameters<Parameters<typeof service.onLweExit>[0]>[0][] = []
+    service.onLweExit((info) => exits.push(info))
+    const { pending } = await begin(service, '/w/a', { screen: 'DP-1' })
+    exitWith(lastChild(), null, 'SIGSEGV')
+    await expect(pending).rejects.toThrow('linux-wallpaperengine failed: killed by SIGSEGV')
+    expect(service.getRunningInstances()).toEqual([])
+    expect(fs.existsSync(path.join(h.runtime, 'lwe-instances.json'))).toBe(false)
+    expect(exits).toHaveLength(1)
+    expect(exits[0]).toMatchObject({ screen: 'DP-1', wallpaperPath: '/w/a', crashed: true, phase: 'launch', description: 'killed by SIGSEGV' })
+  })
+
+  it('treats a clean early exit as a finished launch', async () => {
+    const service = await boot()
+    const exits: { crashed: boolean; description: string }[] = []
+    service.onLweExit((info) => exits.push(info))
+    const { pending } = await begin(service, '/w/a', { screen: 'DP-1' })
+    exitWith(lastChild(), 0)
+    await expect(pending).resolves.toBeUndefined()
+    expect(exits).toEqual([expect.objectContaining({ crashed: false, description: 'exit code 0' })])
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(service.getRunningInstances()).toEqual([])
+  })
+
+  it('rejects with the spawn error and forgets the engine', async () => {
+    const service = await boot()
+    const { pending } = await begin(service, '/w/a', { screen: 'DP-1' })
+    lastChild().emit('error', new Error('spawn env ENOENT'))
+    await expect(pending).rejects.toThrow('spawn env ENOENT')
+    expect(service.getRunningInstances()).toEqual([])
+  })
+
+  it('does not report an exit after it was stopped on purpose', async () => {
+    const service = await boot()
+    const exits: unknown[] = []
+    service.onLweExit((info) => exits.push(info))
+    await startFor(service, '/w/a', { screen: 'DP-1' })
+    const child = lastChild()
+    await service.stopLwe('DP-1')
+    expect(h.signals).toEqual([{ pid: child.pid, signal: 'SIGTERM' }])
+    exitWith(child, null, 'SIGTERM')
+    expect(exits).toEqual([])
+    expect(service.isLweRunning('DP-1')).toBe(false)
+  })
+
+  it('reports a runtime crash of a running engine', async () => {
+    const service = await boot()
+    const exits: { phase: string; crashed: boolean }[] = []
+    service.onLweExit((info) => exits.push(info))
+    await startFor(service, '/w/a', { screen: 'DP-1' })
+    await vi.advanceTimersByTimeAsync(30_000)
+    exitWith(lastChild(), 139)
+    expect(exits).toEqual([expect.objectContaining({ phase: 'runtime', crashed: true })])
+    expect(service.isLweRunning()).toBe(false)
+  })
+
+  it('hotswaps a running engine of the same kind instead of spawning again', async () => {
+    const service = await boot()
+    await startFor(service, '/w/a', { screen: 'DP-1' })
+    const pid = lastChild().pid
+    await service.launchLweAsync('/w/b', { screen: 'DP-1' })
+    expect(h.spawned).toHaveLength(1)
+    expect(h.signals).toEqual([{ pid, signal: 'SIGUSR1' }])
+    const lines = fs.readFileSync(path.join(h.runtime, 'lwe-control-DP-1'), 'utf8').split('\n')
+    expect(lines[0]).toBe('path=/w/b')
+    expect(service.getRunningInstances()[0]).toMatchObject({ wallpaperPath: '/w/b' })
+    expect(service.getRunningInstances()[0].swappedAt).not.toBeNull()
+  })
+
+  it('restarts the engine when a launch only setting differs', async () => {
+    const service = await boot()
+    await startFor(service, '/w/a', { screen: 'DP-1' })
+    const first = lastChild()
+    const pending = service.launchLweAsync('/w/b', { screen: 'DP-1', customArgs: '--x' })
+    await vi.advanceTimersByTimeAsync(2000)
+    await pending
+    expect(h.spawned).toHaveLength(2)
+    expect(h.signals[0]).toEqual({ pid: first.pid, signal: 'SIGTERM' })
+    expect(h.spawned[1].args.at(-2)).toBe('--x')
+  })
+
+  it('stops an all-screens engine before a per-screen one and the other way round', async () => {
+    const service = await boot()
+    await startFor(service, '/w/a', { screen: '*' })
+    const all = lastChild()
+    await startFor(service, '/w/b', { screen: 'DP-1' })
+    expect(h.signals).toContainEqual({ pid: all.pid, signal: 'SIGTERM' })
+    expect(service.getRunningInstances().map((i) => i.screen)).toEqual(['DP-1'])
+  })
+
+  it('stops the engine of a group that covers the screen it is about to draw on', async () => {
+    const service = await boot()
+    await startFor(service, '/w/a', { screen: 'DP-1', span: ['DP-1', 'HDMI-A-1'] })
+    const group = lastChild()
+    await startFor(service, '/w/b', { screen: 'HDMI-A-1' })
+    expect(h.signals).toContainEqual({ pid: group.pid, signal: 'SIGTERM' })
+    expect(service.getRunningInstances().map((i) => [i.screen, i.span])).toEqual([['HDMI-A-1', null]])
+  })
+
+  it('sends the x-ray mode once the engine has been up for two seconds', async () => {
+    const service = await boot()
+    await startFor(service, '/w/a', { screen: 'DP-1', xrayMode: 'full' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fs.readFileSync(path.join(h.runtime, 'lwe-control-DP-1'), 'utf8')).toBe('xray=on\n')
+    expect(h.signals).toEqual([{ pid: lastChild().pid, signal: 'SIGUSR1' }])
+  })
+
+  it('refuses to start once launches are blocked', async () => {
+    const service = await boot()
+    service.blockLaunches()
+    await expect(service.launchLweAsync('/w/a', {})).rejects.toThrow('quitting')
+    expect(h.spawned).toEqual([])
+  })
+
+  it('adopts engines written by an earlier run and drops dead ones', async () => {
+    const service0 = await boot()
+    await startFor(service0, '/w/a', { screen: 'DP-1' })
+    const pid = lastChild().pid
+    const fresh = await boot()
+    expect(fresh.getRunningInstances().map((i) => i.pid)).toEqual([pid])
+    h.dead.add(pid)
+    const again = await boot()
+    expect(again.getRunningInstances()).toEqual([])
+  })
+})

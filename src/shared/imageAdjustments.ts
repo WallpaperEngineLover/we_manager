@@ -4,10 +4,8 @@
  * Scene and video wallpapers only.
  */
 export interface ImageAdjustments {
-  /** A lut from the engine's assets/materials/lut folder without the extension, '' for none */
   filter?: string
   filterStrength?: number
-  /** The four color sliders only apply while this is on */
   colorEnabled?: boolean
   brightness?: number
   contrast?: number
@@ -18,7 +16,6 @@ export interface ImageAdjustments {
 
 export const NEUTRAL_COLOR_VALUE = 50
 
-/** In Wallpaper Engine's own order, with its English names (ui_browse_lut_filter_*) */
 export const IMAGE_FILTERS: { value: string; label: string }[] = [
   { value: 'k23_b', label: 'Vibrant Contrast' },
   { value: 'lutx32_adventure', label: 'Vibrant Darkness' },

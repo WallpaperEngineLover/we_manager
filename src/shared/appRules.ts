@@ -1,14 +1,12 @@
 import type { AppRule } from './types'
 
 export interface Observation {
-  /** normalized process names, see normalizeProcessName */
   processes: ReadonlySet<string>
   audioPlaying: boolean
 }
 
 export interface RuleState {
   active: boolean
-  /** since when the condition has not held while the rule is active */
   unmetSince: number | null
 }
 
@@ -43,16 +41,10 @@ function graceFor(rule: AppRule): number {
 
 export interface StepResult {
   next: RuleStates
-  /** rules whose condition just started to hold, in list order */
   activate: AppRule[]
-  /** ids of rules that ended: the condition was gone for the grace time, or the rule was disabled or deleted */
   deactivate: string[]
 }
 
-/**
- * One look at the world. A rule becomes active the moment its condition holds and stays active until the condition
- * has been gone for its grace time, so the action fires once per start and not on every blip.
- */
 export function stepAppRules(previous: RuleStates, rules: AppRule[], observation: Observation, now: number): StepResult {
   const next: RuleStates = {}
   const activate: AppRule[] = []
@@ -84,7 +76,6 @@ export function stepAppRules(previous: RuleStates, rules: AppRule[], observation
   return { next, activate, deactivate }
 }
 
-/** What one screen showed before a rule changed it */
 export interface LayerEntry<A> {
   ruleId: string
   previous: A
@@ -96,11 +87,6 @@ export function pushLayer<A>(layers: ScreenLayers<A>, screen: string, ruleId: st
   return { ...layers, [screen]: [...(layers[screen] ?? []).filter((entry) => entry.ruleId !== ruleId), { ruleId, previous }] }
 }
 
-/**
- * Takes a rule off every screen. A screen the rule was on top of gets what was there before it back in `restore`; under a
- * later rule the entry above inherits the previous state, so the screen still goes back to the original when that one
- * ends too.
- */
 export function popLayers<A>(
   layers: ScreenLayers<A>,
   ruleId: string

@@ -31,17 +31,32 @@ voting. Without Steam the app still works as a local library manager.
   Workshop, before it is lost. Backed up wallpapers stay in the library when you unsubscribe (there is an option to
   unsubscribe after a backup), outdated backups are marked when the Workshop has a newer version, a scan loads backups
   that already sit in the folder, and corrupted folders are skipped and reported.
+- **Workshop folder lock**: an option that makes the Steam workshop folder read-only, so Steam cannot delete or replace
+  wallpapers in it (for example ones taken down from the Workshop). Check for unavailable wallpapers, back them up, then
+  unlock. Subscribing or unsubscribing while it is locked shows a notice with an unlock button, dismissing it keeps the
+  folder locked. It is locked again whenever the app starts and stays locked after it quits, until you unlock it in
+  Settings.
+- **Publish to the Workshop**: *Publish a wallpaper...* in the Workshop view (or *Publish to the Workshop...* on one of
+  your own wallpapers in the library) takes a wallpaper folder with a `project.json`, the wallpaper (scene package, video
+  or web page) and a preview picture, for example one exported by the linux-wallpaperengine editor. It checks the folder,
+  lets you set title, description, genre tags, age rating, resolution and visibility (private by default) and uploads it
+  with progress. Publishing again from the same folder updates the item. It needs Wallpaper Engine on your Steam account.
+  `we-manager --publish <folder>` opens the dialog on a folder.
 - Import the folders and playlists of a Wallpaper Engine `config.json`.
 - Unreadable settings files are moved aside and the app starts with defaults instead of failing.
 
 **Playback**
-- One wallpaper on every screen, one per screen, one spanning several screens, or several side by side on one screen
-  (split screens). Screens are detected through the compositor (Plasma, GNOME, Hyprland, sway, niri, X11).
+- One wallpaper on every screen, one per screen, one stretched over all used screens as if they were one (Settings ->
+  Screens -> "One wallpaper across all screens"), one stretched over just the screens you pick (right-click a
+  wallpaper -> "Span over screens...", or the "Span over screens" section in its sidebar with a checkbox per screen,
+  while the other screens keep theirs), or several side by side on one screen (split screens). Screens are detected
+  through the compositor (Plasma, GNOME, Hyprland, sway, niri, X11).
 - Per wallpaper: scaling, zoom, offset, corner color, FPS, the wallpaper's own user properties applied live, Wallpaper
   Engine's image filters and color options, layer and effect toggles, extra engine arguments, shortcuts for the
   wallpaper's buttons, and trimming a video to one part or several parts.
-- Animated transitions when another wallpaper takes over (fade, slide, wipe, zoom) with an adjustable length, set per
-  wallpaper.
+- Animated transitions when another wallpaper takes over (fade, slide, wipe, zoom, or any of Wallpaper Engine's own 27 such as
+  burnt paper, bricks, glass shatter or ice, or a random one) with an adjustable length, set per wallpaper. The LED options
+  (scene, video, source screen) and the render resolution (full, half, quarter) are there too.
 - Changes are hot-swapped into the running engine where that is possible. A wallpaper that crashes is recorded
   (on launch, on switch, while running) with a note and a "test fresh launch" button, and marked on its card.
 - **Playlists** per screen: a time per wallpaper or play videos to the end, shuffle or sort, favorites only, volume per

@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({
   disk: {} as Record<string, unknown>,
   skipResume: false,
+  engineUp: true,
+  engineInstalled: true,
   targets: ['DP-1', 'DP-2'],
   assignments: {} as Record<string, string>,
   gate: null as Promise<string> | null,
@@ -51,7 +53,8 @@ vi.mock('./library.service', () => ({
         },
   updateWallpaper: () => {}
 }))
-vi.mock('./lwe.service', () => ({ getLweStatus: () => ({ installed: true }), ALL_SCREENS: '*' }))
+vi.mock('./lwe-binary', () => ({ getLweStatus: () => ({ installed: h.engineInstalled }) }))
+vi.mock('./lwe-instances', () => ({ isLweRunning: () => h.engineUp }))
 vi.mock('./config.service', () => ({ getAutostartPlaylistId: () => null, getSkipPlaylistResume: () => h.skipResume }))
 vi.mock('./steam.service', () => ({ getFavoriteItemIds: () => [] }))
 vi.mock('./wallpaper-state.service', () => ({ getAssignments: () => h.assignments }))
@@ -67,8 +70,7 @@ vi.mock('./display.service', () => ({
   expandScreen: (screen?: string) => (screen && screen !== '*' ? [screen] : h.targets),
   getDisplayTargets: () => h.targets,
   setBusyWallpaperSource: () => {},
-  setPlaylistRecovery: () => {},
-  setVolumeSource: () => {},
+  registerDisplayCollaborators: () => {},
   showWallpaper
 }))
 
@@ -76,7 +78,10 @@ const win = { isDestroyed: () => false, webContents: { send: () => {} } } as nev
 
 async function boot() {
   vi.resetModules()
-  return await import('./playlist-player.service')
+  const player = await import('./playlist-player.service')
+  const { setMainWindow } = await import('../utils/notifyWindow')
+  setMainWindow(win)
+  return player
 }
 
 async function pausedOnB() {
@@ -96,7 +101,7 @@ async function neverLaunched() {
   h.gate = null
   showWallpaper.mockClear()
   const second = await boot()
-  second.initPlaylistPlayer(win)
+  second.initPlaylistPlayer()
   return second
 }
 
@@ -106,7 +111,7 @@ async function savedOnDp1() {
   await vi.advanceTimersByTimeAsync(0)
   h.skipResume = true
   const second = await boot()
-  second.initPlaylistPlayer(win)
+  second.initPlaylistPlayer()
   return second
 }
 
@@ -114,6 +119,8 @@ beforeEach(() => {
   vi.useFakeTimers()
   h.disk = {}
   h.skipResume = false
+  h.engineUp = true
+  h.engineInstalled = true
   h.targets = ['DP-1', 'DP-2']
   h.assignments = {}
   h.gate = null
@@ -135,7 +142,7 @@ describe('after a restart', () => {
     showWallpaper.mockClear()
 
     const second = await boot()
-    second.initPlaylistPlayer(win)
+    second.initPlaylistPlayer()
     await vi.advanceTimersByTimeAsync(0)
 
     expect(showWallpaper).toHaveBeenCalledTimes(1)
@@ -147,7 +154,7 @@ describe('after a restart', () => {
     h.assignments = { 'DP-1': 'b' }
 
     const second = await boot()
-    second.initPlaylistPlayer(win)
+    second.initPlaylistPlayer()
     await vi.advanceTimersByTimeAsync(0)
 
     expect(showWallpaper).not.toHaveBeenCalled()
@@ -162,7 +169,7 @@ describe('after a restart', () => {
     h.assignments = { 'DP-1': 'c' }
 
     const second = await boot()
-    second.initPlaylistPlayer(win)
+    second.initPlaylistPlayer()
 
     expect(second.getPlaybackStates()).toMatchObject([{ currentItemId: null, currentIndex: 1 }])
     expect(second.restoreVolume('DP-1', 'c')).toBeUndefined()
@@ -172,12 +179,12 @@ describe('after a restart', () => {
     await pausedOnB()
     h.assignments = { 'DP-1': 'b' }
     const second = await boot()
-    second.initPlaylistPlayer(win)
+    second.initPlaylistPlayer()
     await second.nextItem('DP-1')
     h.assignments = { 'DP-1': 'c' }
 
     const third = await boot()
-    third.initPlaylistPlayer(win)
+    third.initPlaylistPlayer()
 
     expect(third.getPlaybackStates()).toMatchObject([{ currentItemId: 'c', currentIndex: 2 }])
     expect(third.restoreVolume('DP-1', 'c')).toBe(80)
@@ -187,11 +194,11 @@ describe('after a restart', () => {
     await pausedOnB()
     h.assignments = { 'DP-1': 'z' }
     const second = await boot()
-    second.initPlaylistPlayer(win)
+    second.initPlaylistPlayer()
     h.assignments = { 'DP-1': 'b' }
 
     const third = await boot()
-    third.initPlaylistPlayer(win)
+    third.initPlaylistPlayer()
 
     expect(third.getPlaybackStates()).toMatchObject([{ currentItemId: 'b', currentIndex: 1 }])
     expect(third.restoreVolume('DP-1', 'b')).toBe(30)
@@ -234,6 +241,35 @@ describe('after a restart', () => {
     expect((h.disk.data as { players: Record<string, { shownId: unknown }> }).players['DP-1'].shownId).toBeNull()
   })
 
+  it('Resume shows the item again when the engine was killed while paused', async () => {
+    const service = await boot()
+    service.startPlaylist('p', 'DP-1')
+    await vi.advanceTimersByTimeAsync(0)
+    showWallpaper.mockClear()
+
+    service.pausePlaylist('DP-1')
+    h.engineUp = false
+    service.resumePlaylist('DP-1')
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(showWallpaper.mock.calls.map(([wallpaper]) => wallpaper.id)).toEqual(['a'])
+  })
+
+  it('Resume does not show the item again when there is no engine to lose', async () => {
+    h.engineInstalled = false
+    h.engineUp = false
+    const service = await boot()
+    service.startPlaylist('p', 'DP-1')
+    await vi.advanceTimersByTimeAsync(0)
+    showWallpaper.mockClear()
+
+    service.pausePlaylist('DP-1')
+    service.resumePlaylist('DP-1')
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(showWallpaper).not.toHaveBeenCalled()
+  })
+
   it('a second Resume does not start a second apply', async () => {
     const service = await boot()
     service.startPlaylist('p', 'DP-1')
@@ -273,7 +309,7 @@ describe('after a restart', () => {
     h.assignments = { '*': 'b' }
 
     const second = await boot()
-    second.initPlaylistPlayer(win)
+    second.initPlaylistPlayer()
 
     expect(second.getPlaybackStates()).toMatchObject([{ screen: '*', currentItemId: 'b' }])
     expect(second.restoreVolume('DP-1', 'b')).toBe(30)
@@ -305,7 +341,7 @@ describe('after a restart', () => {
       await pausedOnB()
       h.assignments = { 'DP-1': 'z' }
       const second = await boot()
-      second.initPlaylistPlayer(win)
+      second.initPlaylistPlayer()
 
       await second.nextItem('DP-1')
 
@@ -337,7 +373,7 @@ describe('playlists that are not resumed', () => {
     h.skipResume = true
 
     const second = await boot()
-    second.initPlaylistPlayer(win)
+    second.initPlaylistPlayer()
 
     expect(second.playlistRestoreSkipScreens()).toEqual(['DP-1'])
   })
@@ -348,7 +384,7 @@ describe('playlists that are not resumed', () => {
     showWallpaper.mockClear()
 
     const third = await boot()
-    third.initPlaylistPlayer(win)
+    third.initPlaylistPlayer()
     await vi.advanceTimersByTimeAsync(0)
 
     expect(showWallpaper).toHaveBeenCalledTimes(1)
@@ -363,7 +399,7 @@ describe('playlists that are not resumed', () => {
     showWallpaper.mockClear()
 
     const third = await boot()
-    third.initPlaylistPlayer(win)
+    third.initPlaylistPlayer()
     await vi.advanceTimersByTimeAsync(0)
 
     expect(showWallpaper.mock.calls.map(([, screen]) => screen).sort()).toEqual(['DP-1', 'DP-2'])
@@ -375,7 +411,7 @@ describe('playlists that are not resumed', () => {
     await vi.advanceTimersByTimeAsync(0)
     h.skipResume = true
     const second = await boot()
-    second.initPlaylistPlayer(win)
+    second.initPlaylistPlayer()
     second.startPlaylist('p', 'DP-1')
     await vi.advanceTimersByTimeAsync(0)
 
@@ -398,7 +434,7 @@ describe('playlists that are not resumed', () => {
     await vi.advanceTimersByTimeAsync(0)
     h.skipResume = true
     const second = await boot()
-    second.initPlaylistPlayer(win)
+    second.initPlaylistPlayer()
     second.startPlaylist('p', 'DP-1')
     await vi.advanceTimersByTimeAsync(0)
     expect(second.playlistRestoreSkipScreens()).toEqual(['DP-1'])
@@ -425,7 +461,7 @@ describe('playlists that are not resumed', () => {
     h.skipResume = true
 
     const second = await boot()
-    second.initPlaylistPlayer(win)
+    second.initPlaylistPlayer()
     expect(second.playlistRestoreSkipScreens()).toEqual(['DP-1'])
 
     h.playlist.items = []
@@ -440,7 +476,7 @@ describe('playlists that are not resumed', () => {
     h.skipResume = true
 
     const second = await boot()
-    second.initPlaylistPlayer(win)
+    second.initPlaylistPlayer()
 
     expect(second.playlistRestoreSkipScreens()).toEqual([])
   })
@@ -454,13 +490,13 @@ describe('a monitor that is not up yet', () => {
     h.targets = ['DP-2']
 
     const second = await boot()
-    second.initPlaylistPlayer(win)
+    second.initPlaylistPlayer()
     await vi.advanceTimersByTimeAsync(0)
     h.targets = ['DP-1', 'DP-2']
     showWallpaper.mockClear()
 
     const third = await boot()
-    third.initPlaylistPlayer(win)
+    third.initPlaylistPlayer()
     await vi.advanceTimersByTimeAsync(0)
 
     expect(showWallpaper.mock.calls.map(([, screen]) => screen).sort()).toEqual(['DP-1', 'DP-2'])
@@ -477,7 +513,7 @@ describe('what is saved', () => {
     players['DP-1'].playlistId = 'gone'
 
     const second = await boot()
-    second.initPlaylistPlayer(win)
+    second.initPlaylistPlayer()
 
     expect(Object.keys((h.disk.data as { players: object }).players)).toEqual(['DP-2'])
   })

@@ -3,8 +3,9 @@ import * as fs from 'fs'
 import * as path from 'path'
 import type { WallpaperMeta } from '@shared/types'
 import { t } from '../i18n'
+import { WorkshopLockedError } from '../utils/workshopLockState'
 
-type DependencyInstaller = (dependencyId: string) => Promise<void>
+type DependencyInstaller = (dependencyId: string) => Promise<boolean>
 
 let installer: DependencyInstaller | null = null
 
@@ -65,8 +66,9 @@ export async function ensureDependencyInstalled(
   if (response === 0) {
     if (!installer) throw new Error(t('dependency.notReady', { id: dependencyId }))
     try {
-      await installer(dependencyId)
+      if (await installer(dependencyId)) return
     } catch (err) {
+      if (err instanceof WorkshopLockedError) throw err
       throw new Error(t('dependency.subscribeFailed', { id: dependencyId, error: (err as Error).message }), { cause: err })
     }
     throw new Error(t('dependency.downloading', { id: dependencyId, title }))

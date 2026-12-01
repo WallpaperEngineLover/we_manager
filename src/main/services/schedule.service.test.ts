@@ -1,0 +1,127 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const m = vi.hoisted(() => ({
+  data: { rules: [] as unknown[], lastTick: null as number | null },
+  runAction: vi.fn<(action: unknown, screen: string) => Promise<void>>(() => Promise.resolve()),
+  notify: vi.fn<(channel: string, name: string) => void>(),
+  setBusy: vi.fn<(name: string, source: unknown) => void>(),
+  theme: { shouldUseDarkColors: false, handler: null as null | (() => void) }
+}))
+
+vi.mock('../utils/safeStore', () => ({
+  openStore: () => ({ get: (k: 'rules' | 'lastTick') => m.data[k], set: (k: 'rules' | 'lastTick', v: never) => { m.data[k] = v } })
+}))
+vi.mock('electron', () => ({
+  nativeTheme: {
+    get shouldUseDarkColors() { return m.theme.shouldUseDarkColors },
+    on: (_e: string, cb: () => void) => { m.theme.handler = cb }
+  }
+}))
+vi.mock('./display.service', () => ({ setBusyWallpaperSource: m.setBusy }))
+vi.mock('./rule-actions.service', () => ({ runAction: m.runAction, runningWallpaperIds: () => [] }))
+vi.mock('../utils/notifyWindow', () => ({ sendToRenderer: m.notify }))
+
+const schedule = await import('./schedule.service')
+
+const at = (hour: number, minute = 0, day = 1) => new Date(2026, 0, day, hour, minute).getTime()
+const rule = (extra: Record<string, unknown> = {}) => ({
+  name: 'Morning', enabled: true, trigger: { type: 'time', time: '08:00', days: [] }, action: { type: 'stop' }, screen: '*', ...extra
+})
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  m.data.rules = []
+  m.data.lastTick = null
+  vi.spyOn(console, 'log').mockImplementation(() => undefined)
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
+})
+
+describe('rules', () => {
+  it('saves a new rule with an id and replaces an existing one', () => {
+    const saved = schedule.saveScheduleRule(rule() as never)
+    expect(saved.id).toBeTruthy()
+    schedule.saveScheduleRule({ ...saved, name: 'Renamed' })
+    expect(schedule.getScheduleRules()).toHaveLength(1)
+    expect(schedule.getScheduleRules()[0].name).toBe('Renamed')
+    schedule.deleteScheduleRule(saved.id)
+    expect(schedule.getScheduleRules()).toEqual([])
+  })
+
+  it('runs a rule and tells the window', async () => {
+    const saved = schedule.saveScheduleRule(rule() as never)
+    await schedule.runRule(saved)
+    expect(m.runAction).toHaveBeenCalledWith({ type: 'stop' }, '*')
+    expect(m.notify).toHaveBeenCalledWith(expect.any(String), 'Morning')
+  })
+})
+
+describe('catching up', () => {
+  it('has nothing to run the first time and remembers the time', () => {
+    schedule.saveScheduleRule(rule() as never)
+    expect(schedule.takeCatchUp(at(7))).toEqual([])
+    expect(m.data.lastTick).toBe(at(7))
+  })
+
+  it('returns the rules that came due since the last check', () => {
+    schedule.saveScheduleRule(rule() as never)
+    schedule.takeCatchUp(at(7))
+    expect(schedule.takeCatchUp(at(9)).map((r) => r.name)).toEqual(['Morning'])
+    expect(schedule.takeCatchUp(at(10))).toEqual([])
+  })
+
+  it('skips disabled rules and does not go back in time', () => {
+    schedule.saveScheduleRule(rule({ enabled: false }) as never)
+    schedule.takeCatchUp(at(7))
+    expect(schedule.takeCatchUp(at(9))).toEqual([])
+    m.data.lastTick = at(12)
+    expect(schedule.takeCatchUp(at(9))).toEqual([])
+  })
+
+  it('only looks back a week', () => {
+    schedule.saveScheduleRule(rule({ trigger: { type: 'time', time: '08:00', days: [] } }) as never)
+    m.data.lastTick = at(7, 0, 1)
+    const due = schedule.takeCatchUp(new Date(2026, 1, 20, 9).getTime())
+    expect(due).toHaveLength(1)
+  })
+})
+
+describe('initSchedule', () => {
+  it('runs the catch-up rules, ticks on a timer and follows theme rules', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(at(9))
+    const saved = schedule.saveScheduleRule(rule() as never)
+    schedule.saveScheduleRule(rule({ name: 'Dark', trigger: { type: 'theme', theme: 'dark' } }) as never)
+    m.data.lastTick = at(7)
+    schedule.initSchedule([saved])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(m.setBusy).toHaveBeenCalledWith('schedule', expect.any(Function))
+    expect(m.runAction).toHaveBeenCalledTimes(1)
+
+    m.runAction.mockClear()
+    vi.setSystemTime(at(9, 1))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(m.data.lastTick).toBeGreaterThan(at(9))
+
+    m.theme.shouldUseDarkColors = true
+    m.theme.handler!()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(m.runAction).toHaveBeenCalledWith({ type: 'stop' }, '*')
+    m.runAction.mockClear()
+    m.theme.handler!()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(m.runAction).not.toHaveBeenCalled()
+    vi.useRealTimers()
+  })
+
+  it('keeps going when one rule fails', async () => {
+    const a = schedule.saveScheduleRule(rule({ name: 'A' }) as never)
+    const b = schedule.saveScheduleRule(rule({ name: 'B' }) as never)
+    m.runAction.mockRejectedValueOnce(new Error('x'))
+    vi.useFakeTimers()
+    schedule.initSchedule([a, b])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(m.runAction).toHaveBeenCalledTimes(2)
+    expect(m.notify).toHaveBeenCalledWith(expect.any(String), 'B')
+    vi.useRealTimers()
+  })
+})

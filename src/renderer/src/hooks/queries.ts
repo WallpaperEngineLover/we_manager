@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import type { LweInstallProgress, WallpaperFolder, WallpaperMeta } from '@shared/types'
+import { folderPathLabels } from '@shared/folderTree'
+import type { AppConfigSnapshot, LweInstallProgress, WallpaperMeta } from '@shared/types'
 import { t } from '../i18n'
 
 export function useConfig() {
@@ -10,10 +11,8 @@ export function useConfig() {
   }).data
 }
 
-type AppConfigData = NonNullable<ReturnType<typeof useConfig>>
-
 export function useConfigSection<T extends object>(
-  pick: (config: AppConfigData) => T,
+  pick: (config: AppConfigSnapshot) => T,
   save: (section: T) => unknown
 ): [T | null, (patch: Partial<T>) => void] {
   const queryClient = useQueryClient()
@@ -35,7 +34,7 @@ export function useConfigSection<T extends object>(
   return [section, change]
 }
 
-const LWE_INSTALL_PROGRESS_KEY = ['lwe-install-progress']
+export const LWE_INSTALL_PROGRESS_KEY = ['lwe-install-progress']
 
 export function useLweInstallProgress() {
   const queryClient = useQueryClient()
@@ -70,7 +69,6 @@ export function useLweInstalled(): boolean {
   return data?.installed ?? false
 }
 
-// ['library'] prefix so every library invalidation reaches it
 export function useAllWallpapers() {
   const { data = [] } = useQuery({
     queryKey: ['library'],
@@ -123,10 +121,14 @@ export function usePlaybackStates() {
   return data
 }
 
+export interface FolderTarget {
+  id: string
+  label: string
+}
+
 export interface FolderMenuState {
   hasFolder: boolean
-  // folders the selection isn't already fully inside
-  moveTargets: WallpaperFolder[]
+  moveTargets: FolderTarget[]
 }
 
 export function useFolders() {
@@ -163,9 +165,12 @@ export function useFolders() {
 
   function menuState(ids: string[]): FolderMenuState {
     const current = new Set(ids.map((id) => folderOfItem.get(id)).filter((id): id is string => !!id))
+    const labels = folderPathLabels(folders)
     return {
       hasFolder: current.size > 0,
-      moveTargets: folders.filter((f) => !(current.size === 1 && current.has(f.id)))
+      moveTargets: folders
+        .filter((f) => !(current.size === 1 && current.has(f.id)))
+        .map((f) => ({ id: f.id, label: labels.get(f.id) ?? '' }))
     }
   }
 
@@ -174,7 +179,6 @@ export function useFolders() {
 
 export const UPDATE_STATUS_KEY = ['update-status']
 
-// pushed by main after every check (App.tsx), fetched once on mount
 export function useUpdateStatus() {
   return useQuery({
     queryKey: UPDATE_STATUS_KEY,

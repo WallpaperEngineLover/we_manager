@@ -11,7 +11,6 @@ export interface CommandResult {
 export type CommandRunner = (cmd: string, args: string[]) => Promise<CommandResult>
 export type DaemonStarter = (cmd: string, args: string[]) => ChildProcess | void
 
-/** never throws */
 const runHostCommand: CommandRunner = async (cmd, args) => {
   try {
     const { stdout, stderr } = await execFileAsync(...hostCommand(cmd, args), { timeout: 10000 })

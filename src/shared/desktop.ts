@@ -12,7 +12,6 @@ export type DesktopEnvironment =
 
 const WLROOTS_STYLE: DesktopEnvironment[] = ['hyprland', 'sway', 'niri', 'river', 'labwc', 'wayfire']
 
-/** layer-shell compositors without a desktop shell */
 export function isWlrootsStyle(env: DesktopEnvironment): boolean {
   return WLROOTS_STYLE.includes(env)
 }
@@ -29,7 +28,6 @@ const BY_XDG_NAME: [string, DesktopEnvironment][] = [
   ['wayfire', 'wayfire']
 ]
 
-/** Falls back to the compositor sockets when XDG_CURRENT_DESKTOP is unset */
 export function parseDesktopEnv(
   xdgCurrentDesktop: string | undefined,
   env: Record<string, string | undefined> = {}
@@ -51,8 +49,6 @@ function shellWord(word: string): string {
 function kdlString(text: string): string {
   return `"${text.replace(/[\\"]/g, '\\$&')}"`
 }
-
-/** Compositor startup line, null when the session runs ~/.config/autostart itself */
 
 export function compositorAutostartLine(env: DesktopEnvironment, launch: string | string[]): string | null {
   if (!isWlrootsStyle(env)) return null

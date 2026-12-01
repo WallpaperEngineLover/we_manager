@@ -16,6 +16,10 @@ import { registerAppRuleHandlers } from './app-rules.handlers'
 import { registerScheduleHandlers } from './schedule.handlers'
 import { registerUpdateHandlers } from './update.handlers'
 import { registerDiagnosticsHandlers } from './diagnostics.handlers'
+import { registerWorkshopLockHandlers } from './workshop-lock.handlers'
+import { registerWorkshopAcfHandlers } from './workshop-acf.handlers'
+import { registerEditorHandlers } from './editor.handlers'
+import { registerLaunchIntentHandlers } from './launch-intent.handlers'
 
 export function registerAllHandlers(win: BrowserWindow): void {
   registerSteamHandlers(win)
@@ -35,4 +39,8 @@ export function registerAllHandlers(win: BrowserWindow): void {
   registerAppRuleHandlers()
   registerUpdateHandlers()
   registerDiagnosticsHandlers(win)
+  registerWorkshopLockHandlers()
+  registerWorkshopAcfHandlers()
+  registerEditorHandlers()
+  registerLaunchIntentHandlers()
 }

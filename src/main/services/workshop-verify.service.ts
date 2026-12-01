@@ -4,13 +4,16 @@ import type { VerifyProblem, VerifyResult, WallpaperMeta } from '@shared/types'
 import * as library from './library.service'
 import * as steam from './steam.service'
 import { getSteamIdentity } from './config.service'
-import { exists, findFolderProblem, forEachLimit } from './backup.service'
+import { findFolderProblem } from './backup.service'
+import { forEachLimit } from '../utils/concurrency'
+import { exists } from '../utils/fsutil'
 import { getWorkshopPath } from '../utils/paths'
+import { removeWallpaperDir, replaceWallpaperDir } from '../utils/workshopLockState'
 
 // the workshop folder is often on a HDD
 const VERIFY_CONCURRENCY = 4
 
-export interface ItemCheck {
+ interface ItemCheck {
   problem: VerifyProblem | null
   detail?: string
   busy?: boolean
@@ -92,17 +95,16 @@ async function steamIsFetching(itemId: string): Promise<boolean> {
  * After an interrupted repair, restores the old copy (true) unless Steam's folder is complete. While Steam is still
  * fetching the item neither folder is touched, the old copy may be all there is
  */
-export async function settleRepairStash(dir: string, stash: string): Promise<boolean> {
+export async function settleRepairStash(dir: string, stash: string, ignoreLock = false): Promise<boolean> {
   if (!(await exists(stash))) return false
   const itemId = STASH_NAME.exec(path.basename(stash))?.[1]
   if (itemId && (await steamIsFetching(itemId))) return false
   if (!(await findFolderProblem(dir))) {
-    await fs.promises.rm(stash, { recursive: true, force: true })
+    await removeWallpaperDir(stash, ignoreLock)
     return false
   }
   console.log(`[Verify] Putting back the old copy from ${stash}`)
-  await fs.promises.rm(dir, { recursive: true, force: true })
-  await fs.promises.rename(stash, dir)
+  await replaceWallpaperDir(dir, stash, ignoreLock)
   return true
 }
 
@@ -122,7 +124,7 @@ export function restoreRepairStashes(): Promise<void> {
       const id = STASH_NAME.exec(name)?.[1]
       if (!id) continue
       try {
-        await settleRepairStash(path.join(root, id), path.join(root, name))
+        await settleRepairStash(path.join(root, id), path.join(root, name), true)
       } catch (err) {
         console.warn(`[Verify] Could not settle ${name}:`, err)
       }

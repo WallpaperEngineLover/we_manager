@@ -1,6 +1,5 @@
 import { randomUUID } from 'crypto'
-import path from 'path'
-import type { BrowserWindow } from 'electron'
+import fs from 'fs'
 import { IpcChannels } from '@shared/ipc-channels'
 import type { AppRule, ScreenAction } from '@shared/types'
 import {
@@ -15,10 +14,15 @@ import { openStore } from '../utils/safeStore'
 import { listProcessNames } from '../utils/processes'
 import { isAudioPlaying } from '../utils/audio-activity'
 import { hostPidOf, isFlatpak } from '../utils/flatpak'
-import { getRunningInstances, isLweRunning } from './lwe.service'
-import { captureScreens } from './profile.service'
+import { instanceDrawingOn } from '../utils/instanceCover'
+import { getRunningInstances, isLweRunning } from './lwe-instances'
+import { captureScreens, getProfiles } from './profile.service'
+import { getAllPlaylists } from './playlist.service'
+import { convertWeAppRules } from '@shared/weAppRules'
 import { getWallpaper } from './library.service'
 import { actionScreens, runAction, runScreenAction } from './rule-actions.service'
+import { sendToRenderer } from '../utils/notifyWindow'
+import { isInsideDir } from '../utils/contained'
 
 interface AppRuleStore {
   rules: AppRule[]
@@ -36,7 +40,6 @@ const store = openStore<AppRuleStore>({
 const TICK_MS = isFlatpak() ? 5000 : 2000
 const MAX_RESTORE_ATTEMPTS = 3
 
-let win: BrowserWindow | null = null
 let timer: ReturnType<typeof setInterval> | null = null
 let states: RuleStates = Object.fromEntries(store.get('active').map((id) => [id, { active: true, unmetSince: null }]))
 let ticking = false
@@ -80,6 +83,48 @@ export function saveAppRule(rule: Omit<AppRule, 'id'> & { id?: string }): AppRul
 
 function sameAction(a: AppRule, b: AppRule): boolean {
   return a.screen === b.screen && JSON.stringify(a.action) === JSON.stringify(b.action)
+}
+
+export function importWEAppRules(configPath: string): { imported: number; skipped: number } {
+  let raw: unknown
+  try {
+    const data: unknown = JSON.parse(fs.readFileSync(configPath, 'utf8'))
+    let best: unknown[] = []
+    for (const profile of Object.values(data && typeof data === 'object' ? (data as Record<string, unknown>) : {})) {
+      const general = (profile as { general?: { user?: { apprules?: unknown } } } | null)?.general
+      const rules = general?.user?.apprules
+      if (Array.isArray(rules) && rules.length > best.length) best = rules
+    }
+    raw = best
+  } catch {
+    return { imported: 0, skipped: 0 }
+  }
+
+  const playlists = getAllPlaylists()
+  const profiles = getProfiles()
+  const { rules, skipped } = convertWeAppRules(
+    raw,
+    {
+      wallpaperIdFromPath: (file) => {
+        const id = /\/431960\/(\d+)\//.exec(file.replace(/\\/g, '/'))?.[1]
+        return id !== undefined && getWallpaper(id) ? id : undefined
+      },
+      playlistIdByName: (name) => playlists.find((p) => p.title === name)?.id,
+      profileIdByName: (name) => profiles.find((p) => p.name === name)?.id
+    },
+    '*'
+  )
+
+  const key = (rule: Omit<AppRule, 'id'>): string => JSON.stringify([rule.condition, rule.action, rule.screen])
+  const known = new Set(rulesCache.map(key))
+  let imported = 0
+  for (const rule of rules) {
+    if (known.has(key(rule))) continue
+    known.add(key(rule))
+    saveAppRule(rule)
+    imported++
+  }
+  return { imported, skipped: skipped.length }
 }
 
 export function deleteAppRule(id: string): void {
@@ -134,7 +179,7 @@ async function observe(rules: AppRule[]): Promise<Observation> {
 }
 
 function notify(name: string, state: 'started' | 'ended' | 'restoreFailed' | 'failed'): void {
-  if (win && !win.isDestroyed()) win.webContents.send(IpcChannels.EVENT_APP_RULE, { name, state })
+  sendToRenderer(IpcChannels.EVENT_APP_RULE, { name, state })
 }
 
 async function fire(rule: AppRule): Promise<void> {
@@ -169,11 +214,9 @@ function showsRuleWallpaper(action: AppRule['action'], screen: string): boolean 
   if (action.type !== 'wallpaper') return true
   const dir = getWallpaper(action.wallpaperId)?.localPath
   if (!dir) return true
-  const shown = getRunningInstances().find((i) => i.screen === screen)
+  const shown = instanceDrawingOn(getRunningInstances(), screen)
   if (!shown) return false
-  const root = path.resolve(dir)
-  const current = path.resolve(shown.wallpaperPath)
-  return current === root || current.startsWith(root + path.sep)
+  return isInsideDir(dir, shown.wallpaperPath, true)
 }
 
 async function resumeAfterRestart(rule: AppRule): Promise<void> {
@@ -279,9 +322,7 @@ function syncTimer(): void {
   }
 }
 
-/** Call after the playlist player and the schedule are up, so a rule that holds at start wins over both */
-export function initAppRules(window: BrowserWindow): void {
-  win = window
+export function initAppRules(): void {
   void tick()
   syncTimer()
 }

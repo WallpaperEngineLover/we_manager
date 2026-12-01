@@ -36,7 +36,6 @@ export function t(key: MessageKey, params?: Params): string {
   return translate(current, key, params)
 }
 
-/** Like t(), but placeholders can be elements: tn('foo', { path: <code>{p}</code> }) */
 export function tn(key: MessageKey, params: Record<string, ReactNode>): ReactNode {
   const parts = translate(current, key).split(/\{(\w+)\}/)
   return parts.map((part, i) => {
@@ -49,7 +48,6 @@ export function formatNumber(value: number): string {
   return value.toLocaleString(current)
 }
 
-/** For keys built from data */
 export function translatedOr(key: string, fallback: string): string {
   return translateIfKnown(current, key) ?? fallback
 }

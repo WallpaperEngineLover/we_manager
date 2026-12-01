@@ -2,27 +2,27 @@ import { useState } from 'react'
 import { Loader2, FileText, Undo2 } from 'lucide-react'
 import SettingsCard from './SettingsCard'
 import DiagnosticsTargetModal, { type DiagnosticsChoice } from './DiagnosticsTargetModal'
+import { useBusy } from '../../hooks/useBusy'
 import { t } from '../../i18n'
 
 export default function DiagnosticsSettings() {
-  const [busy, setBusy] = useState(false)
+  const [busy, runBusy] = useBusy()
   const [picking, setPicking] = useState(false)
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null)
   const [resetMessage, setResetMessage] = useState<string | null>(null)
 
   async function collect(choice: DiagnosticsChoice | null) {
     setPicking(false)
-    setBusy(true)
     setMessage(null)
-    try {
-      const result = await window.electronAPI.diagnostics.collect(choice ?? undefined)
-      if (result.status === 'saved') setMessage({ text: t('diagnostics.saved', { path: result.path }), error: false })
-      else if (result.status === 'no-engine') setMessage({ text: t('diagnostics.noEngine'), error: true })
-    } catch (err) {
-      setMessage({ text: t('diagnostics.failed', { error: (err as Error).message }), error: true })
-    } finally {
-      setBusy(false)
-    }
+    await runBusy(async () => {
+      try {
+        const result = await window.electronAPI.diagnostics.collect(choice ?? undefined)
+        if (result.status === 'saved') setMessage({ text: t('diagnostics.saved', { path: result.path }), error: false })
+        else if (result.status === 'no-engine') setMessage({ text: t('diagnostics.noEngine'), error: true })
+      } catch (err) {
+        setMessage({ text: t('diagnostics.failed', { error: (err as Error).message }), error: true })
+      }
+    })
   }
 
   async function resetCrashes() {

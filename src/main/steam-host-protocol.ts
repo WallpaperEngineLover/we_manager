@@ -8,6 +8,8 @@ export interface SteamHostResponse {
   id: number
   result?: unknown
   error?: string
+  /** a status report of a call that is still running (an upload), the request is not answered yet */
+  progress?: unknown
 }
 
 const BIGINT_TAG = '__bigint'

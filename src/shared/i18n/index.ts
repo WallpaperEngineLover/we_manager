@@ -108,8 +108,6 @@ function interpolate(template: string, params?: Params): string {
   return template.replace(/\{(\w+)\}/g, (match, name: string) => (name in params ? String(params[name]) : match))
 }
 
-/** Plurals from `count`; missing keys fall back to English, then the key */
-
 export function translate(language: Language, key: MessageKey, params?: Params): string {
   const count = params?.count
   const template =
@@ -117,7 +115,10 @@ export function translate(language: Language, key: MessageKey, params?: Params):
   return interpolate(template, params)
 }
 
-/** For text that only sometimes has a translation, like Workshop tag names */
+export type Translator = (key: MessageKey, params?: Params) => string
+
+export const english: Translator = (key, params) => translate('en', key, params)
+
 export function translateIfKnown(language: Language, key: string): string | undefined {
   return CATALOGS[language][key] ?? en[key as keyof typeof en]
 }

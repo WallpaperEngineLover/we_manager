@@ -4,22 +4,49 @@ export interface RestoreInput {
   animated: boolean
   onDisk: boolean
   localPath: string
-  running?: { split: boolean; wallpaperPath: string }
-  /** The saved assignment is the first slot of a split that was showing */
+  running?: { split: boolean; span?: boolean; wallpaperPath: string }
   splitActive: boolean
   splitShowable: boolean
+  span?: { connected: boolean } | null
+  spanMember?: boolean
 }
 
-export type RestorePlan = 'skip' | 'split' | 'wait' | 'wallpaper'
+export type RestorePlan = 'skip' | 'split' | 'span' | 'wait' | 'wallpaper'
 
 export function planRestore(input: RestoreInput): RestorePlan {
   if (input.skipped || !input.connected) return 'skip'
+  if (input.spanMember) return 'skip'
   if (input.running?.split) return 'skip'
+  if (input.span) {
+    if (!input.animated) return 'skip'
+    if (input.running?.span && input.running.wallpaperPath === input.localPath) return 'skip'
+    return input.span.connected && input.onDisk ? 'span' : 'wait'
+  }
   if (input.splitActive && input.splitShowable) return 'split'
   if (!input.animated) return 'skip'
   if (input.running && input.running.wallpaperPath === input.localPath) return 'skip'
   if (!input.onDisk) return 'wait'
   return 'wallpaper'
+}
+
+export function restorableSpans(
+  groups: Readonly<Record<string, readonly string[]>>,
+  connected: (screen: string) => boolean,
+  unused: ReadonlySet<string>,
+  settle = false
+): Record<string, string[]> {
+  const restorable: Record<string, string[]> = {}
+
+  for (const [lead, members] of Object.entries(groups)) {
+    const live = members.filter(connected)
+    if (live.length === members.length || (!settle && !members.every((m) => connected(m) || unused.has(m)))) {
+      restorable[lead] = [...members]
+    } else if (live.length > 1) {
+      restorable[live[0]] = live
+    }
+  }
+
+  return restorable
 }
 
 export function playlistSkipScreens(skipResume: boolean, saved: readonly string[], active: readonly string[]): string[] {

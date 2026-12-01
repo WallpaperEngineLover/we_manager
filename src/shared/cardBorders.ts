@@ -19,7 +19,6 @@ export const DEFAULT_CARD_BORDERS: CardBorders = {
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i
 
-// legacyVoteBorders covered liked and failed
 export function normalizeCardBorders(value: unknown, legacyVoteBorders = true): CardBorders {
   const raw = (value && typeof value === 'object' ? value : {}) as Partial<Record<CardBorderKind, Partial<CardBorder>>>
   const out = {} as CardBorders

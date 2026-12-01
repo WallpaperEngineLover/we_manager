@@ -100,8 +100,6 @@ const ADDED_TAGS = new Set([
 ])
 const PREVIOUS_ALL_TAGS = ALL_RESOLUTION_TAGS.filter((t) => !ADDED_TAGS.has(t))
 
-/** Maps a persisted selection onto the current tags: fixes casing, drops tags that no longer
- *  exist, and turns an old "everything selected" into the current full list. */
 export function migrateResolutionSelection(saved: unknown): string[] {
   if (!Array.isArray(saved)) return []
   const tags = resolutionsFromTags(saved.filter((t): t is string => typeof t === 'string'))

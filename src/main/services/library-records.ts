@@ -1,0 +1,109 @@
+import * as fs from 'fs'
+import * as path from 'path'
+import type { WallpaperMeta } from '@shared/types'
+import { normalizeWallpaperFlags } from '@shared/engineFlags'
+import { getThumbnailsPath } from '../utils/paths'
+import { forgetDuration, revalidateDuration, fillMissingDurations } from '../utils/videoDurationCache'
+import { getWallpaper, store } from './library-store'
+
+let durationListener: (() => void) | undefined
+
+export function onVideoDurationsChanged(listener: () => void): void {
+  durationListener = listener
+}
+
+export function refreshVideoProbe(id: string): void {
+  forgetDuration(id)
+  const meta = getWallpaper(id)
+  if (meta) recheckDuration(meta, false)
+}
+
+export function recheckDuration(meta: WallpaperMeta, onlyKnown = true): void {
+  void revalidateDuration(meta, onlyKnown).then((changed) => {
+    if (changed) durationListener?.()
+  }, () => {})
+}
+
+const DURATION_REFRESH_MS = 2000
+
+let durationPassRunning = false
+let durationNext: WallpaperMeta[] | null = null
+let lastNotified = 0
+let notifyTimer: ReturnType<typeof setTimeout> | undefined
+
+function notifyDurations(): void {
+  notifyTimer = undefined
+  lastNotified = Date.now()
+  durationListener?.()
+}
+
+function durationLearned(): void {
+  if (notifyTimer) return
+  const wait = lastNotified + DURATION_REFRESH_MS - Date.now()
+  if (wait <= 0) notifyDurations()
+  else notifyTimer = setTimeout(notifyDurations, wait)
+}
+
+export function probeMissingDurations(shown: WallpaperMeta[]): void {
+  if (durationPassRunning) {
+    durationNext = shown
+    return
+  }
+  durationPassRunning = true
+  void fillMissingDurations(shown, durationLearned, () => durationNext !== null)
+    .then((changed) => {
+      if (durationNext !== null) return
+      const waiting = notifyTimer !== undefined
+      if (waiting) clearTimeout(notifyTimer)
+      if (changed || waiting) notifyDurations()
+    }, () => {})
+    .finally(() => {
+      durationPassRunning = false
+      const next = durationNext
+      durationNext = null
+      if (next) probeMissingDurations(next)
+    })
+}
+
+// reads the store fresh so changes made during a long scan aren't overwritten
+export function applyWallpaperChanges(changes: {
+  upserts?: WallpaperMeta[]
+  patches?: { id: string; patch: Partial<WallpaperMeta> }[]
+  deletes?: string[]
+}): void {
+  const wallpapers = store.get('wallpapers')
+  for (const meta of changes.upserts ?? []) {
+    wallpapers[meta.id] = meta
+    recheckDuration(meta)
+  }
+  for (const { id, patch } of changes.patches ?? []) {
+    if (!wallpapers[id]) continue
+    wallpapers[id] = { ...wallpapers[id], ...patch, updatedAt: wallpapers[id].updatedAt }
+    if (patch.file !== undefined || patch.localPath !== undefined) recheckDuration(wallpapers[id])
+  }
+  for (const id of changes.deletes ?? []) {
+    forgetDuration(id)
+    const thumbnail = wallpapers[id]?.customPreview
+    if (thumbnail && path.dirname(thumbnail) === getThumbnailsPath()) fs.rmSync(thumbnail, { force: true })
+    delete wallpapers[id]
+  }
+  store.set('wallpapers', wallpapers)
+}
+
+export function upsertWallpaper(meta: WallpaperMeta, videoMayHaveChanged = true): void {
+  const wallpapers = store.get('wallpapers')
+  wallpapers[meta.id] = meta.engineFlags ? { ...meta, engineFlags: normalizeWallpaperFlags(meta.engineFlags) } : meta
+  store.set('wallpapers', wallpapers)
+  if (videoMayHaveChanged) recheckDuration(meta)
+}
+
+// updatedAt is the workshop item's timestamp, not local edits
+export function updateWallpaper(id: string, patch: Partial<WallpaperMeta>): void {
+  const current = getWallpaper(id)
+  if (!current) throw new Error(`Wallpaper ${id} not found`)
+  upsertWallpaper({ ...current, ...patch, updatedAt: current.updatedAt }, patch.file !== undefined || patch.localPath !== undefined)
+}
+
+export function deleteWallpaper(id: string): void {
+  applyWallpaperChanges({ deletes: [id] })
+}

@@ -2,15 +2,16 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import type { BrowserWindow } from 'electron'
-import { IpcChannels } from '@shared/ipc-channels'
+import { sendInstallProgress } from '../utils/notifyWindow'
 import { LWE_RELEASE_REPO } from '@shared/constants'
 import type { LweInstallProgress } from '@shared/types'
-import { isCommandAvailable } from '../utils/platform'
+import { elevateCommand } from '../utils/elevate'
 import { isFlatpak } from '../utils/flatpak'
 import { downloadVerified, fetchReleaseByTag, type GithubAsset } from '../utils/github'
-import { detectDistro } from './lwe.service'
+import { detectDistro } from './lwe-deps'
 import { t } from '../i18n'
 import { execFileAsync } from '../utils/exec'
+import { PACKAGE_MANAGERS, pacmanFileArgs } from '../utils/packageManager'
 
 const LIBNODE_RELEASE_TAG = 'libnode-arch'
 const LIBNODE_ASSET = /^libnode-.+-x86_64\.pkg\.tar\.zst$/
@@ -25,7 +26,7 @@ export function libnodeNeeded(): boolean {
 
 export async function installLibnode(win: BrowserWindow): Promise<boolean> {
   const send = (progress: LweInstallProgress) => {
-    win.webContents.send(IpcChannels.EVENT_LWE_INSTALL_PROGRESS, progress)
+    sendInstallProgress(win, progress)
   }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'we-libnode-'))
 
@@ -45,8 +46,8 @@ export async function installLibnode(win: BrowserWindow): Promise<boolean> {
     })
 
     send({ stage: 'installing-deps', message: t('lwe.installingLibnode'), percentage: 75 })
-    const elevate = isCommandAvailable('pkexec') ? 'pkexec' : 'sudo'
-    await execFileAsync(elevate, ['pacman', '-U', '--noconfirm', '--needed', file], { timeout: 600_000 })
+    const elevate = elevateCommand()
+    await execFileAsync(elevate, [PACKAGE_MANAGERS.arch.bin, ...pacmanFileArgs(file)], { timeout: 600_000 })
 
     send({ stage: 'done', message: t('lwe.libnodeInstalled'), percentage: 100 })
     return true

@@ -11,7 +11,7 @@ const isCommandAvailable = vi.fn<(cmd: string) => boolean>()
 vi.mock('child_process', () => ({ execFile }))
 vi.mock('./platform', () => ({ isCommandAvailable }))
 
-const { findWallpaperVideoFile, getVideoFps, getVideoDurationSec } = await import('./video')
+const { findWallpaperVideoFile, findWallpaperVideoFileAsync, getVideoFps, getVideoDurationSec, getVideoProbe, setVideoProbe } = await import('./video')
 
 function probeReturns(stdout: string): void {
   execFile.mockImplementation((_cmd: string, _args: string[], _opts: unknown, done: Callback) => { done(null, { stdout }) })
@@ -47,6 +47,32 @@ describe('findWallpaperVideoFile', () => {
     fs.writeFileSync(path.join(dir, 'preview.gif'), '')
     expect(findWallpaperVideoFile(dir)).toBeUndefined()
     expect(findWallpaperVideoFile(path.join(dir, 'nope'))).toBeUndefined()
+  })
+})
+
+describe('a file name that leaves the wallpaper folder', () => {
+  it('is not used, the folder\'s own video is', async () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'wem-video-out-'))
+    try {
+      fs.writeFileSync(path.join(outside, 'secret.mp4'), '')
+      const folder = path.join(dir, 'item')
+      fs.mkdirSync(folder)
+      fs.writeFileSync(path.join(folder, 'own.webm'), '')
+      const escape = path.relative(folder, path.join(outside, 'secret.mp4'))
+      expect(findWallpaperVideoFile(folder, escape)).toBe(path.join(folder, 'own.webm'))
+      expect(await findWallpaperVideoFileAsync(folder, escape)).toBe(path.join(folder, 'own.webm'))
+      expect(await findWallpaperVideoFileAsync(folder, path.join(outside, 'secret.mp4'))).toBe(path.join(folder, 'own.webm'))
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true })
+    }
+  })
+
+  it('async lookup follows the same rules as the sync one', async () => {
+    fs.writeFileSync(path.join(dir, 'a.mp4'), '')
+    fs.writeFileSync(path.join(dir, 'b.mp4'), '')
+    expect(await findWallpaperVideoFileAsync(dir, 'b.mp4')).toBe(path.join(dir, 'b.mp4'))
+    expect(await findWallpaperVideoFileAsync(dir, 'missing.mp4')).toBe(path.join(dir, 'a.mp4'))
+    expect(await findWallpaperVideoFileAsync(path.join(dir, 'nope'))).toBeUndefined()
   })
 })
 
@@ -95,25 +121,51 @@ describe('getVideoFps', () => {
   })
 })
 
+describe('getVideoDurationSec with another prober', () => {
+  afterEach(() => setVideoProbe(undefined))
+
+  it('measures through it, also when no ffprobe is on the PATH', async () => {
+    isCommandAvailable.mockReturnValue(false)
+    const probe = vi.fn<() => Promise<{ duration: number; codec?: string }>>(async () => ({ duration: 7.5, codec: 'hevc' }))
+    setVideoProbe(probe)
+    expect(await getVideoDurationSec('/v/ext.mp4')).toBe(7.5)
+    expect((await getVideoProbe('/v/ext.mp4'))?.codec).toBe('hevc')
+    expect(probe).toHaveBeenCalledTimes(1)
+    expect(execFile).not.toHaveBeenCalled()
+  })
+
+  it('does not remember a failed measurement', async () => {
+    const probe = vi.fn<() => Promise<{ duration: number } | undefined>>().mockResolvedValueOnce(undefined).mockResolvedValueOnce({ duration: 4 })
+    setVideoProbe(probe)
+    expect(await getVideoDurationSec('/v/extfail.mp4')).toBeUndefined()
+    expect(await getVideoDurationSec('/v/extfail.mp4')).toBe(4)
+  })
+})
+
 describe('getVideoDurationSec', () => {
   it('parses the duration', async () => {
-    probeReturns('12.5\n')
+    probeReturns('{"streams":[{"codec_name":"h264"}],"format":{"duration":"12.5"}}')
     expect(await getVideoDurationSec('/v/dur.mp4')).toBe(12.5)
   })
 
+  it('reports the codec of the first video stream', async () => {
+    probeReturns('{"streams":[{"codec_name":"hevc"}],"format":{"duration":"3"}}')
+    expect(await getVideoProbe('/v/codec.mp4')).toEqual({ duration: 3, codec: 'hevc' })
+  })
+
   it('asks ffprobe for the container duration', async () => {
-    probeReturns('3\n')
+    probeReturns('{"format":{"duration":"3"}}')
     await getVideoDurationSec('/v/dargs.mp4')
     expect(execFile).toHaveBeenCalledWith(
       'ffprobe',
-      ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', '/v/dargs.mp4'],
+      ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name:format=duration', '-of', 'json', '/v/dargs.mp4'],
       { timeout: 10_000, encoding: 'utf8' },
       expect.any(Function)
     )
   })
 
   it('caches per file and skips ffprobe when it is missing', async () => {
-    probeReturns('8\n')
+    probeReturns('{"format":{"duration":"8"}}')
     await getVideoDurationSec('/v/dcache.mp4')
     await getVideoDurationSec('/v/dcache.mp4')
     expect(execFile).toHaveBeenCalledTimes(1)
@@ -128,9 +180,9 @@ describe('getVideoDurationSec', () => {
   })
 
   it('rejects zero and garbage', async () => {
-    probeReturns('N/A\n')
+    probeReturns('{"format":{"duration":"N/A"}}')
     expect(await getVideoDurationSec('/v/na.mp4')).toBeUndefined()
-    probeReturns('0\n')
+    probeReturns('{"format":{"duration":"0"}}')
     expect(await getVideoDurationSec('/v/zero.mp4')).toBeUndefined()
   })
 })

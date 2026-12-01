@@ -1,6 +1,6 @@
 import * as path from 'path'
+import { isInsideDir } from './contained'
 
-/** What the app hands to the desktop's opener: web links, Steam's own scheme and mail, nothing that runs a program */
 const EXTERNAL_PROTOCOLS = new Set(['http:', 'https:', 'steam:', 'mailto:'])
 
 export function isSafeExternalUrl(url: string): boolean {
@@ -11,7 +11,6 @@ export function isSafeExternalUrl(url: string): boolean {
   }
 }
 
-/** The page the window is allowed to be on (a reload, the dev server's own paths), anything else is a navigation away */
 export function isAppUrl(url: string, appUrl: string): boolean {
   try {
     const target = new URL(url)
@@ -34,8 +33,5 @@ export function isServablePreview(filePath: string, roots: readonly string[]): b
   const resolved = path.resolve(filePath)
   if (!MEDIA_EXTENSIONS.has(path.extname(resolved).toLowerCase())) return false
 
-  return roots.some((root) => {
-    const relative = path.relative(path.resolve(root), resolved)
-    return relative !== '' && relative.split(path.sep)[0] !== '..' && !path.isAbsolute(relative)
-  })
+  return roots.some((root) => isInsideDir(root, resolved))
 }

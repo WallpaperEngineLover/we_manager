@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useToast } from '../components/common/Toast'
 import { t } from '../i18n'
 
-const VOTED_IDS_KEY = ['steam-voted-ids']
+export const VOTED_IDS_KEY = ['steam-voted-ids']
 export const DISLIKED_IDS_KEY = ['steam-disliked-ids']
 
 export function useVotedIds(): Set<string> {
@@ -24,7 +24,6 @@ export function useDislikedIds(): Set<string> {
   return useMemo(() => new Set(data ?? []), [data])
 }
 
-// updates every view right away instead of waiting for the next sync
 function useRecordVotes(): (ids: string[], up: boolean) => void {
   const queryClient = useQueryClient()
   return useCallback(
@@ -41,7 +40,6 @@ function useRecordVotes(): (ids: string[], up: boolean) => void {
   )
 }
 
-// failures go to onError, else a toast
 export function useVoteAction(onError?: (message: string) => void) {
   const { showToast } = useToast()
   const recordVotes = useRecordVotes()

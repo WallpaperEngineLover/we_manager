@@ -1,44 +1,48 @@
-import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Monitor, MonitorSmartphone } from 'lucide-react'
+import { Loader2, Monitor, MonitorSmartphone, StretchHorizontal } from 'lucide-react'
 import type { DisplayMode } from '@shared/types'
 import { useConfig } from '../../hooks/queries'
+import { useBusy } from '../../hooks/useBusy'
 import { t } from '../../i18n'
+import { toggle } from '../../utils/array'
 import type { MessageKey } from '@shared/i18n'
 
 const MODES: { mode: DisplayMode; label: MessageKey; icon: typeof Monitor }[] = [
   { mode: 'shared', label: 'display.shared', icon: Monitor },
-  { mode: 'per-screen', label: 'display.perScreen', icon: MonitorSmartphone }
+  { mode: 'per-screen', label: 'display.perScreen', icon: MonitorSmartphone },
+  { mode: 'span', label: 'display.span', icon: StretchHorizontal }
 ]
 
 export default function DisplaySettings({ screens }: { screens: string[] }) {
   const queryClient = useQueryClient()
   const config = useConfig()
-  const [switching, setSwitching] = useState(false)
+  const [switching, runSwitch] = useBusy()
   const current = config?.displayMode ?? 'shared'
   const disabled = config?.disabledScreens ?? []
   const { data: mirrored = [] } = useQuery({
     queryKey: ['mirrored-screens'],
     queryFn: () => window.electronAPI.lwe.mirroredScreens()
   })
+  const { data: spanSupported = true } = useQuery({
+    queryKey: ['span-supported'],
+    queryFn: () => window.electronAPI.lwe.spanSupported()
+  })
+  const usedScreens = screens.filter((s) => !disabled.includes(s) && !mirrored.includes(s))
 
   async function toggleScreen(screen: string) {
-    const next = disabled.includes(screen) ? disabled.filter((s) => s !== screen) : [...disabled, screen]
+    const next = toggle(disabled, screen)
     await window.electronAPI.config.setDisabledScreens(next)
     for (const key of ['config', 'display-targets']) void queryClient.invalidateQueries({ queryKey: [key] })
   }
 
   async function switchTo(mode: DisplayMode) {
     if (mode === current || switching) return
-    setSwitching(true)
-    try {
+    await runSwitch(async () => {
       await window.electronAPI.config.setDisplayMode(mode)
       for (const key of ['config', 'display-targets', 'screen-assignments', 'playlist-playback-state']) {
         void queryClient.invalidateQueries({ queryKey: [key] })
       }
-    } finally {
-      setSwitching(false)
-    }
+    })
   }
 
   return (
@@ -62,6 +66,13 @@ export default function DisplaySettings({ screens }: { screens: string[] }) {
           </button>
         ))}
       </div>
+      {current === 'span' && (
+        <p className="mt-2 text-xs text-gray-500">
+          {t('display.spanDescription')}
+          {!spanSupported && ` ${t('display.spanEngineTooOld')}`}
+          {spanSupported && usedScreens.length < 2 && ` ${t('display.spanNeedsTwo')}`}
+        </p>
+      )}
       {screens.length > 1 && (
         <div className="mt-4">
           <p className="text-xs text-gray-500">{t('display.useScreens')}</p>

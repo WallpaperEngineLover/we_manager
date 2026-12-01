@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({ renderer: undefined as string | undefined, flatpak: false, files: new Map<string, string | string[]>() }))
 
-vi.mock('./lwe.service', () => ({ getEngineRenderer: () => state.renderer }))
+vi.mock('./lwe-instances', () => ({ getEngineRenderer: () => state.renderer }))
 vi.mock('../utils/flatpak', () => ({ isFlatpak: () => state.flatpak, hostAppPath: () => undefined, hostCommand: (cmd: string, args: string[]) => [cmd, args] }))
 vi.mock('fs', async (importOriginal) => {
   const real = await importOriginal<typeof import('fs')>()

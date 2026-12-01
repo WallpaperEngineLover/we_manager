@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Loader2, RefreshCw } from 'lucide-react'
 import type { UpdateChecks, UpdateStatus } from '@shared/types'
 import { UPDATE_STATUS_KEY, useUpdateStatus } from '../../hooks/queries'
-import Toggle from '../common/Toggle'
+import ToggleRow from '../common/ToggleRow'
 import { AppAction, EngineAction } from '../updates/UpdateNotice'
 import VersionPicker from '../updates/VersionPicker'
 import { currentLanguage, t } from '../../i18n'
@@ -46,15 +46,13 @@ export default function UpdateSettings() {
       <p className="mt-1 text-xs text-gray-600">{t('update.checksHint')}</p>
 
       <div className="mt-3 space-y-3">
-        <label className="flex cursor-pointer items-center gap-3">
-          <Toggle on={checks.app} onClick={() => void setChecks({ ...checks, app: !checks.app })} />
+        <ToggleRow on={checks.app} onToggle={() => void setChecks({ ...checks, app: !checks.app })} margin="">
           <span className="text-sm text-gray-300">{t('update.checkApp')}</span>
-        </label>
+        </ToggleRow>
         {engineCheckable && (
-          <label className="flex cursor-pointer items-center gap-3">
-            <Toggle on={checks.engine} onClick={() => void setChecks({ ...checks, engine: !checks.engine })} />
+          <ToggleRow on={checks.engine} onToggle={() => void setChecks({ ...checks, engine: !checks.engine })} margin="">
             <span className="text-sm text-gray-300">{t('update.checkEngine')}</span>
-          </label>
+          </ToggleRow>
         )}
       </div>
 

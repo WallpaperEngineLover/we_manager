@@ -15,6 +15,11 @@ export function registerLibraryHandlers(win: BrowserWindow): void {
     return library.getAllWallpapers(filters)
   })
 
+  ipcMain.handle(IpcChannels.LIBRARY_PROBE_DURATIONS, (_e, ids: string[]) => {
+    const shown = ids.map((id) => library.getWallpaper(id)).filter((w): w is WallpaperMeta => !!w)
+    library.probeMissingDurations(shown)
+  })
+
   ipcMain.handle(IpcChannels.LIBRARY_GET_ONE, (_e, id: string) => {
     return library.getWallpaper(id)
   })
@@ -63,6 +68,6 @@ export function registerLibraryHandlers(win: BrowserWindow): void {
   })
 
   ipcMain.handle(IpcChannels.LIBRARY_CHECK_UNAVAILABLE, () => {
-    return library.checkUnavailableWallpapers()
+    return library.checkUnavailableWallpapers(true)
   })
 }

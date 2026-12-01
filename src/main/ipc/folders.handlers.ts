@@ -7,8 +7,8 @@ export function registerFolderHandlers(): void {
     return lib.getAllFolders()
   })
 
-  ipcMain.handle(IpcChannels.FOLDERS_CREATE, (_e, title: string) => {
-    return lib.createFolder(title)
+  ipcMain.handle(IpcChannels.FOLDERS_CREATE, (_e, title: string, parentId?: string) => {
+    return lib.createFolder(title, parentId)
   })
 
   ipcMain.handle(IpcChannels.FOLDERS_RENAME, (_e, id: string, title: string) => {

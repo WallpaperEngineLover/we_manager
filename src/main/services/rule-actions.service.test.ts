@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ScreenAction } from '@shared/types'
 
 const h = vi.hoisted(() => ({
   targets: ['DP-1', 'DP-2'],
   assignments: {} as Record<string, string>,
   splitScreens: new Set<string>(),
+  spans: [] as string[][],
+  spanShown: false,
   playing: [] as { screen: string; playlistId: string; isPlaying: boolean }[],
   profiles: {} as Record<string, unknown>,
   library: new Set(['a', 'b']),
@@ -20,7 +23,8 @@ vi.mock('./playlist.service', () => ({ getPlaylist: () => undefined }))
 vi.mock('./config.service', () => ({ getSplitScreens: () => h.splits }))
 vi.mock('./wallpaper-state.service', () => ({
   getAssignments: () => h.assignments,
-  isSplitActive: (screen: string) => h.splitScreens.has(screen)
+  isSplitActive: (screen: string) => h.splitScreens.has(screen),
+  spanGroupOf: (screen: string) => h.spans.find((group) => group.includes(screen)) ?? null
 }))
 vi.mock('./playlist-player.service', () => ({
   getPlaybackStates: () => h.playing,
@@ -30,10 +34,14 @@ vi.mock('./playlist-player.service', () => ({
 
 const showSplitScreen = vi.fn<(screen: string, beforeLaunch?: () => void) => Promise<void>>(async () => {})
 const showWallpaper = vi.fn<(wallpaper: { id: string }, screen: string) => Promise<string>>(async () => '')
+const showSpan = vi.fn<(wallpaper: { id: string }, screens: string[]) => Promise<boolean>>(async () => true)
 vi.mock('./display.service', () => ({
   expandScreen: (screen?: string) => (screen && screen !== '*' ? (h.targets.includes(screen) ? [screen] : []) : h.targets),
   getDisplayTargets: () => h.targets,
   isShownOn: () => false,
+  isSpanShown: () => h.spanShown,
+  showSpan,
+  SpanUnavailableError: class SpanUnavailableError extends Error {},
   showSplitScreen,
   showWallpaper,
   SplitUnavailableError: class SplitUnavailableError extends Error {},
@@ -48,6 +56,9 @@ beforeEach(() => {
   h.targets = ['DP-1', 'DP-2']
   h.assignments = {}
   h.splitScreens.clear()
+  h.spans = []
+  h.spanShown = false
+  showSpan.mockClear()
   h.playing = []
   h.profiles = {}
   h.splits = {}
@@ -72,6 +83,40 @@ describe('what a screen goes back to', () => {
     h.playing = [{ screen: 'DP-1', playlistId: 'p', isPlaying: true }]
 
     expect(currentScreenAction('DP-1')).toEqual({ type: 'playlist', playlistId: 'p' })
+  })
+})
+
+describe('going back to a span group', () => {
+  it('describes every screen of the group the same way', async () => {
+    const { currentScreenAction } = await import('./profile.service')
+    h.assignments = { 'DP-1': 'a', 'DP-2': 'a' }
+    h.spans = [['DP-1', 'DP-2']]
+
+    expect(currentScreenAction('DP-1')).toEqual({ type: 'span', wallpaperId: 'a', screens: ['DP-1', 'DP-2'] })
+    expect(currentScreenAction('DP-2')).toEqual({ type: 'span', wallpaperId: 'a', screens: ['DP-1', 'DP-2'] })
+  })
+
+  it('shows the group again, once for however many screens name it', async () => {
+    const { runScreenAction } = await import('./rule-actions.service')
+    const action: ScreenAction = { type: 'span', wallpaperId: 'a', screens: ['DP-1', 'DP-2'] }
+
+    await runScreenAction(action, 'DP-1')
+    expect(showSpan).toHaveBeenCalledWith({ id: 'a', title: 'a' }, ['DP-1', 'DP-2'], expect.anything())
+
+    h.spanShown = true
+    await runScreenAction(action, 'DP-2')
+    expect(showSpan).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the wallpaper on the screen when the group can not be shown any more', async () => {
+    const { runScreenAction } = await import('./rule-actions.service')
+    const { SpanUnavailableError } = await import('./display.service')
+    showSpan.mockRejectedValueOnce(new SpanUnavailableError('gone'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await runScreenAction({ type: 'span', wallpaperId: 'a', screens: ['DP-1', 'DP-2'] }, 'DP-1')
+
+    expect(showWallpaper).toHaveBeenCalledWith({ id: 'a', title: 'a' }, 'DP-1', expect.anything())
   })
 })
 

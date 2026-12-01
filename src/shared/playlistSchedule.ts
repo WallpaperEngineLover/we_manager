@@ -4,10 +4,8 @@
  * last one when none is.
  */
 
-/**
- * Ends as fractions of the day. `requested` holds each item's wanted end (0 or less when it has none): items without one
- * share the time up to the next one that has one evenly, the last item always ends at 1
- */
+import { clamp } from './math'
+
 export function daytimeEnds(requested: number[]): number[] {
   const ends = [...requested]
   let runStart = 0
@@ -30,10 +28,9 @@ export function daytimeEnds(requested: number[]): number[] {
   return ends
 }
 
-/** Days since the first day of the week: 7 days shared out among at most 7 items */
 export function dayOfWeekEnds(count: number): number[] {
   const ends: number[] = []
-  const slots = Math.min(Math.max(count, 1), 7)
+  const slots = clamp(count, 1, 7)
   let total = 0
 
   for (let item = 0; item < count; item++) {
@@ -55,7 +52,6 @@ export function scheduledIndex(ends: number[], position: number): number {
   return index === -1 ? Math.max(ends.length - 1, 0) : index
 }
 
-/** Local time of day as a fraction of the day */
 export function daytimePosition(now: Date): number {
   return (now.getHours() * 60 + now.getMinutes()) / 1440
 }

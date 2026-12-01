@@ -19,7 +19,6 @@ const SAVE_DELAY_MS = 250
 export default function CardBorderSettings() {
   const queryClient = useQueryClient()
   const saved = useCardBorders()
-  // color pickers fire on every move, save once they settle
   const [draft, setDraft] = useState<CardBorders | null>(null)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const borders = draft ?? saved

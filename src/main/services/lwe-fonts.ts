@@ -1,6 +1,5 @@
 import type { LweFontNeed } from '@shared/types'
 
-// `  font family="Arial" status=compatible using="Liberation Sans" objects="Clock, Date"`
 const FONT_LINE_RE = /^\s*(font|emoji)\sfamily="(.*)"\sstatus=(installed|compatible|missing)\susing="(.*)"\sobjects="(.*)"\s*$/
 
 export function parseLweFontList(output: string): LweFontNeed[] {

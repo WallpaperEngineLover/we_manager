@@ -28,8 +28,6 @@ export function owningPackage(file: string): OwningPackage | undefined {
   return undefined
 }
 
-/** With the pacman/dpkg revision */
-
 export function packageVersion(pkg: OwningPackage): string | undefined {
   switch (pkg.manager) {
     case 'pacman':

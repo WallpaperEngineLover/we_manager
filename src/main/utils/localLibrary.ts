@@ -8,7 +8,18 @@ export interface LocalWallpaperFolder {
 
 const WORKSHOP_ID = /^\d+$/
 
-/** Numeric folder name, else project.json's workshopid, else the folder name; null without a readable project.json */
+/**
+ * A local wallpaper keeps the id it was first imported under. Its folder is what identifies it: publishing writes `workshopid`
+ * into project.json, which would otherwise turn the same folder into a new entry and drop its folders, playlist slots and settings.
+ */
+export function localIdsByPath(wallpapers: Record<string, { id: string; source?: string; localPath?: string }>): Map<string, string> {
+  const ids = new Map<string, string>()
+  for (const w of Object.values(wallpapers)) {
+    if (w.source === 'local' && w.localPath) ids.set(w.localPath, w.id)
+  }
+  return ids
+}
+
 export async function localWallpaperId(dir: string): Promise<string | null> {
   let pj: { workshopid?: unknown } | null
   try {
@@ -23,7 +34,6 @@ export async function localWallpaperId(dir: string): Promise<string | null> {
   return WORKSHOP_ID.test(fromProject) ? fromProject : name
 }
 
-/** Wallpaper folders per root, the first root wins on duplicate ids; missing roots aren't in `mounted` */
 export async function findLocalWallpapers(
   roots: string[]
 ): Promise<{ found: LocalWallpaperFolder[]; mounted: string[] }> {

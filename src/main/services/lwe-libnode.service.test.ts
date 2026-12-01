@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('./lwe.service', () => ({ detectDistro: () => 'arch' }))
+vi.mock('./lwe-deps', () => ({ detectDistro: () => 'arch' }))
 vi.mock('../i18n', () => ({ t: (key: string) => key }))
 
 import { pickLibnodeAsset } from './lwe-libnode.service'

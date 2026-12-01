@@ -5,6 +5,7 @@ import type { MessageKey } from '@shared/i18n'
 import type { GraphicsWarning } from '@shared/types'
 import CopyField from '../common/CopyField'
 import { useToast } from '../common/Toast'
+import { useBusy } from '../../hooks/useBusy'
 import { t } from '../../i18n'
 
 const MESSAGES: Record<GraphicsWarning['kind'], MessageKey> = {
@@ -24,7 +25,7 @@ function wasDismissed(kind: string): boolean {
 
 export default function GraphicsNotice() {
   const [dismissed, setDismissed] = useState<string | null>(null)
-  const [installing, setInstalling] = useState(false)
+  const [installing, runInstall] = useBusy()
   const { showToast } = useToast()
   const { data: warning } = useQuery({
     queryKey: ['graphics-warning'],
@@ -44,15 +45,12 @@ export default function GraphicsNotice() {
     }
   }
 
-  async function install() {
-    setInstalling(true)
-    try {
+  function install() {
+    return runInstall(async () => {
       const result = await window.electronAPI.graphics.installNvidia()
       if (result.ok) showToast(t('graphics.installed'), { durationMs: 10000 })
       else showToast(t('graphics.installFailed', { error: result.message }), { warning: true, durationMs: 12000 })
-    } finally {
-      setInstalling(false)
-    }
+    })
   }
 
   const command = warning.extension

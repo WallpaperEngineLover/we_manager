@@ -1,23 +1,23 @@
 import type { ReactNode } from 'react'
 import { Loader2, Search, SlidersHorizontal, X, type LucideIcon } from 'lucide-react'
 import clsx from 'clsx'
-import type { MarqueeRect } from '../../hooks/useSelectableGrid'
+import type { MarqueeRect } from '../../utils/gridSelection'
 import { t, inSentence } from '../../i18n'
 
-
-// stays highlighted while the panel's filters are active
 
 export function PanelToggle({
   icon: Icon,
   label,
   open,
   activeCount = 0,
+  compact = false,
   onClick
 }: {
   icon: LucideIcon
   label: string
   open: boolean
   activeCount?: number
+  compact?: boolean
   onClick: () => void
 }) {
   return (
@@ -30,23 +30,36 @@ export function PanelToggle({
       )}
     >
       <Icon size={14} />
-      {label}
+      {!compact && label}
       {activeCount > 0 && <span className="rounded-full bg-fg/20 px-1.5 text-xs">{activeCount}</span>}
     </button>
   )
 }
 
-export function FiltersToggle({ open, activeCount, onClick }: { open: boolean; activeCount: number; onClick: () => void }) {
-  return <PanelToggle icon={SlidersHorizontal} label={t('panel.filters')} open={open} activeCount={activeCount} onClick={onClick} />
+export function FiltersToggle({
+  open,
+  activeCount,
+  compact = false,
+  onClick
+}: {
+  open: boolean
+  activeCount: number
+  compact?: boolean
+  onClick: () => void
+}) {
+  return <PanelToggle icon={SlidersHorizontal} label={t('panel.filters')} open={open} activeCount={activeCount} compact={compact} onClick={onClick} />
 }
 
-export function ResetFiltersButton({ onClick }: { onClick: () => void }) {
+export function ResetFiltersButton({ onClick, compact = false }: { onClick: () => void; compact?: boolean }) {
   return (
     <button
       onClick={onClick}
+      title={compact ? t('common.reset') : undefined}
+      aria-label={t('common.reset')}
       className="flex items-center gap-1 rounded-lg bg-fg/5 px-3 py-2 text-sm text-gray-300 hover:bg-fg/10"
     >
-      <X size={14} /> {t('common.reset')}
+      <X size={14} />
+      {!compact && t('common.reset')}
     </button>
   )
 }
@@ -63,7 +76,7 @@ export function SearchInput({
   onChange: (value: string) => void
 }) {
   return (
-    <div className="relative max-w-md flex-1">
+    <div className="relative min-w-[9rem] max-w-md flex-1">
       <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
       <input
         type="text"
@@ -154,5 +167,27 @@ export function Pagination({
         {t('common.next')}
       </button>
     </div>
+  )
+}
+
+export const PAGE_SIZES = [50, 100, 200] as const
+
+export function PageSizeSelect({
+  value,
+  onChange,
+  className,
+  label = String
+}: {
+  value: number
+  onChange: (size: number) => void
+  className: string
+  label?: (size: number) => string
+}) {
+  return (
+    <select value={value} onChange={(e) => { onChange(Number(e.target.value)) }} className={className}>
+      {PAGE_SIZES.map((size) => (
+        <option key={size} value={size}>{label(size)}</option>
+      ))}
+    </select>
   )
 }

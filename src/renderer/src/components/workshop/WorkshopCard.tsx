@@ -30,6 +30,72 @@ interface WorkshopCardProps {
 
 const STATUS_CLASS = 'flex h-7 w-7 items-center justify-center rounded-full'
 
+function SubscribeBadge({ subscribed, state, onSubscribe }: { subscribed: boolean; state: SubscribeState | undefined; onSubscribe: (e: React.MouseEvent) => void }) {
+  if (subscribed) {
+    return (
+      <div className={`${STATUS_CLASS} bg-green-600/80 text-white`} title={t('subscribe.subscribed')}>
+        <Check size={14} />
+      </div>
+    )
+  }
+  if (state === 'queued') {
+    return (
+      <div className={`${STATUS_CLASS} bg-black/60 text-gray-300`} title={t('subscribe.queued')}>
+        <Clock size={14} />
+      </div>
+    )
+  }
+  if (state === 'subscribing') {
+    return (
+      <div className={`${STATUS_CLASS} bg-black/60 text-accent-300`} title={t('subscribe.subscribing')}>
+        <Loader2 size={14} className="animate-spin" />
+      </div>
+    )
+  }
+  if (state === 'subscribe-error') {
+    return (
+      <button
+        onClick={onSubscribe}
+        title={t('subscribe.failedRetry')}
+        className={`${STATUS_CLASS} bg-red-600/80 text-white hover:bg-red-600`}
+      >
+        <AlertTriangle size={14} />
+      </button>
+    )
+  }
+  return (
+    <button
+      onClick={onSubscribe}
+      className={`${STATUS_CLASS} bg-black/60 text-white opacity-0 transition-opacity hover:bg-accent-600 group-hover:opacity-100`}
+    >
+      <Download size={14} />
+    </button>
+  )
+}
+
+function DownloadCorner({ state, percentage, onRetry }: { state: SubscribeState | undefined; percentage: number | undefined; onRetry: (e: React.MouseEvent) => void }) {
+  if (state === 'download-error') {
+    return (
+      <button
+        onClick={onRetry}
+        title={t('subscribe.downloadFailedRetry')}
+        className="absolute bottom-2 right-2 flex h-5 w-5 items-center justify-center rounded bg-red-600/80 text-white hover:bg-red-600"
+      >
+        <AlertTriangle size={12} />
+      </button>
+    )
+  }
+  if (state !== 'download-queued' && state !== 'downloading') return null
+  return (
+    <CornerBadge
+      className="bottom-2 right-2 bg-black/60 text-accent-300"
+      title={state === 'downloading' && percentage != null ? t('subscribe.downloadingPercent', { percent: percentage }) : t('subscribe.queuedDownload')}
+    >
+      {state === 'downloading' ? <Loader2 size={12} className="animate-spin" /> : <Clock size={12} />}
+    </CornerBadge>
+  )
+}
+
 export default function WorkshopCard({
   item,
   selected,
@@ -84,34 +150,7 @@ export default function WorkshopCard({
         onClick={() => void handlePlay()}
       />
     )}
-    {subscribed ? (
-      <div className={`${STATUS_CLASS} bg-green-600/80 text-white`} title={t('subscribe.subscribed')}>
-        <Check size={14} />
-      </div>
-    ) : subscribeState === 'queued' ? (
-      <div className={`${STATUS_CLASS} bg-black/60 text-gray-300`} title={t('subscribe.queued')}>
-        <Clock size={14} />
-      </div>
-    ) : subscribeState === 'subscribing' ? (
-      <div className={`${STATUS_CLASS} bg-black/60 text-accent-300`} title={t('subscribe.subscribing')}>
-        <Loader2 size={14} className="animate-spin" />
-      </div>
-    ) : subscribeState === 'subscribe-error' ? (
-      <button
-        onClick={handleSubscribe}
-        title={t('subscribe.failedRetry')}
-        className={`${STATUS_CLASS} bg-red-600/80 text-white hover:bg-red-600`}
-      >
-        <AlertTriangle size={14} />
-      </button>
-    ) : (
-      <button
-        onClick={handleSubscribe}
-        className={`${STATUS_CLASS} bg-black/60 text-white opacity-0 transition-opacity hover:bg-accent-600 group-hover:opacity-100`}
-      >
-        <Download size={14} />
-      </button>
-    )}
+    <SubscribeBadge subscribed={subscribed} state={subscribeState} onSubscribe={handleSubscribe} />
     </>
   )
 
@@ -166,27 +205,7 @@ export default function WorkshopCard({
           </div>
         )}
         {downloadBar}
-        {subscribeState === 'download-error' && (
-          <button
-            onClick={handleSubscribe}
-            title={t('subscribe.downloadFailedRetry')}
-            className="absolute bottom-2 right-2 flex h-5 w-5 items-center justify-center rounded bg-red-600/80 text-white hover:bg-red-600"
-          >
-            <AlertTriangle size={12} />
-          </button>
-        )}
-        {(subscribeState === 'download-queued' || subscribeState === 'downloading') && (
-          <CornerBadge
-            className="bottom-2 right-2 bg-black/60 text-accent-300"
-            title={
-              subscribeState === 'downloading' && downloadPercentage != null
-                ? t('subscribe.downloadingPercent', { percent: downloadPercentage })
-                : t('subscribe.queuedDownload')
-            }
-          >
-            {subscribeState === 'downloading' ? <Loader2 size={12} className="animate-spin" /> : <Clock size={12} />}
-          </CornerBadge>
-        )}
+        <DownloadCorner state={subscribeState} percentage={downloadPercentage} onRetry={handleSubscribe} />
       </CardPreview>
 
       <div className={tiny ? 'p-2' : 'p-3'}>

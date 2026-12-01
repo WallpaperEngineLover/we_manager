@@ -3,6 +3,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { IpcChannels } from '@shared/ipc-channels'
+import { notifyWindow } from '../utils/notifyWindow'
 import { t } from '../i18n'
 import { NoEngineRunningError, collectDiagnostics, type DiagnosticsTarget } from '../services/diagnostics.service'
 import { resetAllCompat } from '../services/library.service'
@@ -16,7 +17,7 @@ export function registerDiagnosticsHandlers(win: BrowserWindow): void {
 
   ipcMain.handle(IpcChannels.DIAGNOSTICS_RESET_CRASHES, () => {
     const reset = resetAllCompat()
-    if (reset > 0) win.webContents.send(IpcChannels.EVENT_LIBRARY_CHANGED)
+    if (reset > 0) notifyWindow(win, IpcChannels.EVENT_LIBRARY_CHANGED)
     return reset
   })
 

@@ -1,0 +1,13 @@
+<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; media-src 'self' blob: wallpaper:">
+<video id=v controls muted></video>
+<script>
+const v = document.getElementById('v'); v.crossOrigin = 'anonymous'
+const url = new URLSearchParams(location.search).get('url')
+v.onerror = () => console.log('ERROR code', v.error && v.error.code, v.error && v.error.message)
+v.onloadedmetadata = () => { console.log('META duration', v.duration, v.videoWidth + 'x' + v.videoHeight); v.currentTime = 100 }
+v.onseeked = () => console.log('SEEKED to', v.currentTime)
+v.onplaying = () => console.log('PLAYING at', v.currentTime)
+console.log('canPlay h264', JSON.stringify(v.canPlayType('video/mp4; codecs="avc1.640028"')), 'hevc', JSON.stringify(v.canPlayType('video/mp4; codecs="hvc1"')), 'vp9', JSON.stringify(v.canPlayType('video/webm; codecs="vp9"')))
+v.src = url
+v.play().catch(e => console.log('PLAYFAIL', e.name, e.message))
+</script>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mergePlayers, mergeSkipScreens, planRestore, savedScreensFor, trySplit, playlistSkipScreens, restoreSuperseded, type RestoreInput } from './restore-plan'
+import { mergePlayers, mergeSkipScreens, planRestore, restorableSpans, savedScreensFor, trySplit, playlistSkipScreens, restoreSuperseded, type RestoreInput } from './restore-plan'
 
 function input(patch: Partial<RestoreInput> = {}): RestoreInput {
   return {
@@ -15,6 +15,22 @@ function input(patch: Partial<RestoreInput> = {}): RestoreInput {
 }
 
 describe('planRestore', () => {
+  it('brings a saved span group back through its first screen', () => {
+    expect(planRestore(input({ span: { connected: true } }))).toBe('span')
+  })
+
+  it('leaves the other screens of a span group to the first one', () => {
+    expect(planRestore(input({ spanMember: true }))).toBe('skip')
+  })
+
+  it('waits for a span group that is missing a screen', () => {
+    expect(planRestore(input({ span: { connected: false } }))).toBe('wait')
+  })
+
+  it('leaves a running span group that already shows the wallpaper', () => {
+    expect(planRestore(input({ span: { connected: true }, running: { split: false, span: true, wallpaperPath: '/w/a' } }))).toBe('skip')
+    expect(planRestore(input({ span: { connected: true }, running: { split: false, span: false, wallpaperPath: '/w/a' } }))).toBe('span')
+  })
   it('leaves a running engine that already shows the wallpaper', () => {
     expect(planRestore(input({ running: { split: false, wallpaperPath: '/w/a' } }))).toBe('skip')
   })
@@ -166,3 +182,35 @@ describe('trySplit', () => {
   })
 })
 
+
+describe('restorableSpans', () => {
+  const groups = { 'DP-1': ['DP-1', 'DP-2', 'DP-3'] }
+  const all = new Set(['DP-1', 'DP-2', 'DP-3'])
+
+  it('keeps a group whose screens are all there', () => {
+    expect(restorableSpans(groups, (s) => all.has(s), new Set())).toEqual(groups)
+  })
+
+  it('goes on over the screens left when the missing one was switched off', () => {
+    expect(restorableSpans(groups, (s) => s !== 'DP-3', new Set(['DP-3']))).toEqual({ 'DP-1': ['DP-1', 'DP-2'] })
+  })
+
+  it('moves to the first screen that is left when the first one was switched off', () => {
+    expect(restorableSpans(groups, (s) => s !== 'DP-1', new Set(['DP-1']))).toEqual({ 'DP-2': ['DP-2', 'DP-3'] })
+  })
+
+  it('leaves what is left to the plain restore when fewer than two screens remain', () => {
+    expect(restorableSpans({ 'DP-1': ['DP-1', 'DP-2'] }, (s) => s === 'DP-1', new Set(['DP-2']))).toEqual({})
+  })
+
+  it('keeps a group whole while a screen is only unplugged', () => {
+    expect(restorableSpans(groups, (s) => s !== 'DP-3', new Set())).toEqual(groups)
+    expect(restorableSpans(groups, (s) => s !== 'DP-3' && s !== 'DP-2', new Set(['DP-3']))).toEqual(groups)
+  })
+
+  it('goes on over the screens that are there once the restore has waited long enough', () => {
+    expect(restorableSpans(groups, (s) => s !== 'DP-3', new Set(), true)).toEqual({ 'DP-1': ['DP-1', 'DP-2'] })
+    expect(restorableSpans(groups, (s) => s !== 'DP-1', new Set(), true)).toEqual({ 'DP-2': ['DP-2', 'DP-3'] })
+    expect(restorableSpans(groups, (s) => s === 'DP-2', new Set(), true)).toEqual({})
+  })
+})

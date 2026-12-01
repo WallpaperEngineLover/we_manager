@@ -1,16 +1,18 @@
 import { BrowserWindow } from 'electron'
-import { spawn } from 'child_process'
-import * as crypto from 'crypto'
 import * as fs from 'fs'
 import * as path from 'path'
 import { IpcChannels } from '@shared/ipc-channels'
 import type { BackupProgressEvent, WallpaperMeta } from '@shared/types'
 import { getConfiguredBackupPath } from './config.service'
 import * as library from './library.service'
-import { isShaderCache } from '../utils/shaderCache'
 import { containedPath } from '../utils/contained'
 import { readProjectJson } from '../utils/projectJson'
-import { normalizeType, normalizeRating } from './library.service'
+import { normalizeType } from './library.service'
+import { fsyncPath } from '../utils/fsync'
+import { exists, isDir } from '../utils/fsutil'
+import { dropPageCache, hashFile, syncFilesystem, walkDirs, walkFiles } from './backup-disk'
+import { notifyWindow } from '../utils/notifyWindow'
+import { removeWallpaperDir } from '../utils/workshopLockState'
 
 function getBackupDir(id: string): string {
   const backupPath = getConfiguredBackupPath()
@@ -25,23 +27,6 @@ export function resolveBackupDir(wallpaper: WallpaperMeta): string | null {
     return getBackupDir(wallpaper.id)
   } catch {
     return null
-  }
-}
-
-async function isDir(p: string): Promise<boolean> {
-  try {
-    return (await fs.promises.stat(p)).isDirectory()
-  } catch {
-    return false
-  }
-}
-
-export async function exists(p: string): Promise<boolean> {
-  try {
-    await fs.promises.access(p)
-    return true
-  } catch {
-    return false
   }
 }
 
@@ -82,7 +67,7 @@ export async function hasBackupFiles(dir: string | null): Promise<boolean> {
   return !!dir && (await isDir(dir)) && (await exists(path.join(dir, 'project.json')))
 }
 
-export type FolderProblem = 'missingFolder' | 'brokenProject' | 'missingMainFile'
+ type FolderProblem = 'missingFolder' | 'brokenProject' | 'missingMainFile'
 
 export async function findFolderProblem(dir: string): Promise<{ code: FolderProblem; detail: string } | null> {
   if (!(await isDir(dir))) return { code: 'missingFolder', detail: 'folder is missing' }
@@ -96,7 +81,7 @@ export async function findFolderProblem(dir: string): Promise<{ code: FolderProb
   return { code: 'missingMainFile', detail: `${pj.file} is missing` }
 }
 
-async function findBackupProblem(dir: string): Promise<string | null> {
+export async function findBackupProblem(dir: string): Promise<string | null> {
   return (await findFolderProblem(dir))?.detail ?? null
 }
 
@@ -106,127 +91,8 @@ export async function sameFileList(sourcePath: string, backupDir: string): Promi
   return src.length === dst.length && src.every((f) => dstSizes.get(f.relPath) === f.size)
 }
 
-function hashFile(filePath: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const hash = crypto.createHash('sha256')
-    const stream = fs.createReadStream(filePath)
-    stream.on('error', reject)
-    stream.on('data', (chunk) => hash.update(chunk))
-    stream.on('end', () => { resolve(hash.digest('hex')) })
-  })
-}
-
-async function walkFiles(dirPath: string, baseDir = dirPath): Promise<{ relPath: string; size: number }[]> {
-  const entries = await fs.promises.readdir(dirPath, { withFileTypes: true })
-  const nested = await Promise.all(
-    entries.map(async (entry) => {
-      const full = path.join(dirPath, entry.name)
-      if (entry.isDirectory()) return isShaderCache(path.relative(baseDir, full)) ? [] : walkFiles(full, baseDir)
-      if (!entry.isFile()) return []
-      return [{ relPath: path.relative(baseDir, full), size: (await fs.promises.stat(full)).size }]
-    })
-  )
-  return nested.flat()
-}
-
-async function walkDirs(dirPath: string): Promise<string[]> {
-  const entries = await fs.promises.readdir(dirPath, { withFileTypes: true })
-  const nested = await Promise.all(
-    entries.filter((e) => e.isDirectory()).map((e) => walkDirs(path.join(dirPath, e.name)))
-  )
-  return [dirPath, ...nested.flat()]
-}
-
-export async function forEachLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
-  let next = 0
-  const worker = async (): Promise<void> => {
-    while (next < items.length) await fn(items[next++])
-  }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
-}
-
-export async function fsyncPath(p: string): Promise<void> {
-  const handle = await fs.promises.open(p, 'r')
-  try {
-    await handle.sync()
-  } finally {
-    await handle.close()
-  }
-}
-
-const SYNC_TIMEOUT_MS = 120_000
-
-// fsync leaves atime updates from the hash reads, unlinks and directory changes in the journal, so the whole
-// filesystem is flushed (sync -f), with a plain sync where that flag is missing
-function syncOnce(target: string): Promise<void> {
-  const run = (args: string[]): Promise<{ code: number | null; timedOut: boolean }> =>
-    new Promise((resolve) => {
-      const child = spawn('sync', args, { stdio: 'ignore' })
-      // a sync stuck in uninterruptible I/O ignores signals, so the wait ends here and not on the exit
-      const giveUp = setTimeout(() => {
-        child.kill('SIGKILL')
-        resolve({ code: null, timedOut: true })
-      }, SYNC_TIMEOUT_MS)
-      child.on('error', () => {
-        clearTimeout(giveUp)
-        resolve({ code: null, timedOut: false })
-      })
-      child.on('close', (code, signal) => {
-        clearTimeout(giveUp)
-        resolve({ code, timedOut: code === null && signal !== null })
-      })
-    })
-  return run(['-f', target]).then(async (first) => {
-    if (first.timedOut) {
-      console.warn(`[Backup] sync of ${target} did not finish in ${SYNC_TIMEOUT_MS / 1000} s`)
-      return
-    }
-    if (first.code !== null && first.code !== 0) await run([])
-  })
-}
-
-interface SyncSlot {
-  running: Promise<void>
-  queued: Promise<void> | null
-}
-
-const syncSlots = new Map<number, SyncSlot>()
-
-function startSync(dev: number, target: string): Promise<void> {
-  const slot: SyncSlot = { running: syncOnce(target), queued: null }
-  syncSlots.set(dev, slot)
-  void slot.running.then(() => {
-    if (syncSlots.get(dev) === slot) syncSlots.delete(dev)
-  })
-  return slot.running
-}
-
-// copies run side by side and a sync flushes the whole filesystem: callers that arrive while one is running share
-// the next one, which starts after theirs wrote everything
-async function syncFilesystem(target: string): Promise<void> {
-  const dev = await fs.promises.stat(target).then((st) => st.dev, () => -1)
-  const slot = syncSlots.get(dev)
-  if (!slot) return startSync(dev, target)
-  slot.queued ??= slot.running.then(() => startSync(dev, target))
-  return slot.queued
-}
-
-// fsynced pages are clean, so iflag=nocache can evict them and the hash check reads the disk
-function dropPageCache(dir: string): Promise<void> {
-  return new Promise((resolve) => {
-    const child = spawn(
-      'find',
-      [dir, '-type', 'f', '-exec', 'sh', '-c',
-        'for f do dd if="$f" iflag=nocache count=0 status=none; done', 'sh', '{}', '+'],
-      { stdio: 'ignore' }
-    )
-    child.on('error', () => { resolve() })
-    child.on('close', () => { resolve() })
-  })
-}
-
 function sendProgress(win: BrowserWindow, progress: BackupProgressEvent): void {
-  if (!win.isDestroyed()) win.webContents.send(IpcChannels.EVENT_BACKUP_PROGRESS, progress)
+  notifyWindow(win, IpcChannels.EVENT_BACKUP_PROGRESS, progress)
 }
 
 function percent(done: number, total: number): number {
@@ -265,10 +131,6 @@ export async function verifyOnDisk(sourcePath: string, destDir: string): Promise
   await syncFilesystem(destDir)
   await dropPageCache(destDir)
   return backupMatchesSource(sourcePath, destDir)
-}
-
-export async function syncDir(dir: string): Promise<void> {
-  await fsyncPath(dir)
 }
 
 function swapPaths(destDir: string): { stagingDir: string; oldDir: string; verifiedMark: string } {
@@ -400,6 +262,8 @@ async function stageAndSwap(
 
       await fs.promises.mkdir(path.dirname(destFile), { recursive: true })
       await fs.promises.copyFile(srcFile, destFile)
+      // copyFile keeps the mode, a copy out of the locked workshop folder would be read-only too
+      if (!(srcStat.mode & 0o200)) await fs.promises.chmod(destFile, (srcStat.mode & 0o7777) | 0o200)
       await fsyncPath(destFile)
       bytesDone += file.size
       sendProgress(win, {
@@ -495,7 +359,7 @@ export async function removeBackup(id: string): Promise<{ keptDir: string | null
       keptDir = dir
       console.warn(`[Backup] Not deleting ${dir} for ${id}, only dropping the reference`)
     } else {
-      await fs.promises.rm(dir, { recursive: true, force: true })
+      await removeWallpaperDir(dir)
     }
   }
 
@@ -507,216 +371,4 @@ export async function removeBackup(id: string): Promise<{ keptDir: string | null
   return { keptDir }
 }
 
-async function buildBackupMeta(id: string, localPath: string, existing?: WallpaperMeta): Promise<WallpaperMeta> {
-  const [pj, files] = await Promise.all([readProjectJson(localPath), walkFiles(localPath)])
-  const now = Date.now()
-  return {
-    id,
-    title: pj?.title ?? existing?.title ?? `Wallpaper ${id}`,
-    type: normalizeType(pj?.type),
-    contentRating: normalizeRating(pj?.contentrating),
-    description: pj?.description ?? existing?.description,
-    previewLocal: containedPath(localPath, pj?.preview),
-    localPath,
-    file: pj?.file,
-    fileSize: files.reduce((sum, f) => sum + f.size, 0),
-    createdAt: existing?.createdAt ?? now,
-    updatedAt: now,
-    subscribed: false,
-    appliedCount: existing?.appliedCount ?? 0,
-    source: 'backup',
-    tags: pj?.tags ?? existing?.tags ?? [],
-    resolutions: existing?.resolutions,
-    categories: existing?.categories ?? [],
-    backedUp: true,
-    backupDir: localPath
-  }
-}
-
-const SCAN_CONCURRENCY = 4
-
-async function previewRepair(w: WallpaperMeta): Promise<Partial<WallpaperMeta> | null> {
-  const patch: Partial<WallpaperMeta> = {}
-  if (w.customPreview && !(await exists(w.customPreview))) {
-    patch.customPreview = undefined
-    patch.useOriginalPreview = false
-  }
-  if (!w.previewLocal || !(await exists(w.previewLocal))) {
-    const dirs = [w.localPath, resolveBackupDir(w)].filter((d): d is string => !!d)
-    let mounted = false
-    for (const dir of new Set(dirs.map((d) => path.resolve(d)))) {
-      if (!(await isDir(dir))) continue
-      mounted = true
-      const found = await previewInBackup(w, dir)
-      if (found) {
-        patch.previewLocal = found
-        break
-      }
-    }
-    if (!patch.previewLocal && mounted && w.previewLocal) patch.previewLocal = undefined
-  }
-  return Object.keys(patch).length > 0 ? patch : null
-}
-
-async function previewRepairs(wallpapers: WallpaperMeta[]): Promise<{ id: string; patch: Partial<WallpaperMeta> }[]> {
-  const patches: { id: string; patch: Partial<WallpaperMeta> }[] = []
-  await forEachLimit(
-    wallpapers.filter((w) => !w.downloading),
-    SCAN_CONCURRENCY,
-    async (w) => {
-      const patch = await previewRepair(w)
-      if (patch) patches.push({ id: w.id, patch })
-    }
-  )
-  return patches
-}
-
-export async function scanBackupFolder(): Promise<{
-  imported: number
-  skipped: number
-  linked: number
-  removed: number
-  unlinked: number
-  previewsFixed: number
-  corrupted: string[]
-}> {
-  const result = {
-    imported: 0,
-    skipped: 0,
-    linked: 0,
-    removed: 0,
-    unlinked: 0,
-    previewsFixed: 0,
-    corrupted: [] as string[]
-  }
-  const backupPath = getConfiguredBackupPath()
-  const wallpapers = new Map(library.getAllWallpapers().map((w) => [w.id, w]))
-  if (!backupPath || !(await isDir(backupPath))) {
-    const previewPatches = await previewRepairs([...wallpapers.values()])
-    library.applyWallpaperChanges({ patches: [...previewPatches, ...(await library.sizeRepairs([...wallpapers.values()]))] })
-    result.previewsFixed = previewPatches.length
-    return result
-  }
-
-  await recoverInterruptedCopies(backupPath)
-
-  const folderIds = (await fs.promises.readdir(backupPath, { withFileTypes: true }))
-    // dot folders are staging copies of an in-progress backup
-    .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
-    .map((e) => e.name)
-
-  const problems = new Map<string, Promise<string | null>>()
-  const problemOf = (dir: string): Promise<string | null> => {
-    const key = path.resolve(dir)
-    if (!problems.has(key)) problems.set(key, findBackupProblem(dir))
-    return problems.get(key)!
-  }
-
-  const upserts: WallpaperMeta[] = []
-  const patches: { id: string; patch: Partial<WallpaperMeta> }[] = []
-  const deletes: string[] = []
-
-  const referenced = [...wallpapers.values()].filter((w) => (w.source === 'backup' || w.backedUp) && !w.downloading)
-  await forEachLimit(referenced, SCAN_CONCURRENCY, async (w) => {
-    const dir = resolveBackupDir(w)
-    // the drive holding it is not mounted
-    if (dir && !(await isDir(path.dirname(dir)))) return
-    const reason = dir ? await problemOf(dir) : 'no backup folder'
-    if (!reason) return
-    console.warn(`[Backup] Dropping broken backup of ${w.id} at ${dir}: ${reason}`)
-    if (w.source === 'backup') {
-      deletes.push(w.id)
-      result.removed++
-    } else {
-      patches.push({ id: w.id, patch: { backedUp: false, backupDir: undefined } })
-      result.unlinked++
-    }
-  })
-  const dropped = new Set([...deletes, ...patches.map((p) => p.id)])
-
-  await forEachLimit(folderIds, SCAN_CONCURRENCY, async (id) => {
-    const dir = path.join(backupPath, id)
-    const problem = await problemOf(dir)
-    if (problem) {
-      console.warn(`[Backup] Skipping corrupted backup ${dir}: ${problem}`)
-      result.corrupted.push(id)
-      return
-    }
-    const existing = wallpapers.get(id)
-
-    if (existing?.source === 'workshop' || existing?.source === 'local') {
-      if ((existing.backedUp && !dropped.has(id)) || existing.downloading) {
-        result.skipped++
-      } else {
-        // outdated is still a backup
-        patches.push({ id, patch: { backedUp: true, backupDir: dir } })
-        result.linked++
-      }
-      return
-    }
-    if (
-      existing?.source === 'backup' &&
-      !dropped.has(id) &&
-      existing.fileSize !== undefined &&
-      path.resolve(existing.localPath ?? '') === path.resolve(dir)
-    ) {
-      result.skipped++
-      return
-    }
-    upserts.push(await buildBackupMeta(id, dir, existing))
-    result.imported++
-  })
-
-  const reimported = new Set(upserts.map((m) => m.id))
-  const deleted = new Set(deletes)
-  const untouched = [...wallpapers.values()].filter((w) => !reimported.has(w.id) && !deleted.has(w.id))
-  const previewPatches = await previewRepairs(untouched)
-  patches.push(...previewPatches)
-  result.previewsFixed = previewPatches.length
-  patches.push(...(await library.sizeRepairs(untouched)))
-
-  library.applyWallpaperChanges({
-    upserts,
-    patches,
-    deletes: deletes.filter((id) => !reimported.has(id))
-  })
-  result.removed -= deletes.filter((id) => reimported.has(id)).length
-  result.corrupted.sort()
-  return result
-}
-
-// only changed workshop folders get re-walked
-
-const outdatedCheckedAt = new Map<string, string>()
-
-export async function checkOutdatedBackups(): Promise<boolean> {
-  const candidates = library
-    .getAllWallpapers()
-    .filter((w) => w.source === 'workshop' && w.backedUp && !w.downloading && w.localPath)
-  const patches: { id: string; patch: Partial<WallpaperMeta> }[] = []
-
-  await forEachLimit(candidates, SCAN_CONCURRENCY, async (w) => {
-    const dir = resolveBackupDir(w)
-    if (!dir) return
-    let key: string
-    try {
-      const stat = await fs.promises.stat(w.localPath!)
-      key = `${w.updatedAt}|${dir}|${stat.mtimeMs}`
-    } catch {
-      return
-    }
-    if (outdatedCheckedAt.get(w.id) === key) return
-    let outdated: boolean
-    try {
-      outdated = !(await sameFileList(w.localPath!, dir))
-    } catch {
-      // backup drive not mounted, or the folder is being replaced right now
-      return
-    }
-    outdatedCheckedAt.set(w.id, key)
-    if (!!w.backupOutdated !== outdated) patches.push({ id: w.id, patch: { backupOutdated: outdated } })
-  })
-
-  if (patches.length > 0) library.applyWallpaperChanges({ patches })
-  return patches.length > 0
-}
+export { scanBackupFolder, checkOutdatedBackups } from './backup-scan'

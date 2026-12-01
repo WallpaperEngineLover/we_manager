@@ -15,7 +15,7 @@ vi.mock('../utils/flatpak', () => ({
   toHostPath: () => undefined
 }))
 vi.mock('../utils/exec', () => ({ execFileAsync: h.execFileAsync }))
-vi.mock('./lwe.service', () => ({ getLweStatus: () => ({ installed: false }) }))
+vi.mock('./lwe-binary', () => ({ getLweStatus: () => ({ installed: false }) }))
 vi.mock('../i18n', () => ({ t: (key: string) => key }))
 
 import { flatpakInstallCommands, getGnomeExtensionStatus, parseExtensionState, parseStringArray } from './gnome-extension.service'

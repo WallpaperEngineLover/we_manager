@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { engineFlagArgs, filterSupportedArgs, hasEngineFlags, normalizeWallpaperFlags, resolveEngineFlags, withoutGlobalOnlyFlags } from './engineFlags'
+import {
+  engineFlagArgs,
+  filterSupportedArgs,
+  hasEngineFlags,
+  normalizeWallpaperFlags,
+  resolveEngineFlags,
+  withSupportedTransition,
+  withoutGlobalOnlyFlags
+} from './engineFlags'
+import { WE_TRANSITIONS, isWeTransition } from './weTransitions'
 
 describe('resolveEngineFlags', () => {
   it('lets a wallpaper override the global flags, unset ones fall through', () => {
@@ -130,5 +139,63 @@ describe('transition flags', () => {
       '--transition-duration',
       '1500'
     ])
+  })
+})
+
+describe("Wallpaper Engine's own transitions", () => {
+  it('passes their names like the engine\'s own', () => {
+    expect(engineFlagArgs({ transition: 'we-glass-shatter' })).toEqual(['--transition', 'we-glass-shatter'])
+    expect(engineFlagArgs({ transition: 'we-bricks', transitionDuration: '1500' })).toEqual([
+      '--transition',
+      'we-bricks',
+      '--transition-duration',
+      '1500'
+    ])
+  })
+
+  it('lists the 27 with unique names and ids 0 to 26', () => {
+    expect(WE_TRANSITIONS).toHaveLength(27)
+    expect(WE_TRANSITIONS.map((entry) => entry.id)).toEqual([...Array(27).keys()])
+    expect(new Set(WE_TRANSITIONS.map((entry) => entry.name)).size).toBe(27)
+    expect(isWeTransition('we-ice')).toBe(true)
+    expect(isWeTransition('we-random')).toBe(true)
+    expect(isWeTransition('fade')).toBe(false)
+    expect(isWeTransition('we-nothing')).toBe(false)
+  })
+
+  it('falls back to the fade on an engine that does not know them', () => {
+    expect(withSupportedTransition({ transition: 'we-ice' }, false).transition).toBe('fade')
+    expect(withSupportedTransition({ transition: 'we-ice' }, true).transition).toBe('we-ice')
+    expect(withSupportedTransition({ transition: 'we-random' }, false).transition).toBe('fade')
+    expect(withSupportedTransition({ transition: 'zoom' }, false).transition).toBe('zoom')
+    expect(withSupportedTransition({}, false)).toEqual({})
+  })
+})
+
+describe('resolution flag', () => {
+  it('sends half and quarter, full is the engine default', () => {
+    expect(engineFlagArgs({ resolution: 'full' })).toEqual([])
+    expect(engineFlagArgs({ resolution: 'half' })).toEqual(['--resolution', 'half'])
+    expect(engineFlagArgs({ resolution: 'quarter' })).toEqual(['--resolution', 'quarter'])
+  })
+})
+
+describe('process wide render flags', () => {
+  it('sends the lock, parallax, shader cache and scale flags only when they differ from the engine default', () => {
+    expect(engineFlagArgs({ renderScale: '1' })).toEqual([])
+    expect(engineFlagArgs({ renderScale: '0.5' })).toEqual(['--render-scale', '0.5'])
+    expect(engineFlagArgs({ noLockPause: true, allowParallaxOverflow: true, noShaderCache: true })).toEqual([
+      '--no-lock-pause',
+      '--allow-parallax-overflow',
+      '--no-shader-cache'
+    ])
+    expect(engineFlagArgs({ noLockPause: false })).toEqual([])
+  })
+
+  it('sends --effect-bounds only when it is on, it is off by default', () => {
+    expect(engineFlagArgs({})).toEqual([])
+    expect(engineFlagArgs({ effectBounds: false })).toEqual([])
+    expect(engineFlagArgs({ effectBounds: true })).toEqual(['--effect-bounds'])
+    expect(filterSupportedArgs(engineFlagArgs({ effectBounds: true }), () => false)).toEqual([])
   })
 })

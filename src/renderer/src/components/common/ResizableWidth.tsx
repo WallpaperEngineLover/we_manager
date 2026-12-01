@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { usePersistentState } from '../../hooks/usePersistentState'
 import { t } from '../../i18n'
+import { clamp } from '../../utils/math'
 
 interface ResizableWidthProps {
   storageKey: string
@@ -10,10 +11,6 @@ interface ResizableWidthProps {
   max: number
   edge: 'left' | 'right'
   children: ReactNode
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value))
 }
 
 const MAX_WINDOW_SHARE = 0.3
@@ -27,7 +24,7 @@ export default function ResizableWidth({ storageKey, defaultWidth, min, max, edg
   const [live, setLive] = useState<number | null>(null)
   const start = useRef({ x: 0, width: 0 })
   const dragging = live !== null
-  const limit = Math.max(min, Math.min(max, Math.round(window.innerWidth * MAX_WINDOW_SHARE)))
+  const limit = clamp(Math.round(window.innerWidth * MAX_WINDOW_SHARE), min, max)
   const width = clamp(live ?? stored, min, limit)
 
   function finishDrag() {

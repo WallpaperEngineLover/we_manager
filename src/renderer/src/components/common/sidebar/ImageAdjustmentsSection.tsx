@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { Loader2, RotateCcw, SlidersHorizontal } from 'lucide-react'
+import { RotateCcw, SlidersHorizontal } from 'lucide-react'
 import type { ImageAdjustments } from '@shared/types'
 import { IMAGE_FILTERS, NEUTRAL_COLOR_VALUE, hasImageAdjustments } from '@shared/imageAdjustments'
 import { t, translatedOr } from '../../../i18n'
+import SidebarSection, { LiveBadge } from './SidebarSection'
 import RangeInput from '../RangeInput'
 import type { MessageKey } from '@shared/i18n'
 
@@ -68,15 +69,14 @@ export default function ImageAdjustmentsSection({ adjustments = {}, live, onComm
   const colorsChanged = COLOR_SLIDERS.some(({ key }) => (current[key] ?? NEUTRAL_COLOR_VALUE) !== NEUTRAL_COLOR_VALUE)
 
   return (
-    <div className="border-t border-fg/5 pt-3">
-      <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500">
-        <SlidersHorizontal size={12} />
-        <span className="flex-1 text-left">{t('image.title')}</span>
-        {live && <span className="rounded-full bg-green-600/30 px-1.5 normal-case text-green-300">{t('image.live')}</span>}
-        {busy && <Loader2 size={11} className="animate-spin" />}
-      </div>
-
-      <div className="space-y-2">
+    <SidebarSection
+      icon={SlidersHorizontal}
+      title={t('image.title')}
+      busy={busy}
+      defaultOpen={hasImageAdjustments(current)}
+      badge={live && <LiveBadge label={t('image.live')} />}
+    >
+      <div className="mt-1.5 space-y-2">
         <label className="block text-[11px] text-gray-400">
           {t('image.filter')}
           <select
@@ -140,6 +140,6 @@ export default function ImageAdjustmentsSection({ adjustments = {}, live, onComm
           {t('image.flip')}
         </label>
       </div>
-    </div>
+    </SidebarSection>
   )
 }

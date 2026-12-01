@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import { Check, Search, X } from 'lucide-react'
 import type { WallpaperMeta } from '@shared/types'
 import { getPreviewSrc } from '../../utils/preview'
@@ -79,5 +79,38 @@ export function PickerCard({
         {selected && <Check size={12} className="shrink-0 text-accent-400" />}
       </div>
     </button>
+  )
+}
+
+export function PickerWallpapers({
+  wallpapers,
+  loading,
+  isSelected,
+  onPick,
+  LeadingIcon
+}: {
+  wallpapers: WallpaperMeta[]
+  loading: boolean
+  isSelected: (wallpaper: WallpaperMeta) => boolean
+  onPick: (wallpaper: WallpaperMeta) => void
+  LeadingIcon?: ComponentType<{ wallpaper: WallpaperMeta }>
+}) {
+  return (
+    <PickerGrid loading={loading} empty={wallpapers.length === 0}>
+      {wallpapers.map((w) => (
+        <PickerCard
+          key={w.id}
+          wallpaper={w}
+          selected={isSelected(w)}
+          onClick={() => { onPick(w) }}
+          label={
+            <span className="flex min-w-0 items-center gap-1 text-xs text-gray-300" title={w.title}>
+              {LeadingIcon && <LeadingIcon wallpaper={w} />}
+              <span className="truncate">{w.title}</span>
+            </span>
+          }
+        />
+      ))}
+    </PickerGrid>
   )
 }

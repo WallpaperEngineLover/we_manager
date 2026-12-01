@@ -254,6 +254,19 @@ describe('settleRepairStash', () => {
     expect(fs.readFileSync(path.join(item, 'project.json'), 'utf8')).toBe('{"old":true}')
   })
 
+  it('leaves both folders alone while the workshop folder is locked', async () => {
+    const { setLockedRoot, WorkshopLockedError } = await import('../utils/workshopLockState')
+    const { item, stash } = stashed('15', { 'project.json': '{"type":"video","file":"clip.mp4"}' })
+    setLockedRoot(dir)
+    try {
+      await expect(verify.settleRepairStash(item, stash)).rejects.toBeInstanceOf(WorkshopLockedError)
+    } finally {
+      setLockedRoot(null)
+    }
+    expect(fs.readFileSync(path.join(stash, 'project.json'), 'utf8')).toBe('{"old":true}')
+    expect(fs.existsSync(path.join(item, 'project.json'))).toBe(true)
+  })
+
   it('touches neither folder while Steam is still fetching the item', async () => {
     const { item, stash } = stashed('11', { 'project.json': '{"type":"video","file":"clip.mp4"}', 'clip.mp4': 'half' })
     state = 4 | 16

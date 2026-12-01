@@ -1,25 +1,25 @@
 import { app, nativeTheme, type BrowserWindow, type BrowserWindowConstructorOptions } from 'electron'
 import { isTranslucent, launchAppearanceKey, wantsBlur, type Appearance } from '@shared/appearance'
 import { getAppearance } from './config.service'
-import { detectDesktopEnv } from '../utils/platform'
+import { detectDesktopEnv, sessionEnv } from '../utils/platform'
 import { relaunchApp } from '../utils/relaunch'
+import { getMainWindow } from '../utils/notifyWindow'
 
 type Koffi = typeof import('koffi')
 
 // transparency and X11/Wayland are fixed at window creation
 let launchAppearance: Appearance | null = null
-let mainWindow: BrowserWindow | null = null
 
 function onX11(): boolean {
   const ozone = app.commandLine.getSwitchValue('ozone-platform')
   if (ozone) return ozone === 'x11'
-  return !process.env.WAYLAND_DISPLAY || process.env.ELECTRON_OZONE_PLATFORM_HINT === 'x11'
+  return !sessionEnv().waylandDisplay || process.env.ELECTRON_OZONE_PLATFORM_HINT === 'x11'
 }
 
 /** Not in a Flatpak on Wayland, fallback-x11 hides the X socket */
 
 function xwaylandReachable(): boolean {
-  return !!process.env.DISPLAY
+  return !!sessionEnv().display
 }
 
 /**
@@ -57,7 +57,6 @@ export function windowAppearanceOptions(): Pick<BrowserWindowConstructorOptions,
 }
 
 export function attachAppearance(win: BrowserWindow): void {
-  mainWindow = win
   win.once('ready-to-show', () => { updateBlur(getAppearance()) })
   win.on('show', () => { updateBlur(getAppearance()) })
 }
@@ -106,8 +105,8 @@ function nativeWindowId(win: BrowserWindow): bigint {
 
 // an empty _KDE_NET_WM_BLUR_BEHIND_REGION blurs the whole window
 function updateBlur(appearance: Appearance): void {
-  const win = mainWindow
-  if (!win || win.isDestroyed() || !onX11() || !isTranslucent(getLaunchAppearance())) return
+  const win = getMainWindow()
+  if (!win || !onX11() || !isTranslucent(getLaunchAppearance())) return
   try {
     const lib = getX11()!
     const id = nativeWindowId(win)

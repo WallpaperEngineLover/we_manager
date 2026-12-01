@@ -3,11 +3,12 @@ import { Download, Loader2, Trash2 } from 'lucide-react'
 import { ENCODER_LABELS, type OptimizeProgress, type VideoToolsStatus } from '@shared/video-tools'
 import SettingsCard from './SettingsCard'
 import { ProgressBar } from '../common/GridCard'
+import { useBusy } from '../../hooks/useBusy'
 import { t } from '../../i18n'
 
 export default function VideoToolsSettings() {
   const [status, setStatus] = useState<VideoToolsStatus | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, runBusy] = useBusy()
   const [progress, setProgress] = useState<OptimizeProgress | null>(null)
   const [error, setError] = useState('')
 
@@ -21,17 +22,17 @@ export default function VideoToolsSettings() {
   }, [])
 
   async function act(action: () => Promise<unknown>) {
-    setBusy(true)
     setError('')
     setProgress(null)
-    try {
-      await action()
-    } catch (err) {
-      setError((err as Error).message)
-    } finally {
-      setBusy(false)
-      refresh()
-    }
+    await runBusy(async () => {
+      try {
+        await action()
+      } catch (err) {
+        setError((err as Error).message)
+      } finally {
+        refresh()
+      }
+    })
   }
 
   return (

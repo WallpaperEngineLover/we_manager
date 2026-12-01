@@ -20,7 +20,7 @@ export default function PreviewSizeToggle({
   onChange: (size: PreviewSize) => void
 }) {
   return (
-    <div className="flex rounded-lg overflow-hidden text-xs" title={t('previewSize.title')}>
+    <div className="flex shrink-0 overflow-hidden rounded-lg text-xs" title={t('previewSize.title')}>
       {OPTIONS.map((opt) => (
         <button
           key={opt.value}

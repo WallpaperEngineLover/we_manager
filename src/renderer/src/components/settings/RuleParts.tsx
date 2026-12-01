@@ -2,7 +2,8 @@ import type { ReactNode } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import clsx from 'clsx'
 import type { ScheduleAction } from '@shared/types'
-import ActionPicker, { useDescribeAction } from './ActionPicker'
+import ActionPicker, { actionProblem, useDescribeAction } from './ActionPicker'
+import type { useToast } from '../common/Toast'
 import { inputClass } from '../common/inputClass'
 import { useDisplayTargets } from '../../hooks/useDisplayTargets'
 import { screenLabel } from '../../utils/screens'
@@ -110,4 +111,50 @@ export function RuleEditor({ name, action, screen, onChange, onSave, onCancel, c
       </div>
     </div>
   )
+}
+
+interface RuleDraftBase {
+  name: string
+  action: ScheduleAction
+  screen: string
+}
+
+export function RuleDraftArea<D extends RuleDraftBase>({
+  draft,
+  addLabel,
+  onAdd,
+  onDraft,
+  onSave,
+  fields,
+  footer
+}: {
+  draft: D | null
+  addLabel: string
+  onAdd: () => void
+  onDraft: (next: D | null) => void
+  onSave: () => void
+  fields: ReactNode
+  footer?: ReactNode
+}) {
+  if (!draft) return <AddRuleButton label={addLabel} onClick={onAdd} />
+  return (
+    <RuleEditor
+      name={draft.name}
+      action={draft.action}
+      screen={draft.screen}
+      onChange={(patch) => { onDraft({ ...draft, ...patch }) }}
+      onSave={onSave}
+      onCancel={() => { onDraft(null) }}
+      footer={footer}
+    >
+      {fields}
+    </RuleEditor>
+  )
+}
+
+export function reportActionProblem(action: ScheduleAction, showToast: ReturnType<typeof useToast>['showToast']): boolean {
+  const problem = actionProblem(action)
+  if (!problem) return false
+  showToast(t(problem), { warning: true })
+  return true
 }

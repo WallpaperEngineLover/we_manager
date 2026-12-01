@@ -4,6 +4,7 @@ import { FolderPlus, HardDrive, Loader2, X } from 'lucide-react'
 import type { ExtraLibrary } from '@shared/types'
 import { useConfig } from '../../hooks/queries'
 import { t } from '../../i18n'
+import { blurOnEnter } from '../../utils/dom'
 
 function folderName(p: string): string {
   return p.split('/').filter(Boolean).pop() ?? p
@@ -72,9 +73,7 @@ export default function LibraryFoldersSettings() {
                 value={names[l.path] ?? l.name}
                 onChange={(e) => { setNames((prev) => ({ ...prev, [l.path]: e.target.value })); }}
                 onBlur={() => void handleRename(l)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') e.currentTarget.blur()
-                }}
+                onKeyDown={blurOnEnter}
                 title={t('folders.name')}
                 className="w-32 shrink-0 rounded bg-transparent px-1 text-gray-100 outline-none focus:bg-fg/5 focus:ring-1 focus:ring-accent-500"
               />

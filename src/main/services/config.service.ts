@@ -1,4 +1,5 @@
 import { openStore } from '../utils/safeStore'
+import { writeFileAtomicSync } from '../utils/fsync'
 import * as fs from 'fs'
 import * as path from 'path'
 import { app } from 'electron'
@@ -8,6 +9,7 @@ import { normalizeCardBorders, type CardBorders } from '@shared/cardBorders'
 import { normalizeCardBadges, type CardBadges } from '@shared/cardBadges'
 import { normalizeLanguagePreference, type LanguagePreference } from '@shared/i18n'
 import { normalizeUpdateChecks } from '@shared/updates'
+import { DEFAULT_LEDS, normalizeLeds } from '@shared/leds'
 import { DEFAULT_LOADER, normalizeLoader } from '@shared/loader'
 import { DEFAULT_VIDEO_SETTINGS, normalizeVideoSettings, type VideoToolSettings } from '@shared/video-tools'
 import type {
@@ -33,6 +35,7 @@ interface AppConfig {
   lweCmakeArgs: string | null
   backupPath: string | null
   autoUnsubscribeAfterBackup: boolean
+  workshopLock: boolean
   trayEnabled: boolean
   autostartEnabled: boolean
   autostartMinimized: boolean
@@ -52,25 +55,21 @@ interface AppConfig {
   audioScreen: string | null
   ambientVolume: number | null
   defaultAudioSensitivity: number
-  /** --render-debug no-puppet-animation */
   disablePuppetAnimation: boolean
   scriptLimits: boolean
   leds: LedSettings
+  fullscreenPauseIgnore: string[]
   loader: LoaderSettings
   disableAnimations: boolean
   steamIdentity: SteamIdentity
-  /** steamId64s hidden from browsing */
   ignoredCreators: string[]
-  /** disableAnimations has its own key */
   engineFlags: EngineFlags
   engineFlagPresets: EngineFlagPreset[]
   displayMode: DisplayMode
   disabledScreens: string[]
-  /** screen -> its slots, see SplitScreen */
   splitScreens: Record<string, SplitScreen>
   appearance: Appearance
   language: LanguagePreference
-  /** null until answered */
   updateChecks: UpdateChecks | null
   dismissedUpdates: Partial<Record<UpdateTarget, string>>
 }
@@ -90,6 +89,7 @@ const store = openStore<AppConfig>({
     lweCmakeArgs: null,
     backupPath: null,
     autoUnsubscribeAfterBackup: false,
+    workshopLock: false,
     trayEnabled: false,
     autostartEnabled: false,
     autostartMinimized: false,
@@ -108,7 +108,8 @@ const store = openStore<AppConfig>({
     defaultAudioSensitivity: 1,
     disablePuppetAnimation: false,
     scriptLimits: false,
-    leds: { enabled: false, server: '127.0.0.1:6742', brightness: 100, boost: true, reduceFps: false },
+    leds: DEFAULT_LEDS,
+    fullscreenPauseIgnore: [],
     loader: DEFAULT_LOADER,
     disableAnimations: false,
     steamIdentity: 'wallpaper-engine',
@@ -165,6 +166,25 @@ export function getAutoUnsubscribeAfterBackup(): boolean {
 
 export function setAutoUnsubscribeAfterBackup(enabled: boolean): void {
   store.set('autoUnsubscribeAfterBackup', enabled)
+}
+
+export function getWorkshopLockEnabled(): boolean {
+  return store.get('workshopLock')
+}
+
+export function setWorkshopLockEnabled(enabled: boolean): void {
+  store.set('workshopLock', enabled)
+}
+
+// kept apart from the settings so a reset settings file still remembers which folder we locked
+const lockState = openStore<{ lockedPath: string }>({ name: 'workshop-lock-state', defaults: { lockedPath: '' } })
+
+export function getWorkshopLockedPath(): string {
+  return lockState.get('lockedPath')
+}
+
+export function setWorkshopLockedPath(folder: string): void {
+  lockState.set('lockedPath', folder)
 }
 
 export function getTrayEnabled(): boolean {
@@ -347,7 +367,6 @@ export function setRecommendedWebFpsEnabled(enabled: boolean): void {
   store.set('recommendedWebFpsEnabled', enabled)
 }
 
-/** The only screen with audio, null = every screen */
 export function getAudioScreen(): string | null {
   return store.get('audioScreen')
 }
@@ -382,11 +401,19 @@ export function setScriptLimits(enabled: boolean): void {
 }
 
 export function getLeds(): LedSettings {
-  return store.get('leds')
+  return normalizeLeds(store.get('leds'))
 }
 
 export function setLeds(leds: LedSettings): void {
-  store.set('leds', leds)
+  store.set('leds', normalizeLeds(leds))
+}
+
+export function getFullscreenPauseIgnore(): string[] {
+  return store.get('fullscreenPauseIgnore')
+}
+
+export function setFullscreenPauseIgnore(ids: string[]): void {
+  store.set('fullscreenPauseIgnore', [...new Set(ids.map((id) => id.trim()).filter(Boolean))])
 }
 
 export function getLoader(): LoaderSettings {
@@ -428,6 +455,7 @@ const RESETS_WITH_ENGINE_SETTINGS: Record<keyof AppConfig, boolean> = {
   lweCmakeArgs: false,
   backupPath: false,
   autoUnsubscribeAfterBackup: false,
+  workshopLock: false,
   trayEnabled: false,
   autostartEnabled: false,
   autostartMinimized: false,
@@ -449,6 +477,7 @@ const RESETS_WITH_ENGINE_SETTINGS: Record<keyof AppConfig, boolean> = {
   disablePuppetAnimation: true,
   scriptLimits: true,
   leds: true,
+  fullscreenPauseIgnore: true,
   loader: true,
   disableAnimations: true,
   steamIdentity: false,
@@ -491,7 +520,6 @@ export function getSplitScreens(): Record<string, SplitScreen> {
   return store.get('splitScreens')
 }
 
-/** null forgets the screen's split */
 export function setSplitScreen(screen: string, split: SplitScreen | null): void {
   const splits = { ...store.get('splitScreens') }
   // a layout picked before any wallpaper is kept
@@ -508,7 +536,6 @@ export function setDefaultAudioSensitivity(multiplier: number): void {
   store.set('defaultAudioSensitivity', multiplier)
 }
 
-/** Git URL or local path, null = official repo */
 export function getLweRepoUrl(): string | null {
   return store.get('lweRepoUrl')
 }
@@ -540,8 +567,6 @@ export function importWEConfigFile(sourcePath: string): string {
 
   let content = fs.readFileSync(sourcePath, 'utf8')
 
-  // e.g. D:/Games/SteamLibrary/steamapps/workshop/content/431960/... up to "431960/"
-
   const appId = String(WE_APP_ID)
   const pattern = new RegExp(
     `[A-Za-z]:[^"]*?/steamapps/workshop/content/${appId}/|` +
@@ -553,7 +578,7 @@ export function importWEConfigFile(sourcePath: string): string {
   content = content.replace(pattern, normalizedTarget)
 
   const destPath = getWeConfigPath()
-  fs.writeFileSync(destPath, content, 'utf8')
+  writeFileAtomicSync(destPath, content)
   console.log(`[Config] Imported WE config from ${sourcePath} to ${destPath}`)
   return destPath
 }
@@ -568,7 +593,7 @@ export function createFreshConfig(): string {
       }
     }
   }
-  fs.writeFileSync(destPath, JSON.stringify(skeleton, null, '\t'), 'utf8')
+  writeFileAtomicSync(destPath, JSON.stringify(skeleton, null, '\t'))
   console.log(`[Config] Created fresh config at ${destPath}`)
   return destPath
 }

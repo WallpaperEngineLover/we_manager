@@ -1,5 +1,5 @@
-import { useQueryClient } from '@tanstack/react-query'
-import type { ScreenTarget } from '@shared/types'
+import { useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
+import type { ScreenTarget, WorkshopQueryResult } from '@shared/types'
 import { cardPlayNeedsScreenChoice } from '@shared/playScreen'
 import { useToast } from '../components/common/Toast'
 import { askPlayScreen } from '../components/common/PlayScreenPrompt'
@@ -37,10 +37,48 @@ export function useApplyWallpaper(): (
   }
 }
 
+export function useShowSpan(): (id: string, title: string, screens: ScreenTarget[]) => Promise<boolean> {
+  const queryClient = useQueryClient()
+  const { showToast } = useToast()
+
+  return async (id, title, screens) => {
+    let shown = false
+    try {
+      shown = (await window.electronAPI.wallpaper.showSpan(id, screens)).ok
+      if (shown) showToast(t('span.done', { title, screens: screens.join(', ') }))
+    } catch (err) {
+      showToast((err as Error).message, { warning: true, durationMs: 6000 })
+    }
+    for (const key of ['screen-assignments', 'display-targets', 'library']) void queryClient.invalidateQueries({ queryKey: [key] })
+    return shown
+  }
+}
+
+export function markWorkshopSubscribed(queryClient: QueryClient, ids: string[], subscribed: boolean): void {
+  const changed = new Set(ids)
+  queryClient.setQueriesData<InfiniteData<WorkshopQueryResult>>({ queryKey: ['workshop'] }, (data) => {
+    if (!data) return data
+    return {
+      ...data,
+      pages: data.pages.map((page) => ({
+        ...page,
+        items: page.items.map((item) =>
+          changed.has(item.publishedFileId) && item.isSubscribed !== subscribed ? { ...item, isSubscribed: subscribed } : item
+        )
+      }))
+    }
+  })
+}
+
+export function staleWorkshopPages(queryClient: QueryClient): void {
+  void queryClient.invalidateQueries({ queryKey: ['workshop'], refetchType: 'none' })
+}
+
 export function useSubscribe(): (id: string) => Promise<void> {
   const queryClient = useQueryClient()
   return async (id) => {
     await window.electronAPI.steam.subscribe(id)
+    markWorkshopSubscribed(queryClient, [id], true)
     void queryClient.invalidateQueries({ queryKey: ['library'] })
   }
 }
@@ -49,7 +87,12 @@ export function useSubscribe(): (id: string) => Promise<void> {
 export function useUnsubscribe(): (ids: string[]) => Promise<void> {
   const queryClient = useQueryClient()
   return async (ids) => {
-    await forEachIgnoringErrors(ids, (id) => window.electronAPI.steam.unsubscribe(id))
+    const done: string[] = []
+    await forEachIgnoringErrors(ids, async (id) => {
+      await window.electronAPI.steam.unsubscribe(id)
+      done.push(id)
+    })
+    markWorkshopSubscribed(queryClient, done, false)
     void queryClient.invalidateQueries({ queryKey: ['library'] })
     void queryClient.invalidateQueries({ queryKey: ['folders'] })
   }

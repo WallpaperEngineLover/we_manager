@@ -11,6 +11,7 @@ import {
   DEFAULT_VIDEO_SETTINGS,
   normalizeVideoSettings,
   planQuickOptimize,
+  streamCopyOnly,
   parseProgressSeconds,
   pickEncoder,
   scaleFilter,
@@ -287,7 +288,8 @@ describe('quick optimize plan', () => {
       scaleTo: 'none',
       scaleMode: 'fill',
       maxFps: 0,
-      trimMode: 'ask'
+      trimMode: 'ask',
+      removeAudio: false
     })
   })
 })
@@ -357,5 +359,72 @@ describe('cutting several parts together', () => {
     expect(cutRangesProblem([{ start: 200, end: 100 }], 300)).toBe('range')
     expect(cutRangesProblem([{ start: 0, end: 60 }, { start: 400, end: 500 }], 300)).toBe('range')
     expect(cutRangesProblem([], 300)).toBe('range')
+  })
+})
+
+describe('removing the audio', () => {
+  const hevc: VideoInfo = { ...info, codec: 'hevc' }
+
+  it('maps no audio and writes none, with an encoder', () => {
+    const args = buildFfmpegArgs({ source: 'in.mp4', dest: 'out.mp4', info, options: { encoder: 'auto', removeAudio: true }, encoder: 'libx265' })
+    expect(args).not.toContain('0:a?')
+    expect(args).toContain('-an')
+    expect(args).not.toContain('-c:a')
+  })
+
+  it('keeps the audio when it is not asked for', () => {
+    const args = buildFfmpegArgs({ source: 'in.mp4', dest: 'out.mp4', info, options: { encoder: 'auto' }, encoder: 'libx265' })
+    expect(args).toContain('0:a?')
+    expect(args).not.toContain('-an')
+  })
+
+  it('copies the video of an H.265 file and only drops the sound', () => {
+    const options = { encoder: 'auto' as const, removeAudio: true }
+    expect(streamCopyOnly(hevc, options)).toBe(true)
+    const args = buildFfmpegArgs({ source: 'in.mp4', dest: 'out.mp4', info: hevc, options })
+    expect(args.join(' ')).toContain('-map 0:v:0 -map_metadata 0 -c:v copy -an')
+  })
+
+  it('re-encodes an H.265 video when it is forced, scaled or capped', () => {
+    expect(streamCopyOnly(hevc, { encoder: 'auto', removeAudio: true, force: true })).toBe(false)
+    expect(streamCopyOnly(hevc, { encoder: 'auto', removeAudio: true, scale: { width: 1280, height: 720, mode: 'fit' } })).toBe(false)
+    expect(streamCopyOnly(hevc, { encoder: 'auto', removeAudio: true, fps: 24 })).toBe(false)
+  })
+
+  it('copies another codec only when asked to', () => {
+    expect(streamCopyOnly(info, { encoder: 'auto', removeAudio: true })).toBe(false)
+    expect(streamCopyOnly(info, { encoder: 'auto', removeAudio: true, copyVideo: true })).toBe(true)
+  })
+
+  it('keeps a fast cut a copy and a plain removal off the cut path', () => {
+    expect(streamCopyOnly(hevc, { encoder: 'auto', cut: { start: 0, end: 5, copy: true }, removeAudio: true })).toBe(true)
+    expect(streamCopyOnly(hevc, { encoder: 'auto', cut: { start: 0, end: 5 }, removeAudio: true })).toBe(false)
+  })
+
+  it('leaves the audio out of joined parts', () => {
+    const cut = { start: 0, end: 10, more: [{ start: 20, end: 30 }] }
+    const args = buildFfmpegArgs({ source: 'in.mp4', dest: 'out.mkv', info, options: { encoder: 'auto', cut, removeAudio: true }, encoder: 'libx265' })
+    const graph = args[args.indexOf('-filter_complex') + 1]
+    expect(graph).toContain('concat=n=2:v=1:a=0[vj]')
+    expect(graph).not.toContain('asetpts')
+    expect(args).not.toContain('[aj]')
+    expect(args).toContain('-an')
+  })
+
+  it('quick optimize takes the audio off an H.265 video it would otherwise skip', () => {
+    const settings = { ...DEFAULT_VIDEO_SETTINGS, removeAudio: true }
+    expect(planQuickOptimize(hevc, DEFAULT_VIDEO_SETTINGS)).toEqual({ skip: 'hevc' })
+    expect(planQuickOptimize(hevc, settings)).toEqual({ options: { encoder: 'auto', crf: 26, removeAudio: true } })
+    expect(planQuickOptimize({ ...hevc, hasAudio: false }, settings)).toEqual({ skip: 'hevc' })
+  })
+
+  it('quick optimize sets it on a video that gets converted anyway', () => {
+    const plan = planQuickOptimize(info, { ...DEFAULT_VIDEO_SETTINGS, removeAudio: true })
+    expect('options' in plan && plan.options.removeAudio).toBe(true)
+  })
+
+  it('reads the stored setting', () => {
+    expect(normalizeVideoSettings({ removeAudio: true }).removeAudio).toBe(true)
+    expect(normalizeVideoSettings({ removeAudio: 'yes' }).removeAudio).toBe(false)
   })
 })

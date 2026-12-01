@@ -68,6 +68,8 @@ import {
   setScriptLimits,
   getLeds,
   setLeds,
+  getFullscreenPauseIgnore,
+  setFullscreenPauseIgnore,
   getLoader,
   setLoader,
   getDisableAnimations,
@@ -89,16 +91,18 @@ import {
   DEFAULT_DISPLAY_MODE
 } from '../services/config.service'
 import { pushGlobalEngineFlags, resetDisplays } from '../services/display.service'
-import { hotswapLweSettings } from '../services/lwe.service'
+import { hotswapLweSettings } from '../services/lwe-hotswap'
 import { stopPlaylist } from '../services/playlist-player.service'
 import { getDefaultWorkshopPath } from '../utils/paths'
 import { detectDesktopEnv } from '../utils/platform'
 import { DEFAULT_LWE_REPO } from '@shared/constants'
 import { restartWatcher } from '../services/watcher.service'
 import { importWEConfig } from '../services/library.service'
+import { importWEAppRules } from '../services/app-rules.service'
 import { createTray, destroyTray, refreshTray } from '../services/tray.service'
 import { t, uiLanguage } from '../i18n'
 import type { LanguagePreference } from '@shared/i18n'
+import { onWorkshopPathChanged } from '../services/workshop-lock.service'
 import { getCompositorAutostartLine, isAutostartSupported, setAutostartEnabled } from '../services/autostart.service'
 
 async function switchDisplayMode(mode: DisplayMode): Promise<void> {
@@ -143,6 +147,7 @@ export function registerConfigHandlers(): void {
     disablePuppetAnimation: getDisablePuppetAnimation(),
     scriptLimits: getScriptLimits(),
     leds: getLeds(),
+    fullscreenPauseIgnore: getFullscreenPauseIgnore(),
     loader: getLoader(),
     disableAnimations: getDisableAnimations(),
     steamIdentity: getSteamIdentity(),
@@ -164,12 +169,8 @@ export function registerConfigHandlers(): void {
 
   ipcMain.handle(IpcChannels.CONFIG_SET_TRAY_ENABLED, (_e, enabled: boolean) => {
     setTrayEnabled(enabled)
-    if (enabled) {
-      const win = BrowserWindow.getAllWindows()[0]
-      if (win) createTray(win)
-    } else {
-      destroyTray()
-    }
+    if (enabled) createTray()
+    else destroyTray()
     return { ok: true }
   })
 
@@ -303,6 +304,11 @@ export function registerConfigHandlers(): void {
     return { ok: true }
   })
 
+  ipcMain.handle(IpcChannels.CONFIG_SET_FULLSCREEN_PAUSE_IGNORE, (_e, ids: string[]) => {
+    setFullscreenPauseIgnore(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : [])
+    return { ok: true }
+  })
+
   ipcMain.handle(IpcChannels.CONFIG_SET_ENGINE_FLAGS, async (_e, flags: EngineFlags) => {
     const before = getGlobalEngineFlags()
     setGlobalEngineFlags(flags)
@@ -349,6 +355,7 @@ export function registerConfigHandlers(): void {
   ipcMain.handle(IpcChannels.CONFIG_SET_WORKSHOP_PATH, (_e, newPath: string) => {
     setConfiguredWorkshopPath(newPath)
     restartWatcher()
+    void onWorkshopPathChanged().catch((err: unknown) => { console.error('[WorkshopLock] Following the folder change failed:', err) })
     return { ok: true }
   })
 
@@ -387,7 +394,7 @@ export function registerConfigHandlers(): void {
   ipcMain.handle(IpcChannels.CONFIG_IMPORT_WE, (_e, sourcePath: string) => {
     const destPath = importWEConfigFile(sourcePath)
     const result = importWEConfig(destPath)
-    return { ...result, configPath: destPath }
+    return { ...result, appRules: importWEAppRules(destPath), configPath: destPath }
   })
 
   ipcMain.handle(IpcChannels.CONFIG_CREATE_FRESH, () => {

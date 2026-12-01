@@ -4,12 +4,12 @@ import * as os from 'os'
 import { app } from 'electron'
 import { WE_APP_ID } from '@shared/constants'
 import { getConfiguredBackupPath, getConfiguredWorkshopPath, getExtraLibraries } from '../services/config.service'
+import { dataHome } from './xdg'
 
 export function getWorkshopPath(): string {
   return getConfiguredWorkshopPath() ?? getDefaultWorkshopPath()
 }
 
-// workshop and backup folders have their own scans
 export function getExtraLibraryRoots(): string[] {
   const skip = new Set(
     [getWorkshopPath(), getConfiguredBackupPath()].filter((p): p is string => !!p).map((p) => path.resolve(p))
@@ -22,7 +22,6 @@ export function getExtraLibraryRoots(): string[] {
   return roots
 }
 
-/** Where Steam keeps its own library on Linux: native, Flatpak Steam, Snap */
 export function getSteamRoots(): string[] {
   const home = os.homedir()
   return [
@@ -69,16 +68,8 @@ export function getPreviewCachePath(): string {
   return path.join(getDataPath(), 'preview-cache')
 }
 
-/** Where a downloaded prebuilt engine lives, outside the app's own data so the AppImage and .deb share it */
 export function getLwePrebuiltDir(): string {
-  const dataHome = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share')
-  return path.join(dataHome, 'linux-wallpaperengine-kde')
-}
-
-/** Where the downloaded ffmpeg lives, outside the app's own data so the AppImage and .deb share it */
-export function getFfmpegDir(): string {
-  const dataHome = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share')
-  return path.join(dataHome, 'we-manager', 'ffmpeg')
+  return path.join(dataHome(), 'linux-wallpaperengine-kde')
 }
 
 export function getLweManifestPath(): string {

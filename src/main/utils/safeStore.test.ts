@@ -17,7 +17,7 @@ vi.mock('electron-store', async () => {
   }
 })
 
-const { openStore, setAsideUnreadable, takeResetStores } = await import('./safeStore')
+const { openStore, openCacheStore, setAsideUnreadable, takeResetStores } = await import('./safeStore')
 
 beforeEach(() => {
   userData = fs.mkdtempSync(path.join(os.tmpdir(), 'wem-store-'))
@@ -86,5 +86,53 @@ describe('setAsideUnreadable', () => {
     expect(first).not.toBe(second)
     expect(fs.readFileSync(first, 'utf8')).toBe('one')
     expect(fs.readFileSync(second, 'utf8')).toBe('two')
+  })
+})
+
+describe('openCacheStore', () => {
+  it('works like the store when it opens', () => {
+    const store = openCacheStore<{ n: number }>({ name: 'cache', defaults: { n: 1 } })
+    expect(store.get('n')).toBe(1)
+    store.set('n', 2)
+    expect(openCacheStore<{ n: number }>({ name: 'cache', defaults: { n: 1 } }).get('n')).toBe(2)
+  })
+
+  it('keeps the values in memory when the file cannot be opened', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    fs.mkdirSync(path.join(userData, 'cache.json'))
+    const store = openCacheStore<{ n: number }>({ name: 'cache', defaults: { n: 1 } })
+    expect(store.get('n')).toBe(1)
+    store.set('n', 5)
+    expect(store.get('n')).toBe(5)
+    expect(warn).toHaveBeenCalled()
+  })
+
+  it.skipIf(process.getuid?.() === 0)('serves a value whose saving failed from memory, not the older one on disk', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const store = openCacheStore<{ n: number; other: number }>({ name: 'cache', defaults: { n: 1, other: 7 } })
+    store.set('n', 2)
+    store.set('other', 8)
+    fs.chmodSync(userData, 0o500)
+    try {
+      store.set('n', 3)
+    } finally {
+      fs.chmodSync(userData, 0o700)
+    }
+    expect(store.get('n')).toBe(3)
+    expect(store.get('other')).toBe(8)
+    store.set('n', 4)
+    expect(store.get('n')).toBe(4)
+    expect(openCacheStore<{ n: number; other: number }>({ name: 'cache', defaults: { n: 1, other: 7 } }).get('n')).toBe(4)
+  })
+})
+
+describe('openCacheStore with a corrupt file', () => {
+  it('starts empty without asking the user about reset settings', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    fs.writeFileSync(path.join(userData, 'cache.json'), '{"n": 3')
+    const store = openCacheStore<{ n: number }>({ name: 'cache', defaults: { n: 1 } })
+    expect(store.get('n')).toBe(1)
+    expect(takeResetStores()).toEqual([])
+    expect(fs.readdirSync(userData).some((f) => f.startsWith('cache.json.corrupt-'))).toBe(true)
   })
 })

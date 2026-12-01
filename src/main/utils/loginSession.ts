@@ -2,6 +2,7 @@ import { randomBytes } from 'crypto'
 import { readFileSync, realpathSync, writeFileSync } from 'fs'
 import path from 'path'
 import { isFlatpak } from './flatpak'
+import { runtimeDir } from './xdg'
 
 function bootId(): string {
   try {
@@ -9,11 +10,6 @@ function bootId(): string {
   } catch {
     return String(Math.round(Date.now() / 1000 - process.uptime()))
   }
-}
-
-function runtimeDir(): string {
-  const dir = process.env.XDG_RUNTIME_DIR
-  return dir && dir.startsWith('/') ? dir : `/run/user/${process.getuid?.() ?? 0}`
 }
 
 function unescapeMountPoint(text: string): string {
@@ -56,7 +52,6 @@ function flatpakLoginMarker(): string {
     const saved = readFileSync(file, 'utf8').trim()
     if (saved) return saved
   } catch {
-    // not written yet
   }
   const id = randomBytes(16).toString('hex')
   try {

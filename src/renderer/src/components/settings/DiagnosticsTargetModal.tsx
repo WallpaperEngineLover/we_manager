@@ -5,11 +5,13 @@ import type { ScreenTarget, WallpaperMeta } from '@shared/types'
 import { screenLabel } from '../../utils/screens'
 import { useDisplayTargets } from '../../hooks/useDisplayTargets'
 import { useWallpaperPicker } from '../../hooks/queries'
-import { PickerCard, PickerFrame, PickerGrid, PickerSearch } from '../common/PickerParts'
+import { PickerFrame, PickerSearch, PickerWallpapers } from '../common/PickerParts'
 import { CompatStatusIcon } from '../common/CompatBadge'
 import { t } from '../../i18n'
 
 const hasLocalFolder = (w: WallpaperMeta) => !!w.localPath
+
+const CompatIcon = ({ wallpaper }: { wallpaper: WallpaperMeta }) => <CompatStatusIcon status={compatStatus(wallpaper.compat)} />
 
 export interface DiagnosticsChoice {
   wallpaperId: string
@@ -58,22 +60,13 @@ export default function DiagnosticsTargetModal({ seconds, onCollect, onClose }: 
         )}
       </div>
 
-      <PickerGrid loading={isLoading} empty={filtered.length === 0}>
-        {filtered.map((w) => (
-          <PickerCard
-            key={w.id}
-            wallpaper={w}
-            selected={selected === w.id}
-            onClick={() => { setSelected(selected === w.id ? null : w.id) }}
-            label={
-              <span className="flex min-w-0 items-center gap-1 text-xs text-gray-300" title={w.title}>
-                <CompatStatusIcon status={compatStatus(w.compat)} />
-                <span className="truncate">{w.title}</span>
-              </span>
-            }
-          />
-        ))}
-      </PickerGrid>
+      <PickerWallpapers
+        wallpapers={filtered}
+        loading={isLoading}
+        isSelected={(w) => selected === w.id}
+        onPick={(w) => { setSelected(selected === w.id ? null : w.id) }}
+        LeadingIcon={CompatIcon}
+      />
 
       <div className="flex items-center justify-between gap-2 border-t border-fg/5 px-4 py-3">
         <button

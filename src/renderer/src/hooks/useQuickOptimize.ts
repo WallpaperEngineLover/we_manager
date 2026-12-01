@@ -15,7 +15,6 @@ interface QuickState {
 
 export type TrimAnswer = 'trim' | 'keep' | 'cancel'
 
-// Outside React so the run, its progress and its result survive switching views.
 const store = createStore<QuickState>({ running: false, progress: null, percent: 0, lines: [], summary: null, error: null, question: null })
 let answerTrim: ((answer: TrimAnswer) => void) | null = null
 const update = store.update

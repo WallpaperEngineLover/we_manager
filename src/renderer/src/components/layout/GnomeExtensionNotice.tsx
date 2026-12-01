@@ -1,9 +1,9 @@
-import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Puzzle } from 'lucide-react'
 import type { GnomeExtensionStatus } from '@shared/types'
 import { useToast } from '../common/Toast'
 import CopyField from '../common/CopyField'
+import { useBusy } from '../../hooks/useBusy'
 import { t } from '../../i18n'
 import type { MessageKey } from '@shared/i18n'
 
@@ -18,7 +18,7 @@ const MESSAGES: Record<Exclude<GnomeExtensionStatus['state'], 'not-needed' | 'ac
 export default function GnomeExtensionNotice() {
   const queryClient = useQueryClient()
   const { showToast } = useToast()
-  const [busy, setBusy] = useState(false)
+  const [busy, runBusy] = useBusy()
   const { data: status } = useQuery({
     queryKey: ['gnome-extension'],
     queryFn: () => window.electronAPI.gnomeExtension.status()
@@ -34,16 +34,11 @@ export default function GnomeExtensionNotice() {
     queryClient.setQueryData(['gnome-extension'], await window.electronAPI.gnomeExtension.status())
   }
 
-  const install = async (): Promise<void> => {
-    setBusy(true)
-    try {
-      const result = await window.electronAPI.gnomeExtension.install()
-      showToast(result.message, result.ok ? {} : { warning: true, durationMs: 8000 })
-      queryClient.setQueryData(['gnome-extension'], result.status)
-    } finally {
-      setBusy(false)
-    }
-  }
+  const install = (): Promise<void> => runBusy(async () => {
+    const result = await window.electronAPI.gnomeExtension.install()
+    showToast(result.message, result.ok ? {} : { warning: true, durationMs: 8000 })
+    queryClient.setQueryData(['gnome-extension'], result.status)
+  })
 
   const notice = (
     <div className="flex items-center gap-3 text-sm text-gray-300">

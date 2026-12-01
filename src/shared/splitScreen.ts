@@ -1,6 +1,5 @@
 import type { SplitLayout } from './types'
 
-/** Slot rects as screen fractions, mirrors the engine's splitSlotRects */
 export interface SlotRect {
   x: number
   y: number
@@ -8,7 +7,6 @@ export interface SlotRect {
   height: number
 }
 
-/** aspects: width / height, 0 for any size (web) */
 export function splitSlotRects(
   screen: { width: number; height: number },
   aspects: number[],
@@ -48,7 +46,6 @@ export function splitSlotRects(
 
 const SIZE_RE = /(\d+)\s*x\s*(\d+)/
 
-/** from resolution tags, 16:9 when they say nothing */
 export function aspectFromResolutions(resolutions: string[] | undefined): number {
   for (const tag of resolutions ?? []) {
     const match = SIZE_RE.exec(tag)

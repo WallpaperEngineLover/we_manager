@@ -1,12 +1,12 @@
 import fs from 'fs'
-import os from 'os'
 import path from 'path'
 import type { DesktopApplication } from '@shared/types'
+import { dataHome } from '../utils/xdg'
 
 function applicationDirs(): string[] {
-  const dataHome = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share')
+  const home = dataHome()
   const dataDirs = (process.env.XDG_DATA_DIRS || '/usr/local/share:/usr/share').split(':').filter(Boolean)
-  return [dataHome, ...dataDirs].map((dir) => path.join(dir, 'applications'))
+  return [home, ...dataDirs].map((dir) => path.join(dir, 'applications'))
 }
 
 function readDesktopEntry(file: string): Record<string, string> {

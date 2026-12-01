@@ -2,7 +2,6 @@ import { useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ScreenTarget } from '@shared/types'
 
-/** The screens things can be put on; a single '*' in shared mode, where there is nothing to choose */
 export function useDisplayTargets(): { targets: ScreenTarget[]; perScreen: boolean } {
   const queryClient = useQueryClient()
   const { data: targets = ['*'] } = useQuery({
