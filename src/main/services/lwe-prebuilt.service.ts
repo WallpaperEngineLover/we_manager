@@ -18,10 +18,10 @@ import { t } from '../i18n'
 import { execFileAsync } from '../utils/exec'
 
 /** bundles all but desktop libraries, needs glibc 2.35+ */
-type PrebuiltDistro = 'ubuntu-24.04' | 'fedora-44' | 'portable'
+type PrebuiltDistro = 'ubuntu-26.04' | 'fedora-44' | 'portable'
 
 const DISTRO_LABELS: Record<PrebuiltDistro, string> = {
-  'ubuntu-24.04': 'Ubuntu 24.04',
+  'ubuntu-26.04': 'Ubuntu 26.04',
   'fedora-44': 'Fedora 44',
   portable: 'Portable build'
 }
@@ -35,17 +35,17 @@ const PORTABLE_GLIBC = '2.35'
 // Fedora installs missing ones by soname instead, so Nobara's ffmpeg isn't swapped for ffmpeg-free
 const RUNTIME_DEPS_UBUNTU = [
   'libglew2.2', 'libglu1-mesa', 'libglut3.12', 'libsdl2-2.0-0', 'libx11-6', 'libxrandr2',
-  'libavcodec60', 'libavformat60', 'libavutil58', 'libswresample4', 'libswscale7',
+  'libavcodec62', 'libavformat62', 'libavutil60', 'libswresample6', 'libswscale9',
   'libdbus-1-3', 'libfreetype6', 'libglfw3', 'libharfbuzz0b', 'liblz4-1', 'libmpv2', 'libpulse0',
   'libwayland-client0', 'libwayland-cursor0', 'libwayland-egl1', 'libegl1', 'libgl1',
-  'libnss3', 'libatk1.0-0t64', 'libatk-bridge2.0-0t64', 'libcups2t64', 'libxcomposite1', 'libxdamage1',
-  'libgbm1', 'libxkbcommon0', 'libasound2t64', 'libpango-1.0-0', 'libcairo2',
+  'libnss3', 'libnspr4', 'libatk1.0-0t64', 'libatk-bridge2.0-0t64', 'libatspi2.0-0t64', 'libcups2t64',
+  'libxcomposite1', 'libxdamage1', 'libgbm1', 'libxkbcommon0', 'libasound2t64', 'libpango-1.0-0', 'libcairo2',
   'libvulkan1', 'libxi6', 'libxxf86vm1', 'libxinerama1', 'libxcursor1', 'libxrender1', 'libxext6', 'libxfixes3',
-  // the editor's Qt 6 (names checked against Ubuntu 24.04's archive)
-  'libqt6core6t64', 'libqt6gui6t64', 'libqt6widgets6t64', 'libqt6openglwidgets6t64', 'libqt6opengl6t64',
-  'libqt6dbus6t64', 'qt6-qpa-plugins', 'qt6-wayland', 'libxkbcommon-x11-0', 'libxcb-cursor0',
+  // the editor's Qt 6 (names checked against Ubuntu 26.04's archive)
+  'libqt6core6t64', 'libqt6gui6', 'libqt6widgets6', 'libqt6openglwidgets6', 'libqt6opengl6',
+  'libqt6dbus6', 'qt6-qpa-plugins', 'qt6-wayland', 'libxkbcommon-x11-0', 'libxcb-cursor0',
   // V8 for scene scripts
-  'libnode109'
+  'libnode127'
 ]
 
 // the portable build leaves the desktop stack to the system (lib/SYSTEM_LIBS), pacman and apt can't install by soname
@@ -125,9 +125,9 @@ function versionAtLeast(version: string, minimum: string): boolean {
 function detectPrebuiltDistro(): PrebuiltDistro | undefined {
   const { fields: release, ids } = readOsRelease()
   if (!isOstreeSystem()) {
-    // Mint 22 and Pop!_OS 24.04 are built on noble
-    if (release.UBUNTU_CODENAME === 'noble' || (release.ID === 'ubuntu' && release.VERSION_ID === '24.04')) {
-      return 'ubuntu-24.04'
+    // derivatives of Ubuntu 26.04 carry its codename
+    if (release.UBUNTU_CODENAME === 'resolute' || (release.ID === 'ubuntu' && release.VERSION_ID === '26.04')) {
+      return 'ubuntu-26.04'
     }
     if (ids.includes('fedora') && release.VERSION_ID === '44') return 'fedora-44'
   }
@@ -208,7 +208,7 @@ async function installMissingLibraries(distro: PrebuiltDistro, missing: string[]
   const elevate = elevateCommand()
   const system = readOsRelease().distro
   let command: string[] | undefined
-  if (distro === 'ubuntu-24.04') {
+  if (distro === 'ubuntu-26.04') {
     const absent = await absentDebianPackages(RUNTIME_DEPS_UBUNTU.map(name => [name]))
     if (absent.length === 0) throw manualInstallError(missing)
     command = installCommand('debian', absent)

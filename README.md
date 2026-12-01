@@ -117,7 +117,7 @@ npm run lint
 
 - Settings downloads a prebuilt linux-wallpaperengine-kde from the
   [linux-wallpaperengine-kde releases](https://github.com/WallpaperEngineLover/linux-wallpaperengine-kde/releases)
-  into `~/.local/share/linux-wallpaperengine-kde`: the Ubuntu 24.04 or Fedora 44
+  into `~/.local/share/linux-wallpaperengine-kde`: the Ubuntu 26.04 or Fedora 44
   build there, the portable build on every other distribution with glibc 2.35 or
   newer. The download is checked against the release's size and SHA-256 digest.
 - Missing system libraries are installed through the distribution's package manager, which asks for your password

@@ -4,7 +4,7 @@ import * as path from 'path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const m = vi.hoisted(() => ({
-  osRelease: 'ID=ubuntu\nVERSION_ID="24.04"\n',
+  osRelease: 'ID=ubuntu\nVERSION_ID="26.04"\n',
   glibc: '2.39' as string | undefined,
   flatpak: false,
   ostree: false,
@@ -67,7 +67,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   process.env = { ...envBefore, XDG_CURRENT_DESKTOP: 'GNOME' }
   Object.defineProperty(process, 'arch', { value: 'x64', configurable: true })
-  m.osRelease = 'ID=ubuntu\nVERSION_ID="24.04"\n'
+  m.osRelease = 'ID=ubuntu\nVERSION_ID="26.04"\n'
   m.flatpak = false
   m.ostree = false
   m.commands = new Set(['pkexec'])
@@ -90,16 +90,23 @@ describe('getPrebuiltTarget', () => {
   })
 
   it('picks the Ubuntu build, with the KDE variant on Plasma', () => {
-    expect(svc.getPrebuiltTarget()).toMatchObject({ supported: true, asset: 'linux-wallpaperengine-generic-ubuntu-24.04-x86_64.tar.gz' })
+    expect(svc.getPrebuiltTarget()).toMatchObject({ supported: true, asset: 'linux-wallpaperengine-generic-ubuntu-26.04-x86_64.tar.gz' })
     process.env.XDG_CURRENT_DESKTOP = 'KDE'
-    expect(svc.getPrebuiltTarget().asset).toBe('linux-wallpaperengine-kde-ubuntu-24.04-x86_64.tar.gz')
+    expect(svc.getPrebuiltTarget().asset).toBe('linux-wallpaperengine-kde-ubuntu-26.04-x86_64.tar.gz')
   })
 
-  it('knows Mint on noble and Fedora 44', () => {
-    m.osRelease = 'ID=linuxmint\nUBUNTU_CODENAME=noble\n'
-    expect(svc.getPrebuiltTarget().asset).toContain('ubuntu-24.04')
+  it('knows Ubuntu derivatives on resolute and Fedora 44', () => {
+    m.osRelease = 'ID=linuxmint\nUBUNTU_CODENAME=resolute\n'
+    expect(svc.getPrebuiltTarget().asset).toContain('ubuntu-26.04')
     m.osRelease = 'ID=nobara\nID_LIKE="rhel fedora"\nVERSION_ID=44\n'
     expect(svc.getPrebuiltTarget().asset).toContain('fedora-44')
+  })
+
+  it('gives Ubuntu 24.04 and its derivatives the portable build', () => {
+    m.osRelease = 'ID=ubuntu\nVERSION_ID="24.04"\nUBUNTU_CODENAME=noble\n'
+    expect(svc.getPrebuiltTarget().asset).toContain('portable')
+    m.osRelease = 'ID=linuxmint\nUBUNTU_CODENAME=noble\n'
+    expect(svc.getPrebuiltTarget().asset).toContain('portable')
   })
 
   it('falls back to the portable build on a new enough glibc, and explains otherwise', () => {
@@ -119,7 +126,7 @@ describe('hasPrebuiltAsset', () => {
   const release = (...names: string[]) => ({ tag_name: 'v1', assets: names.map((name) => ({ name })) }) as never
 
   it('accepts the system build or the portable fallback', () => {
-    expect(svc.hasPrebuiltAsset(release('linux-wallpaperengine-generic-ubuntu-24.04-x86_64.tar.gz'))).toBe(true)
+    expect(svc.hasPrebuiltAsset(release('linux-wallpaperengine-generic-ubuntu-26.04-x86_64.tar.gz'))).toBe(true)
     expect(svc.hasPrebuiltAsset(release('linux-wallpaperengine-generic-portable-x86_64.tar.gz'))).toBe(true)
     expect(svc.hasPrebuiltAsset(release('linux-wallpaperengine-kde-portable-x86_64.tar.gz'))).toBe(false)
   })
@@ -131,7 +138,7 @@ describe('hasPrebuiltAsset', () => {
 })
 
 describe('installLwePrebuilt', () => {
-  const asset = { name: 'linux-wallpaperengine-generic-ubuntu-24.04-x86_64.tar.gz', size: 5 * 1024 * 1024 }
+  const asset = { name: 'linux-wallpaperengine-generic-ubuntu-26.04-x86_64.tar.gz', size: 5 * 1024 * 1024 }
 
   function arrangeRelease(tag = 'v2') {
     m.release = { tag_name: tag, assets: [asset] }
