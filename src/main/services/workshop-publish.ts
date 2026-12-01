@@ -156,7 +156,7 @@ function writeJsonTabbed(file: string, value: unknown): Promise<void> {
 }
 
 /**
- * The original writes the item's own id into every script of an asset item before the upload (`sub_14013EDF0`): the id is known by now
+ * The original writes the item's own id into every script of an asset item before the upload: the id is known by now
  * (an item is created first and filled afterwards). assets.json and script.json are rewritten only when they parse strictly and a script changed.
  */
 async function stampAssetScripts(folder: string, itemId: bigint): Promise<void> {

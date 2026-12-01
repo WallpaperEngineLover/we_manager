@@ -1,6 +1,5 @@
 /**
- * The feature tags Wallpaper Engine's own uploader adds to a wallpaper (`sub_140082730` of wallpaperui.exe, read from its
- * decompile): Audio responsive, Video Texture and Customizable from project.json, and for a scene HDR, Puppet Warp, 3D,
+ * The feature tags Wallpaper Engine's own uploader adds to a wallpaper (wallpaperui.exe): Audio responsive, Video Texture and Customizable from project.json, and for a scene HDR, Puppet Warp, 3D,
  * Media Integration and User Shortcut from what the scene holds. "No Animation" is left out: its test looks at engine
  * objects whose meaning was not tied to scene.json keys.
  */

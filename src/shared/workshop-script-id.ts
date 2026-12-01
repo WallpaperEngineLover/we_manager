@@ -1,5 +1,5 @@
 /**
- * The line the original editor writes into the scripts of an asset item it publishes (`sub_14013EDF0`): the item's own Workshop id, right
+ * The line the original editor writes into the scripts of an asset item it publishes: the item's own Workshop id, right
  * after the `'use strict'` line, so asset references inside the script keep resolving after the item is copied around. Any earlier
  * `export let __workshopId` line is dropped first, so publishing again (or an item that was exported with an old id) never keeps two.
  */

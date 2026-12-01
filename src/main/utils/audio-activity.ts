@@ -38,7 +38,7 @@ export function playingStreams(json: string): PlayingStream[] {
     }))
 }
 
-/** Wallpaper Engine counts an audio session as playing while its peak meter is above this (wallpaper64 sub_140138B80) */
+/** Wallpaper Engine counts an audio session as playing while its peak meter is above this */
 export const AUDIBLE_PEAK = 0.001
 const SAMPLE_MS = 400
 const MIN_SAMPLE_BYTES = 800

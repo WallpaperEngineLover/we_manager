@@ -1,6 +1,6 @@
 import type { AppRule, ScreenTarget } from './types'
 
-// WE's `general.user.apprules` (wallpaper64.exe sub_1401359C0): only rules that mean the same here are taken over;
+// WE's `general.user.apprules`: only rules that mean the same here are taken over;
 // the focused/maximized/fullscreen/playingaudio conditions and mute/pause/pauseall actions have no counterpart
 export interface WeRuleResolvers {
   wallpaperIdFromPath: (path: string) => string | undefined

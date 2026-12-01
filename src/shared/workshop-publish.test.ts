@@ -80,7 +80,7 @@ describe('workshop publish', () => {
     expect(codes(folder({ sizes: { 'clip.mp4': 5, 'preview.jpg': 2_000_000 } }))).toEqual(['preview-large'])
     expect(codes(folder({ sizes: { 'clip.mp4': 5 * 1024 ** 3, 'preview.jpg': 5 } }))).toEqual(['video-large'])
 
-    // the original editor refuses application wallpapers, and a Web item of 2.97 GB or more that holds programs or archives (`sub_1404C9970`)
+    // the original editor refuses application wallpapers, and a Web item of 2.97 GB or more that holds programs or archives
     const web = (over: Partial<PublishFolderFacts> = {}, project: Record<string, unknown> = {}): PublishFolderFacts =>
       folder({
         project: { title: 'Page', type: 'web', file: 'index.html', preview: 'preview.jpg', contentrating: 'Everyone', tags: ['Anime'], ...project },

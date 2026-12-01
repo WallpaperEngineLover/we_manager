@@ -213,7 +213,7 @@ function earlierItemProblem(facts: PublishFolderFacts, draft: PublishDraft): Pub
   return warn('has-id', `This folder says it was published before (item ${id}). If that item is yours the upload updates it, otherwise a new item is made.`, params)
 }
 
-/** the original editor's publish check (`sub_1404C9970`, error 37): an item this size with the Web tag is refused when it holds one of these files */
+/** the original editor's publish check: an item this size with the Web tag is refused when it holds one of these files */
 const BIG_WEB_BYTES = 0xb172d0b0
 const WEB_BANNED_EXTENSIONS = ['.com', '.bat', '.zip', '.7z', '.rar', '.exe']
 
