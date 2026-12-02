@@ -16,11 +16,13 @@ The overlay quits by itself when its parent process goes away (we_manager crashe
 import configparser
 import json
 import locale
+import math
 import os
 import shutil
 import signal
 import subprocess
 import sys
+import time
 import urllib.parse
 
 try:
@@ -42,6 +44,17 @@ ICON_SIZES = [22, 32, 48, 64, 96, 128, 256]
 SMALL_SPACING = 4
 SMALL_ICON = 16
 EXIT_MONITORS_CHANGED = 5
+IDLE_POLL_MS = 150
+FAILED_POLL_MS = 1000
+RETRY_LIMIT = 5
+ACTIVE_POLL_MS = 16
+ACTIVE_QUIET_TICKS = 90
+DEBUG = os.environ.get('WEM_OVERLAY_DEBUG') == '1'
+
+
+def trace(*parts):
+    if DEBUG:
+        print('[overlay]', *parts, file=sys.stderr, flush=True)
 
 
 def read_config(path):
@@ -79,6 +92,8 @@ def folder_view_containments(cp):
             continue
         general = section + '][General'
         found.append({
+            'section': section,
+            'plugin': cp.get(section, 'plugin', fallback=''),
             'screen': cp.getint(section, 'lastScreen', fallback=0),
             'activity': cp.get(section, 'activityId', fallback=''),
             'general': dict(cp.items(general)) if cp.has_section(general) else {},
@@ -98,6 +113,34 @@ def folder_view_for(cp, screen_index):
 FLOATING_GAP = 16
 
 
+plasma_proxies = {}
+
+
+def px(value):
+    """Qt rounds halves up, Python's round() to even"""
+    return math.floor(float(value) + 0.5)
+
+
+def plasma_eval(script, timeout_ms=3000, start_plasma=True):
+    """Output lines of a plasmashell script, None when Plasma doesn't answer; the polling calls leave a plasmashell that
+    isn't running alone"""
+    try:
+        proxy = plasma_proxies.get(start_plasma)
+        if proxy is None:
+            proxy_flags = Gio.DBusProxyFlags.DO_NOT_LOAD_PROPERTIES
+            if not start_plasma:
+                proxy_flags |= Gio.DBusProxyFlags.DO_NOT_AUTO_START
+            proxy = Gio.DBusProxy.new_for_bus_sync(Gio.BusType.SESSION, proxy_flags, None, 'org.kde.plasmashell',
+                                                   '/PlasmaShell', 'org.kde.PlasmaShell', None)
+            plasma_proxies[start_plasma] = proxy
+        flags = Gio.DBusCallFlags.NONE if start_plasma else Gio.DBusCallFlags.NO_AUTO_START
+        reply = proxy.call_sync('evaluateScript', GLib.Variant('(s)', (script,)), flags, timeout_ms, None)
+        return [line for line in reply.unpack()[0].split('\n') if line]
+    except GLib.Error:
+        plasma_proxies.pop(start_plasma, None)
+        return None
+
+
 def plasma_layout(geo, fallback):
     """Plasma's screen number for a monitor geometry (its numbering is not GDK's monitor order) and the space its panels
     take from each edge, (left, top, right, bottom); None for the space when Plasma doesn't answer"""
@@ -105,13 +148,10 @@ def plasma_layout(geo, fallback):
               'print("D " + d.screen + " " + g.left + " " + g.top + " " + g.width + " " + g.height + "\\n"); } '
               'for (var i = 0; i < panels().length; i++) { var p = panels()[i]; '
               'print("P " + p.screen + " " + p.location + " " + p.height + " " + p.floating + " " + p.hiding + "\\n"); }')
-    try:
-        proxy = Gio.DBusProxy.new_for_bus_sync(Gio.BusType.SESSION, Gio.DBusProxyFlags.DO_NOT_LOAD_PROPERTIES, None,
-                                               'org.kde.plasmashell', '/PlasmaShell', 'org.kde.PlasmaShell', None)
-        reply = proxy.call_sync('evaluateScript', GLib.Variant('(s)', (script,)), Gio.DBusCallFlags.NONE, 3000, None)
-        lines = [line.split() for line in reply.unpack()[0].splitlines()]
-    except GLib.Error:
+    answer = plasma_eval(script)
+    if answer is None:
         return fallback, None
+    lines = [line.split() for line in answer]
     screen = fallback
     reserved = {'left': 0, 'top': 0, 'right': 0, 'bottom': 0}
     matched = False
@@ -128,6 +168,66 @@ def plasma_layout(geo, fallback):
     if not matched:
         return fallback, None
     return screen, (reserved['left'], reserved['top'], reserved['right'], reserved['bottom'])
+
+
+def plasma_icon_widgets(screen):
+    """The Icon widgets (org.kde.plasma.icon: a file, folder or launcher dropped on the desktop) of a Plasma screen, which
+    Folder View doesn't list: [(id, x, y, width, height, .desktop file Plasma keeps for it, url), ...], None when Plasma
+    doesn't answer"""
+    script = ('for (var i = 0; i < desktops().length; i++) { var d = desktops()[i]; '
+              'for (var j = 0; j < d.widgetIds.length; j++) { var w = d.widgetById(d.widgetIds[j]); '
+              'if (w.type != "org.kde.plasma.icon") continue; var g = w.geometry; '
+              'print("W\\t" + d.screen + "\\t" + w.id + "\\t" + g.x + "\\t" + g.y + "\\t" + g.width + "\\t" + g.height + "\\t" '
+              '+ w.readConfig("localPath", "") + "\\t" + w.readConfig("url", "") + "\\n"); } }')
+    answer = plasma_eval(script)
+    if answer is None:
+        return None
+    found = []
+    for line in answer:
+        parts = line.split('\t')
+        if len(parts) != 9 or parts[0] != 'W':
+            continue
+        try:
+            if int(parts[1]) != screen:
+                continue
+            x, y, w, h = (px(v) for v in parts[3:7])
+        except (ValueError, OverflowError):
+            continue
+        found.append((parts[2], x, y, w, h, parts[7], parts[8]))
+    return found
+
+
+def plasma_widget_geometry(screen, timeout_ms=500):
+    """{id: (x, y, width, height)} of the Icon widgets of a Plasma screen, the part of plasma_icon_widgets that changes
+    while one is dragged and a lot cheaper to ask for; None when Plasma doesn't answer"""
+    script = (f'for (var i = 0; i < desktops().length; i++) {{ var d = desktops()[i]; if (d.screen != {int(screen)}) continue; '
+              'for (var j = 0; j < d.widgetIds.length; j++) { var w = d.widgetById(d.widgetIds[j]); '
+              'if (w.type != "org.kde.plasma.icon") continue; var g = w.geometry; '
+              'print(w.id + " " + g.x + " " + g.y + " " + g.width + " " + g.height + "\\n"); } }')
+    answer = plasma_eval(script, timeout_ms, start_plasma=False)
+    if answer is None:
+        return None
+    found = {}
+    for line in answer:
+        parts = line.split()
+        if len(parts) != 5:
+            continue
+        try:
+            found[parts[0]] = tuple(px(v) for v in parts[1:5])
+        except (ValueError, OverflowError):
+            continue
+    return found
+
+
+def widget_entry(local_path, url):
+    path = urllib.parse.unquote(urllib.parse.urlparse(url).path) if url.startswith('file://') else ''
+    label, icon = desktop_entry(local_path) if local_path and os.path.exists(local_path) else (None, None)
+    name = os.path.basename(path.rstrip('/'))
+    if icon:
+        icons = [icon]
+    else:
+        icons = icon_for_path(path) if path else ['application-x-executable']
+    return {'file': name, 'label': label or name or url, 'icon': icons, 'dir': bool(path) and os.path.isdir(path)}
 
 
 def screen_mapping(cp):
@@ -207,13 +307,18 @@ def icon_for_path(path):
 
 
 def desktop_entry(path):
+    kf = GLib.KeyFile()
     try:
-        kf = GLib.KeyFile()
         kf.load_from_file(os.path.realpath(path), GLib.KeyFileFlags.NONE)
-        return (kf.get_locale_string('Desktop Entry', 'Name', None),
-                kf.get_string('Desktop Entry', 'Icon'))
     except GLib.Error:
         return None, None
+    values = []
+    for read in (lambda: kf.get_locale_string('Desktop Entry', 'Name', None), lambda: kf.get_string('Desktop Entry', 'Icon')):
+        try:
+            values.append(read())
+        except GLib.Error:
+            values.append(None)
+    return values[0], values[1]
 
 
 def read_entries(directory, dirs_first, descending, entry_names):
@@ -258,6 +363,8 @@ class Metrics:
         self.cell_w = cell_w + self._extra(cell_w, view_w)
         self.cell_h = cell_h + self._extra(cell_h, view_h)
         self.lines = text_lines
+        self.top = SMALL_SPACING * 2
+        self.exact = False
 
     @staticmethod
     def _extra(cell, container):
@@ -265,6 +372,18 @@ class Metrics:
         if count <= 0:
             return 0
         return int(max(container - count * cell, 0) / count)
+
+
+class WidgetMetrics:
+    """An Icon widget is as big as Plasma made it, its icon is the smaller side minus 24 px (72 px in the default 96 x 96)"""
+
+    def __init__(self, width, height, lines):
+        self.cell_w = width
+        self.cell_h = height
+        self.lines = lines
+        self.icon = max(SMALL_ICON, min(width, height) - 24)
+        self.top = 0
+        self.exact = True
 
 
 def split_between_screens(entries, mapping, containment, cp):
@@ -412,7 +531,8 @@ def main():
         sys.exit(4)
     monitor = monitors.get_item(index)
 
-    state = {'window': None, 'layer': None, 'size': (0, 0), 'font_px': 20, 'rebuild': 0, 'leaving': False, 'exit': 0}
+    state = {'window': None, 'layer': None, 'size': (0, 0), 'font_px': 20, 'rebuild': 0, 'leaving': False, 'exit': 0,
+             'screen': None, 'widgets': {}, 'poll': 0, 'quiet': 0, 'rebuilt': 0.0, 'retries': 0, 'retry': 0, 'zone': 0}
     empty = cairo.Region()
 
     def font_height_px():
@@ -434,27 +554,51 @@ def main():
         if width is not None:
             state['size'] = (width, height)
         view_w, view_h = state['size']
+        state['rebuilt'] = time.monotonic()
+        geo = monitor.get_geometry()
+        screen, reserved = None, None
+        widgets = []
+        if view_w > 0 and view_h > 0:
+            screen, reserved = plasma_layout(geo, index)
+            widgets = plasma_icon_widgets(screen) if reserved is not None else []
+            if state['children'] and ((reserved is None and state['reserved'] is not None) or widgets is None):
+                retry_later()
+                return False
         for child in list(state['children']):
             layer.remove(child)
         state['children'] = []
+        state['widgets'] = {}
         if view_w <= 0 or view_h <= 0:
             return False
 
         cp = read_config(APPLETSRC)
-        geo = monitor.get_geometry()
-        screen, reserved = plasma_layout(geo, index)
+        state['screen'] = screen if reserved is not None else None
+        if reserved is not None:
+            state['reserved'] = reserved
+            if state['zone'] != -1:
+                state['zone'] = -1
+                Gtk4LayerShell.set_exclusive_zone(window, -1)
         pad_left, pad_top, pad_right, pad_bottom = reserved or (0, 0, 0, 0)
         view_w -= pad_left + pad_right
         view_h -= pad_top + pad_bottom
         containment = folder_view_for(cp, screen)
         general = containment['general']
+        trace(f'monitor {index} {geo.x},{geo.y} {geo.width}x{geo.height} plasma screen {screen} reserved {reserved}')
+        if DEBUG:
+            trace('folder views', [(c['section'], c['plugin'], c['screen'], c['activity']) for c in folder_view_containments(cp)])
+            trace('chosen', containment.get('section', 'fallback'), 'general', general)
         m = Metrics(general, state['font_px'], view_w, view_h)
         saved = saved_positions(general, geo.width, geo.height)
         on_desktop = general.get('url', '') in ('', 'desktop:/')
         entries = read_entries(desktop_dir(general), general.get('sortDirsFirst', 'true') != 'false',
                                general.get('sortDesc', 'false') == 'true', on_desktop)
+        if DEBUG:
+            trace('desktop dir', desktop_dir(general), 'entries', [(e['file'], e['dir']) for e in entries])
         if on_desktop:
-            entries = split_between_screens(entries, screen_mapping(cp), containment, cp)
+            mapping = screen_mapping(cp)
+            trace('screen mapping', mapping)
+            entries = split_between_screens(entries, mapping, containment, cp)
+            trace('kept for this screen', [e['file'] for e in entries])
         cells, right, per_row = place(entries, saved, general, m, view_w, view_h)
         theme = Gtk.IconTheme.get_for_display(display)
 
@@ -463,9 +607,25 @@ def main():
             x = col * m.cell_w
             if right:
                 x = view_w - (col + 1) * m.cell_w
+            trace('draw', e['file'], 'cell', (col, row), 'at', (x, row * m.cell_h), 'icon names', e['icon'])
             widget = icon_widget(e, m, theme)
             layer.put(widget, pad_left + max(0, x), pad_top + max(0, row * m.cell_h))
             state['children'].append(widget)
+
+        if reserved is None or widgets is None:
+            widgets = widgets or []
+            retry_later()
+        else:
+            state['retries'] = 0
+        for wid, x, y, w, h, local_path, url in widgets:
+            entry = widget_entry(local_path, url)
+            trace('widget', entry['file'], 'at', (x, y), 'size', (w, h), 'icon names', entry['icon'])
+            widget = icon_widget(entry, WidgetMetrics(w, h, m.lines), theme)
+            layer.put(widget, max(0, x), max(0, y))
+            state['children'].append(widget)
+            state['widgets'][wid] = {'node': widget, 'geo': (x, y, w, h)}
+        if state['widgets']:
+            arm_follow(ACTIVE_POLL_MS if state['quiet'] <= ACTIVE_QUIET_TICKS else IDLE_POLL_MS)
         return False
 
     def icon_widget(entry, m, theme):
@@ -473,7 +633,7 @@ def main():
         box.set_size_request(m.cell_w, m.cell_h)
         box.set_halign(Gtk.Align.START)
         box.set_valign(Gtk.Align.START)
-        box.set_margin_top(SMALL_SPACING * 2)
+        box.set_margin_top(m.top)
 
         image = Gtk.Image()
         image.set_pixel_size(m.icon)
@@ -484,7 +644,10 @@ def main():
             usable = [n for n in names if theme.has_icon(n)] or ['application-x-executable']
             paintable = theme.lookup_icon(usable[0], None, m.icon, 1, Gtk.TextDirection.NONE,
                                           Gtk.IconLookupFlags(0))
-            if paintable:
+            trace('  usable', usable, 'paintable', paintable)
+            if m.exact:
+                image.set_from_icon_name(usable[0])
+            elif paintable:
                 image.set_from_paintable(paintable)
         image.set_halign(Gtk.Align.CENTER)
         box.append(image)
@@ -497,7 +660,7 @@ def main():
         label.set_ellipsize(Pango.EllipsizeMode.END)
         label.set_lines(m.lines)
         label.set_max_width_chars(-1)
-        label.set_size_request(m.cell_w - 2 * SMALL_SPACING, -1)
+        label.set_size_request(max(m.cell_w - 2 * SMALL_SPACING, -1), -1)
         label.add_css_class('icon-label')
         box.append(label)
         return box
@@ -517,6 +680,59 @@ def main():
             return False
 
         state['rebuild'] = GLib.timeout_add(300, run)
+
+    def retry_later():
+        """Plasma didn't answer: tries the rebuild again, 2 s later and 2 s longer each time, up to RETRY_LIMIT times"""
+        if state['retry'] or state['retries'] >= RETRY_LIMIT:
+            return
+        state['retries'] += 1
+
+        def run():
+            state['retry'] = 0
+            relayout()
+            return False
+
+        state['retry'] = GLib.timeout_add(2000 * state['retries'], run)
+
+    def arm_follow(ms):
+        if state['poll']:
+            GLib.source_remove(state['poll'])
+        state['poll'] = GLib.timeout_add(ms, follow_widgets)
+
+    def follow_widgets():
+        """Plasma's widget geometry is live while one is dragged but its config file is only rewritten after the drop:
+        asks for it every 150 ms, every 16 ms while something moves, and moves the drawn icons along"""
+        state['poll'] = 0
+        screen = state['screen']
+        known = state['widgets']
+        if screen is None or not known:
+            return False
+        now = plasma_widget_geometry(screen)
+        if now is None:
+            arm_follow(FAILED_POLL_MS)
+            return False
+        if set(now) != set(known) or any(known[wid]['geo'][2:] != now[wid][2:] for wid in now):
+            if time.monotonic() - state['rebuilt'] < 1:
+                arm_follow(IDLE_POLL_MS)
+            else:
+                GLib.idle_add(relayout)
+            return False
+        for wid, item in known.items():
+            x, y, w, h = now[wid]
+            if (x, y) != item['geo'][:2]:
+                item['geo'] = (x, y, w, h)
+                trace('follow', wid, (x, y))
+                state['layer'].move(item['node'], max(0, x), max(0, y))
+                state['quiet'] = 0
+        state['quiet'] += 1
+        arm_follow(ACTIVE_POLL_MS if state['quiet'] <= ACTIVE_QUIET_TICKS else IDLE_POLL_MS)
+        return False
+
+    def on_config_changed(_monitor, changed, *_):
+        if state['widgets'] and os.path.basename(changed.get_path() or '').startswith(os.path.basename(APPLETSRC)):
+            state['quiet'] = 0
+            arm_follow(ACTIVE_POLL_MS)
+        schedule_rebuild()
 
     def watch_parent():
         if os.getppid() != parent:
@@ -546,7 +762,8 @@ def main():
         for edge in (Gtk4LayerShell.Edge.TOP, Gtk4LayerShell.Edge.BOTTOM,
                      Gtk4LayerShell.Edge.LEFT, Gtk4LayerShell.Edge.RIGHT):
             Gtk4LayerShell.set_anchor(window, edge, True)
-        Gtk4LayerShell.set_exclusive_zone(window, -1 if state['reserved'] else 0)
+        state['zone'] = -1 if state['reserved'] else 0
+        Gtk4LayerShell.set_exclusive_zone(window, state['zone'])
         Gtk4LayerShell.set_keyboard_mode(window, Gtk4LayerShell.KeyboardMode.NONE)
 
         state['font_px'] = font_height_px()
@@ -593,7 +810,7 @@ def main():
                 mon = f.monitor_directory(Gio.FileMonitorFlags.NONE, None)
             except GLib.Error:
                 continue
-            mon.connect('changed', schedule_rebuild)
+            mon.connect('changed', on_config_changed if f is watched[-1] else schedule_rebuild)
             state['monitors'].append(mon)
         monitor.connect('notify::geometry', schedule_rebuild)
         monitors.connect('items-changed', on_monitors_changed)
@@ -602,7 +819,8 @@ def main():
     parent = os.getppid()
     GLib.timeout_add_seconds(1, watch_parent)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: app.quit() or False)
-    app = Gtk.Application(application_id=f'com.wemanager.desktop-icons-overlay.screen{index}')
+    app = Gtk.Application(application_id=f'com.wemanager.desktop-icons-overlay.screen{index}',
+                          flags=Gio.ApplicationFlags.NON_UNIQUE)
     app.connect('activate', on_activate)
     app.run(None)
     sys.exit(state['exit'])

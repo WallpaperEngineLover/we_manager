@@ -253,6 +253,9 @@ function spawnOverlay(scriptPath: string, envVars: string[], screen: string | un
 }
 
 function startDesktopIconsOverlay(): void {
+  const startedAt = Date.now()
+  clearTimeout(raiseTimer)
+  raiseTimer = undefined
   stopDesktopIconsOverlay()
   startFailure = null
 
@@ -276,7 +279,7 @@ function startDesktopIconsOverlay(): void {
   const targets = screens.length > 0 ? screens : [undefined]
   for (const screen of targets) spawnOverlay(scriptPath, envVars, screen)
 
-  console.log(`[DesktopIcons] Started ${targets.length} overlay(s)`)
+  console.log(`[DesktopIcons] Spawned ${targets.length} overlay(s) in ${Date.now() - startedAt} ms`)
 }
 
 function stopDesktopIconsOverlay(): void {
@@ -351,9 +354,18 @@ function pollEngineState(): void {
   if (adopted) startDesktopIconsOverlay()
 }
 
+// one engine per screen reports its launch about 2 s after it started, the overlays are restarted once for all of them
+const RAISE_DEBOUNCE_MS = 800
+let raiseTimer: NodeJS.Timeout | undefined
+let stopListeningForLaunches: (() => void) | undefined
+
 /** The engine and the overlay share the bottom layer and the later surface is drawn on top, so the overlay has to map after the wallpaper */
 function raiseDesktopIconsOverlay(): void {
-  if (overlayWanted()) startDesktopIconsOverlay()
+  clearTimeout(raiseTimer)
+  raiseTimer = setTimeout(() => {
+    raiseTimer = undefined
+    if (overlayWanted()) startDesktopIconsOverlay()
+  }, RAISE_DEBOUNCE_MS)
 }
 
 export function getDesktopIconsEnabled(): boolean {
@@ -363,7 +375,8 @@ export function getDesktopIconsEnabled(): boolean {
 export function initDesktopIcons(): void {
   // an overlay that was on before the option existed keeps drawing without an engine of this app
   if (store.get('desktopIconsAuto') === undefined) store.set('desktopIconsAuto', !getDesktopIconsEnabled())
-  onLweLaunched(raiseDesktopIconsOverlay)
+  stopListeningForLaunches?.()
+  stopListeningForLaunches = onLweLaunched(raiseDesktopIconsOverlay)
   lastRunning = isLweRunning()
   syncRunningPoll()
   if (overlayWanted()) {
@@ -374,5 +387,11 @@ export function initDesktopIcons(): void {
 export function cleanupDesktopIcons(): void {
   clearInterval(runningPoll)
   runningPoll = undefined
+  stopListeningForLaunches?.()
+  stopListeningForLaunches = undefined
+  clearTimeout(raiseTimer)
+  raiseTimer = undefined
+  clearTimeout(restartTimer)
+  restartTimer = undefined
   stopDesktopIconsOverlay()
 }
