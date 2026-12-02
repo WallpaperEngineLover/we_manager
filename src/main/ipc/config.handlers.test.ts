@@ -31,8 +31,7 @@ vi.mock('../services/display.service', () => auto())
 vi.mock('../services/lwe-hotswap', () => auto())
 vi.mock('../services/playlist-player.service', () => auto())
 vi.mock('../services/watcher.service', () => auto())
-vi.mock('../services/library.service', () => auto())
-vi.mock('../services/app-rules.service', () => auto())
+vi.mock('../services/playlist-transfer.service', () => auto())
 vi.mock('../services/tray.service', () => auto())
 vi.mock('../services/workshop-lock.service', () => auto())
 vi.mock('../services/autostart.service', () => auto())
@@ -47,8 +46,7 @@ const playlist = await import('../services/playlist-player.service')
 const watcher = await import('../services/watcher.service')
 const tray = await import('../services/tray.service')
 const appearance = await import('../services/appearance.service')
-const library = await import('../services/library.service')
-const appRules = await import('../services/app-rules.service')
+const playlistTransfer = await import('../services/playlist-transfer.service')
 const { registerConfigHandlers } = await import('./config.handlers')
 
 const call = async (channel: string, ...args: unknown[]) => handlers.get(channel)!({}, ...args)
@@ -217,11 +215,10 @@ describe('paths and libraries', () => {
     await expect(call(IpcChannels.CONFIG_PICK_FILE)).resolves.toBe('/f.json')
   })
 
-  it('imports a WE config into folders, playlists and app rules', async () => {
-    spy(cfg.importWEConfigFile).mockReturnValue('/dest.json')
-    spy(library.importWEConfig).mockReturnValue({ folders: 2, playlists: 1 })
-    spy(appRules.importWEAppRules).mockReturnValue(3)
-    await expect(call(IpcChannels.CONFIG_IMPORT_WE, '/src.json')).resolves.toEqual({ folders: 2, playlists: 1, appRules: 3, configPath: '/dest.json' })
+  it('imports a WE config', async () => {
+    spy(playlistTransfer.importWeConfig).mockResolvedValue({ folders: 2 })
+    await expect(call(IpcChannels.CONFIG_IMPORT_WE, '/src.json')).resolves.toEqual({ folders: 2 })
+    expect(playlistTransfer.importWeConfig).toHaveBeenCalledWith('/src.json')
   })
 
   it('creates a fresh config', async () => {

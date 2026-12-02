@@ -24,7 +24,6 @@ import {
   setLweRepo,
   getLweCmakeArgs,
   setLweCmakeArgs,
-  importWEConfigFile,
   createFreshConfig,
   getConfiguredBackupPath,
   setConfiguredBackupPath,
@@ -97,8 +96,7 @@ import { getDefaultWorkshopPath } from '../utils/paths'
 import { detectDesktopEnv } from '../utils/platform'
 import { DEFAULT_LWE_REPO } from '@shared/constants'
 import { restartWatcher } from '../services/watcher.service'
-import { importWEConfig } from '../services/library.service'
-import { importWEAppRules } from '../services/app-rules.service'
+import { importWeConfig } from '../services/playlist-transfer.service'
 import { createTray, destroyTray, refreshTray } from '../services/tray.service'
 import { t, uiLanguage } from '../i18n'
 import type { LanguagePreference } from '@shared/i18n'
@@ -391,11 +389,7 @@ export function registerConfigHandlers(): void {
     return result.filePaths[0]
   })
 
-  ipcMain.handle(IpcChannels.CONFIG_IMPORT_WE, (_e, sourcePath: string) => {
-    const destPath = importWEConfigFile(sourcePath)
-    const result = importWEConfig(destPath)
-    return { ...result, appRules: importWEAppRules(destPath), configPath: destPath }
-  })
+  ipcMain.handle(IpcChannels.CONFIG_IMPORT_WE, (_e, sourcePath: string) => importWeConfig(sourcePath))
 
   ipcMain.handle(IpcChannels.CONFIG_CREATE_FRESH, () => {
     const destPath = createFreshConfig()

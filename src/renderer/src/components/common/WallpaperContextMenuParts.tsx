@@ -9,6 +9,8 @@ import {
   FolderOpen,
   Film,
   HardDrive,
+  ListPlus,
+  ListVideo,
   Monitor,
   MoveRight,
   StretchHorizontal,
@@ -18,7 +20,7 @@ import {
   User,
   Zap
 } from 'lucide-react'
-import type { WallpaperMeta } from '@shared/types'
+import type { Playlist, WallpaperMeta } from '@shared/types'
 import { MenuItem, MenuSeparator, SubMenu } from './ContextMenu'
 import { openOptimizeVideo } from './OptimizeVideoModal'
 import { openPublish } from '../workshop/PublishModal'
@@ -26,6 +28,7 @@ import { askSpanScreens } from './SpanScreensPrompt'
 import { runQuickOptimize, useQuickOptimizeRunning } from '../../hooks/useQuickOptimize'
 import { useToast } from './Toast'
 import { useConfig } from '../../hooks/queries'
+import { useOrderedPlaylists } from '../../hooks/useOrderedPlaylists'
 import { useDisplayTargets } from '../../hooks/useDisplayTargets'
 import { useShowSpan, useUnsubscribe, useVerifyFiles } from '../../hooks/useWallpaperActions'
 import { copyIdList } from '../../utils/clipboard'
@@ -211,5 +214,27 @@ export function TransferItems({ targets, run }: { targets: Targets; run: Run }) 
         )
       )}
     </>
+  )
+}
+
+export function PlaylistMenuItems({ ids, run }: { ids: string[]; run: Run }) {
+  const queryClient = useQueryClient()
+  const { showToast } = useToast()
+  const { playlists } = useOrderedPlaylists()
+
+  async function add(playlist: Playlist) {
+    await window.electronAPI.playlist.addItems(playlist.id, ids)
+    void queryClient.invalidateQueries({ queryKey: ['playlists'] })
+    showToast(t('playlist.addedTo', { title: playlist.title }))
+  }
+
+  return (
+    <SubMenu icon={ListPlus} label={t('playlist.addSelection')} empty={t('playlist.noPlaylists')}>
+      {playlists.map((playlist) => (
+        <MenuItem key={playlist.id} icon={ListVideo} onClick={run(() => add(playlist))}>
+          {playlist.title}
+        </MenuItem>
+      ))}
+    </SubMenu>
   )
 }

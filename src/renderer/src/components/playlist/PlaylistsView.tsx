@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useReorder } from '../common/Reorderable'
+import { useOrderedPlaylists } from '../../hooks/useOrderedPlaylists'
 import type { PlaylistMode, ScreenTarget } from '@shared/types'
 import PlaylistItemsList from './PlaylistItemsList'
 import PlaylistListPanel from './PlaylistListPanel'
@@ -10,7 +10,7 @@ import { usePlaylistPlayback } from './usePlaylistPlayback'
 import WallpaperPickerModal from './WallpaperPickerModal'
 import DetailSidebar from '../common/DetailSidebar'
 import WallpaperContextMenu from '../common/WallpaperContextMenu'
-import { useAllWallpapers, usePlaybackStates, usePlaylists } from '../../hooks/queries'
+import { useAllWallpapers, usePlaybackStates } from '../../hooks/queries'
 import { useFavoriteIds } from '../../hooks/useFavorites'
 import { useApplyWallpaper, useSubscribe, useUnsubscribe } from '../../hooks/useWallpaperActions'
 import { detailSidebarProps } from '../../utils/wallpaper'
@@ -28,13 +28,7 @@ export default function PlaylistsView({ onBrowseCreator }: PlaylistsViewProps) {
 
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; wallpaperId: string } | null>(null)
 
-  const savedPlaylists = usePlaylists()
-  const playlistOrder = useReorder('we-playlist-order', savedPlaylists.map((p) => p.id))
-  const playlists = useMemo(
-    () => playlistOrder.sortItems(savedPlaylists, (p) => p.id),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [savedPlaylists, playlistOrder.order]
-  )
+  const { playlists, order: playlistOrder } = useOrderedPlaylists()
   const wallpapers = useAllWallpapers()
   const wallpaperById = useMemo(() => new Map(wallpapers.map((w) => [w.id, w])), [wallpapers])
   const playbackStates = usePlaybackStates()

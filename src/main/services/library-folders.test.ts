@@ -85,29 +85,66 @@ describe('importWEConfig', () => {
     return file
   }
 
-  it('imports folders and playlists of the richest profile', () => {
+  const library = (...ids: string[]) => Object.fromEntries(ids.map((id) => [id, { id, source: 'workshop' }]))
+  const profile = (...folders: unknown[]) => ({ general: { browser: { folders } } })
+  const folder = (title: string, keys: string[], subfolders: unknown[] = []) => ({
+    title,
+    items: Object.fromEntries(keys.map((k) => [k, true])),
+    subfolders
+  })
+  const tree = () =>
+    f.getAllFolders().map((x) => [x.title, x.parentId ? f.getAllFolders().find((p) => p.id === x.parentId)!.title : '', x.items])
+
+  it('files workshop and local wallpapers into folders and subfolders', () => {
+    data.wallpapers = {
+      '11': { id: '11', source: 'workshop', localPath: '/lib/431960/11' },
+      mine: { id: 'mine', source: 'local', localPath: '/lib/local/Rain' }
+    }
     const file = configFile({
-      '~': { general: { browser: { folders: [{ title: 'Cats', items: { '11': {}, 'x': {} } }] }, playlists: [
-        { name: 'Mix', items: ['C:/steamapps/workshop/content/431960/22/scene.pkg', 'junk'] },
-        { name: 'Empty', items: [] }
-      ] } },
-      other: { general: {} }
+      u: profile(folder('Nature', ['11', '99'], [folder('Wet', ['D:/SL/steamapps/common/wallpaper_engine/projects/myprojects/Rain/index.html', 'D:/x/y.mp4'])]))
     })
-    expect(f.importWEConfig(file)).toEqual({ folders: 1, playlists: 2 })
-    const all = f.getAllFolders()
-    expect(all.map((x) => x.title)).toEqual(['Cats', 'Mix'])
-    expect(all[0].items).toEqual(['11'])
-    expect(all[1].items).toEqual(['22'])
+    expect(f.importWEConfig(file)).toEqual({ folders: 2, missingIds: ['99'], unmatched: 1 })
+    expect(tree()).toEqual([['Nature', '', ['11']], ['Wet', 'Nature', ['mine']]])
   })
 
-  it('skips titles that already exist and names the unnamed', () => {
-    f.createFolder('Cats')
-    const file = configFile({ p: { general: { browser: { folders: [{ title: 'Cats', items: {} }, { items: { '1': 1 } }] }, playlists: [] } } })
+  it('takes the folders of every profile, the fullest one deciding where a wallpaper goes', () => {
+    data.wallpapers = library('1', '2', '3', '4', '5', '6', '7')
+    const file = configFile({
+      small: profile(folder('Cats', ['1', '2']), folder('Dogs', ['3'])),
+      big: profile(folder('Best', ['1', '4', '5', '6']), folder('Cats', ['7'])),
+      none: { general: { playlists: [{ name: 'Mix', items: [] }] } }
+    })
+    expect(f.importWEConfig(file).folders).toBe(3)
+    expect(tree()).toEqual([['Best', '', ['1', '4', '5', '6']], ['Cats', '', ['7', '2']], ['Dogs', '', ['3']]])
+  })
+
+  it('adds to a folder that is already there and leaves wallpapers the user filed', () => {
+    data.wallpapers = library('1', '2', '3', '4')
+    const cats = f.createFolder('Cats')
+    const own = f.createFolder('Own')
+    f.addItemsToFolder(cats.id, ['1'])
+    f.addItemsToFolder(own.id, ['2'])
+    const file = configFile({ u: profile(folder('Cats', ['1', '2', '3']), { items: { '4': true } }) })
     f.importWEConfig(file)
-    expect(f.getAllFolders().map((x) => x.title)).toEqual(['Cats', 'Untitled'])
+    f.importWEConfig(file)
+    expect(tree()).toEqual([['Cats', '', ['1', '3']], ['Own', '', ['2']], ['Untitled', '', ['4']]])
+  })
+
+  it('moves wallpapers out of a folder it may replace', () => {
+    data.wallpapers = library('1', '2')
+    const stand = f.createFolder('Mix')
+    f.addItemsToFolder(stand.id, ['1', '2'])
+    f.importWEConfig(configFile({ u: profile(folder('Cats', ['1'])) }), new Set([stand.id]))
+    expect(tree()).toEqual([['Mix', '', ['2']], ['Cats', '', ['1']]])
+  })
+
+  it('reads a config with a byte order mark', () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'we-')), 'config.json')
+    fs.writeFileSync(file, '\uFEFF' + JSON.stringify({ u: profile(folder('Cats', [])) }))
+    expect(f.importWEConfig(file).folders).toBe(1)
   })
 
   it('handles a file without any profile data', () => {
-    expect(f.importWEConfig(configFile([]))).toEqual({ folders: 0, playlists: 0 })
+    expect(f.importWEConfig(configFile([]))).toEqual({ folders: 0, missingIds: [], unmatched: 0 })
   })
 })

@@ -6,7 +6,7 @@ import { useBatchVote } from '../../hooks/useVotes'
 import { useBatchFavorite, useFavoriteIds } from '../../hooks/useFavorites'
 import { isWorkshopId } from '../../utils/steam'
 import { menuTargets } from './wallpaperMenuTargets'
-import { ManageItems, ReachItems, TransferItems } from './WallpaperContextMenuParts'
+import { ManageItems, PlaylistMenuItems, ReachItems, TransferItems } from './WallpaperContextMenuParts'
 
 export default function WallpaperContextMenu({
   x,
@@ -58,6 +58,7 @@ export default function WallpaperContextMenu({
       <TransferItems targets={targets} run={run} />
 
       <MenuSeparator />
+      <PlaylistMenuItems ids={ids} run={run} />
       <FolderMenuItems
         moveTargets={moveTargets}
         hasFolder={hasFolder}

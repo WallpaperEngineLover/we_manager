@@ -1,27 +1,25 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import type { WallpaperFolder } from '@shared/types'
+import { ipcMessage } from '@shared/ipcError'
 import { childFolders, folderChain } from '@shared/folderTree'
 import { useFolders } from '../../hooks/queries'
 import { usePersistentState } from '../../hooks/usePersistentState'
 import { useReorder } from '../common/Reorderable'
+import { useWeConfigImport } from '../../hooks/useWeConfigImport'
 import { t } from '../../i18n'
 import { toggle } from '../../utils/array'
 
 function useFolderImport(refetchFolders: () => unknown) {
-  const queryClient = useQueryClient()
   const [importStatus, setImportStatus] = useState<string | null>(null)
+  const weImport = useWeConfigImport()
 
   async function handleImportWEConfig() {
     try {
-      const filePath = await window.electronAPI.config.pickFile()
-      if (!filePath) return
-      const result = await window.electronAPI.config.importWE(filePath)
-      void refetchFolders()
-      void queryClient.invalidateQueries({ queryKey: ['library'] })
+      const result = await weImport.pickAndImport()
+      if (!result) return
       setImportStatus(t('library.importedConfig', { folders: result.folders, playlists: result.playlists }))
     } catch (err) {
-      setImportStatus(t('setup.importFailed', { error: (err as Error).message }))
+      setImportStatus(t('setup.importFailed', { error: ipcMessage(err) }))
     }
   }
 
@@ -31,7 +29,7 @@ function useFolderImport(refetchFolders: () => unknown) {
     setImportStatus(removed > 0 ? t('library.cleanedUp', { count: removed }) : t('library.nothingToClean'))
   }
 
-  return { importStatus, handleImportWEConfig, handleCleanupFolders }
+  return { importStatus, importing: weImport.importing, handleImportWEConfig, handleCleanupFolders }
 }
 
 
@@ -73,7 +71,7 @@ export function useFolderTree() {
 
   const [creatingIn, setCreatingIn] = useState<{ parentId: string | null } | null>(null)
   const [newFolderName, setNewFolderName] = useState('')
-  const { importStatus, handleImportWEConfig, handleCleanupFolders } = useFolderImport(refetchFolders)
+  const { importStatus, importing, handleImportWEConfig, handleCleanupFolders } = useFolderImport(refetchFolders)
 
   function startCreatingFolder(parentId: string | null) {
     setNewFolderName('')
@@ -159,6 +157,7 @@ export function useFolderTree() {
     handleCreateFolderSubmit,
     toggleFolderOpen,
     selectFolder,
+    importing,
     handleImportWEConfig,
     handleCleanupFolders,
     handleRename,

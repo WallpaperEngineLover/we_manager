@@ -24,7 +24,7 @@ async function setup() {
 
 beforeEach(() => {
   localStorage.clear()
-  fake = installElectronApi({ folders: { getAll: folders, cleanup: { removed: 2 } }, config: { pickFile: '/c.json', importWE: { folders: 3, playlists: 1 } } })
+  fake = installElectronApi({ folders: { getAll: folders, cleanup: { removed: 2 } }, config: { pickFile: '/c.json', importWE: { folders: 3, playlists: 1, report: { skipped: 0, missingIds: [], unmatched: 0, neverTitles: [], repeatTitles: [] } } } })
 })
 
 describe('useFolderTree', () => {

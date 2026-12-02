@@ -47,3 +47,7 @@ export function hasErrorCode(err: unknown, code: IpcErrorCode): boolean {
 export function errorText(err: unknown): string {
   return (err instanceof Error ? err.message : String(err)).replace(TOKEN, '')
 }
+
+export function ipcMessage(err: unknown): string {
+  return errorText(err).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')
+}

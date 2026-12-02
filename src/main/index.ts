@@ -3,6 +3,7 @@ import path from 'path'
 import { pathToFileURL } from 'url'
 import { IpcChannels } from '@shared/ipc-channels'
 import { isSteamRunning, startUserListSync, onFailedVotesChange, onFavoriteStatusChange, bindSteamToWindow } from './services/steam.service'
+import { rememberPlaylistFolders } from './services/playlist-transfer.service'
 import { initLibrary, checkUnavailableWallpapers, backfillResolutions, onHdrDetected, onVideoDurationsChanged, queueHdrCheck } from './services/library.service'
 import { startWatcher } from './services/watcher.service'
 import { initWorkshopLock, checkSteamChanges, retryUnfinished } from './services/workshop-lock.service'
@@ -15,7 +16,7 @@ import { flushDurationCache } from './utils/videoDurationCache'
 import { setVideoProbe } from './utils/video'
 import { probeFile } from './services/video-tools.service'
 import { initDesktopIcons, cleanupDesktopIcons } from './services/desktop-icons.service'
-import { getTrayEnabled, getAutostartEnabled, getAutostartMinimized, getAutostartPlaylistId, getKillLweOnQuit, getConfiguredBackupPath } from './services/config.service'
+import { getTrayEnabled, getAutostartEnabled, getAutostartMinimized, getAutostartPlaylistId, getKillLweOnQuit, getConfiguredBackupPath, getWeConfigPath } from './services/config.service'
 import { refreshAutostartExec } from './services/autostart.service'
 import { createTray } from './services/tray.service'
 import { initPlaylistPlayer, playlistRestoreSkipScreens, restoreVolume, startPlaylist } from './services/playlist-player.service'
@@ -307,6 +308,7 @@ app.whenReady().then(async () => {
   const copyRoots = [getConfiguredBackupPath(), ...getExtraLibraryRoots()].filter((root): root is string => !!root)
   await recoverInterruptedCopiesIn(copyRoots)
   initLibrary()
+  rememberPlaylistFolders(getWeConfigPath())
   // the wallpaper editor runs our video optimizer; it finds it in the data folder, not in an AppImage's changing mount
   installVideoCli(app.isPackaged ? path.join(process.resourcesPath, VIDEO_CLI_NAME) : path.join(app.getAppPath(), 'out', 'cli', VIDEO_CLI_NAME))
 

@@ -176,21 +176,17 @@ type FrameLimiter = 'budget' | 'fixed'
 /** auto = while the default output is headphones */
 export type HrtfMode = 'auto' | 'on' | 'off'
 
-export type TransitionMode =
-  | 'none'
-  | 'fade'
-  | 'slide-left'
-  | 'slide-right'
-  | 'wipe-left'
-  | 'wipe-right'
-  | 'zoom'
-  | WeTransitionMode
+export const OWN_TRANSITIONS = ['none', 'fade', 'slide-left', 'slide-right', 'wipe-left', 'wipe-right', 'zoom'] as const
+
+export type TransitionMode = (typeof OWN_TRANSITIONS)[number] | WeTransitionMode
 
 export type RenderResolution = 'full' | 'half' | 'quarter'
 
 export type RenderScale = '1' | '0.75' | '0.5' | '0.33' | '0.25'
 
-export type TransitionDuration = '300' | '600' | '1000' | '1500' | '2500'
+export const TRANSITION_DURATIONS = ['300', '600', '1000', '1500', '2500'] as const
+
+export type TransitionDuration = (typeof TRANSITION_DURATIONS)[number]
 
 export type BatteryFps = 'off' | 'pause' | '10' | '15' | '20' | '30'
 
@@ -325,6 +321,7 @@ export interface AppRule {
   action: ScheduleAction
   screen: ScreenTarget
   revert: boolean
+  weImport?: { name: string; playlistId: string }
 }
 
 export interface AudioInputDevice {
@@ -624,12 +621,16 @@ export interface PlaylistItem {
   endMinute?: number
 }
 
-export type PlaylistMode = 'timer' | 'daytime' | 'dayofweek' | 'logon'
+export const PLAYLIST_MODES = ['timer', 'daytime', 'dayofweek', 'logon'] as const
+
+export type PlaylistMode = (typeof PLAYLIST_MODES)[number]
+
+export const PLAYLIST_SORTS = ['manual', 'title', 'createdAt'] as const
 
 export interface PlaylistSettings {
   mode?: PlaylistMode
   randomize: boolean
-  sortBy: 'manual' | 'title' | 'createdAt'
+  sortBy: (typeof PLAYLIST_SORTS)[number]
   defaultDurationSec: number
   finishVideos?: boolean
   favoritesOnly?: boolean

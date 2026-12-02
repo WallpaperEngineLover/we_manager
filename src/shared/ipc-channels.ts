@@ -53,7 +53,6 @@ export const IpcChannels = {
   FOLDERS_DELETE: 'folders:delete',
   FOLDERS_ADD_ITEMS: 'folders:add-items',
   FOLDERS_REMOVE_ITEMS: 'folders:remove-items',
-  FOLDERS_IMPORT_WE_CONFIG: 'folders:import-we-config',
   FOLDERS_CLEANUP: 'folders:cleanup',
 
   WALLPAPER_APPLY: 'wallpaper:apply',
@@ -152,6 +151,10 @@ export const IpcChannels = {
   PLAYLIST_NEXT: 'playlist:next',
   PLAYLIST_PREVIOUS: 'playlist:previous',
   PLAYLIST_GET_STATE: 'playlist:get-state',
+  PLAYLIST_IMPORT_FILE: 'playlist:import-file',
+  PLAYLIST_EXPORT_FILE: 'playlist:export-file',
+  PLAYLIST_FIND_FOLDERS: 'playlist:find-folders',
+  PLAYLIST_RESTORE_FOLDERS: 'playlist:restore-folders',
 
   CONFIG_SET_TRAY_ENABLED: 'config:set-tray-enabled',
   CONFIG_SET_KILL_LWE_ON_QUIT: 'config:set-kill-lwe-on-quit',

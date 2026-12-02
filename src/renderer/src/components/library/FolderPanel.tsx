@@ -1,4 +1,4 @@
-import { Eraser, Folder, FolderOpen, FolderPlus, ChevronRight, Upload } from 'lucide-react'
+import { Eraser, Folder, FolderOpen, FolderPlus, ChevronRight, Loader2, Upload } from 'lucide-react'
 import clsx from 'clsx'
 import { childFolders } from '@shared/folderTree'
 import InlineNameInput from '../common/InlineNameInput'
@@ -58,6 +58,7 @@ export default function FolderPanel({ tree, folderCounts, unsortedCount, onDrop:
     startCreatingFolder,
     toggleFolderOpen,
     selectFolder,
+    importing,
     handleImportWEConfig,
     handleCleanupFolders,
     handleRename,
@@ -132,10 +133,11 @@ export default function FolderPanel({ tree, folderCounts, unsortedCount, onDrop:
         <div className="flex gap-1">
           <button
             onClick={() => void handleImportWEConfig()}
+            disabled={importing}
             title={t('library.importConfig')}
-            className="rounded p-0.5 text-gray-600 hover:text-gray-300"
+            className="rounded p-0.5 text-gray-600 hover:text-gray-300 disabled:opacity-50"
           >
-            <Upload size={12} />
+            {importing ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
           </button>
           <button
             onClick={() => void handleCleanupFolders()}

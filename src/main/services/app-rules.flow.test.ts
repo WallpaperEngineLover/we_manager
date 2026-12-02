@@ -196,6 +196,63 @@ describe('importing Wallpaper Engine rules', () => {
     expect(service.importWEAppRules('/nope.json')).toEqual({ imported: 0, skipped: 0 })
   })
 
+  it('loads the playlist the import made for a name, not an older one called the same', async () => {
+    h.playlists = [{ id: 'old', title: 'Night' }]
+    const service = await start([])
+    const file = configFile({
+      a: { general: { user: { apprules: [{ executable: 'code', condition: 'run', action: 'loadplaylist', file: 'Night' }] } } }
+    })
+    service.importWEAppRules(file, new Map([['Night', 'new']]))
+    expect(service.getAppRules().map((r) => r.action)).toEqual([{ type: 'playlist', playlistId: 'new' }])
+  })
+
+  const playlistRules = () =>
+    configFile({
+      a: { general: { user: { apprules: [
+        { executable: 'code', condition: 'run', action: 'loadplaylist', file: 'Night' },
+        { executable: 'game.exe', condition: 'run', action: 'stop' }
+      ] } } }
+    })
+
+  it('points a rule at the new copy of its playlist instead of adding a second one', async () => {
+    h.playlists = [{ id: 'one', title: 'Night' }]
+    const service = await start([])
+    const file = playlistRules()
+    service.importWEAppRules(file, new Map([['Night', 'one']]))
+    h.playlists.push({ id: 'two', title: 'Night (2)' })
+    expect(service.importWEAppRules(file, new Map([['Night', 'two']]))).toEqual({ imported: 0, skipped: 0 })
+    expect(service.getAppRules().map((r) => r.action)).toEqual([{ type: 'playlist', playlistId: 'two' }, { type: 'stop' }])
+  })
+
+  const loads = (playlistId: string) => rule({ id: playlistId, condition: { type: 'process', names: ['code'] }, screen: '*', action: { type: 'playlist', playlistId } })
+
+  it('never changes a rule the user made', async () => {
+    h.playlists = [{ id: 'own', title: 'Night' }, { id: 'new', title: 'Night (2)' }]
+    h.stored = { rules: [{ ...loads('own'), condition: { type: 'process', names: ['code'] } }] }
+    const service = await start(h.stored.rules as never)
+    const before = structuredClone(service.getAppRules())
+    expect(service.importWEAppRules(playlistRules(), new Map([['Night', 'new']]), 'playlist')).toEqual({ imported: 0, skipped: 1 })
+    expect(service.getAppRules()).toEqual(before)
+  })
+
+  it('leaves an imported rule alone once the user changed what it loads', async () => {
+    h.playlists = [{ id: 'one', title: 'Night' }, { id: 'day', title: 'Day' }]
+    const service = await start([])
+    service.importWEAppRules(playlistRules(), new Map([['Night', 'one']]), 'playlist')
+    const [made] = service.getAppRules()
+    service.saveAppRule({ ...made, action: { type: 'playlist', playlistId: 'day' } })
+    h.playlists.push({ id: 'two', title: 'Night (2)' })
+    expect(service.importWEAppRules(playlistRules(), new Map([['Night', 'two']]), 'playlist')).toEqual({ imported: 0, skipped: 1 })
+    expect(service.getAppRules().map((r) => r.action)).toEqual([{ type: 'playlist', playlistId: 'day' }])
+  })
+
+  it('can take only the rules that load a playlist', async () => {
+    h.playlists = [{ id: 'one', title: 'Night' }]
+    const service = await start([])
+    expect(service.importWEAppRules(playlistRules(), new Map(), 'playlist').imported).toBe(1)
+    expect(service.getAppRules().map((r) => r.action.type)).toEqual(['playlist'])
+  })
+
   it('takes the profile with the most rules and does not import twice', async () => {
     h.wallpapers['123'] = { localPath: '/lib/123' }
     h.playlists = [{ id: 'pl-1', title: 'Night' }]

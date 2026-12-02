@@ -23,6 +23,10 @@ import { getWallpaper } from './library.service'
 import { actionScreens, runAction, runScreenAction } from './rule-actions.service'
 import { sendToRenderer } from '../utils/notifyWindow'
 import { isInsideDir } from '../utils/contained'
+import { parseProjectText } from '../utils/projectJson'
+import { isNumberedCopy } from '@shared/playlistFile'
+import { weAppRules } from '@shared/weConfig'
+import { workshopIdOf } from './library-match'
 
 interface AppRuleStore {
   rules: AppRule[]
@@ -85,31 +89,33 @@ function sameAction(a: AppRule, b: AppRule): boolean {
   return a.screen === b.screen && JSON.stringify(a.action) === JSON.stringify(b.action)
 }
 
-export function importWEAppRules(configPath: string): { imported: number; skipped: number } {
-  let raw: unknown
+export function importWEAppRules(
+  configPath: string,
+  playlistIds: ReadonlyMap<string, string> = new Map(),
+  only?: AppRule['action']['type']
+): { imported: number; skipped: number } {
+  let raw: unknown[]
   try {
-    const data: unknown = JSON.parse(fs.readFileSync(configPath, 'utf8'))
-    let best: unknown[] = []
-    for (const profile of Object.values(data && typeof data === 'object' ? (data as Record<string, unknown>) : {})) {
-      const general = (profile as { general?: { user?: { apprules?: unknown } } } | null)?.general
-      const rules = general?.user?.apprules
-      if (Array.isArray(rules) && rules.length > best.length) best = rules
-    }
-    raw = best
+    raw = weAppRules(parseProjectText(fs.readFileSync(configPath, 'utf8')))
   } catch {
     return { imported: 0, skipped: 0 }
   }
 
   const playlists = getAllPlaylists()
   const profiles = getProfiles()
+  const weNames = new Map<string, string>()
   const { rules, skipped } = convertWeAppRules(
     raw,
     {
       wallpaperIdFromPath: (file) => {
-        const id = /\/431960\/(\d+)\//.exec(file.replace(/\\/g, '/'))?.[1]
+        const id = workshopIdOf({ file })
         return id !== undefined && getWallpaper(id) ? id : undefined
       },
-      playlistIdByName: (name) => playlists.find((p) => p.title === name)?.id,
+      playlistIdByName: (name) => {
+        const id = playlistIds.get(name) ?? playlists.find((p) => p.title === name)?.id
+        if (id) weNames.set(id, name)
+        return id
+      },
       profileIdByName: (name) => profiles.find((p) => p.name === name)?.id
     },
     '*'
@@ -117,14 +123,42 @@ export function importWEAppRules(configPath: string): { imported: number; skippe
 
   const key = (rule: Omit<AppRule, 'id'>): string => JSON.stringify([rule.condition, rule.action, rule.screen])
   const known = new Set(rulesCache.map(key))
+  const titles = new Map(playlists.map((p) => [p.id, p.title]))
   let imported = 0
+  let kept = 0
   for (const rule of rules) {
+    if (only && rule.action.type !== only) continue
     if (known.has(key(rule))) continue
     known.add(key(rule))
-    saveAppRule(rule)
-    imported++
+    if (rule.action.type !== 'playlist') {
+      saveAppRule(rule)
+      imported++
+      continue
+    }
+    const weImport = { name: weNames.get(rule.action.playlistId) ?? '', playlistId: rule.action.playlistId }
+    const rivals = rulesForPlaylist(rule, weImport.name, titles)
+    // a playlist imported again gets a number, the rule an import made for it follows unless the user changed what it loads
+    const earlier = rivals.find((r) => r.action.type === 'playlist' && r.weImport?.playlistId === r.action.playlistId)
+    if (earlier) {
+      saveAppRule({ ...earlier, action: rule.action, weImport })
+    } else if (rivals.length > 0) {
+      kept++
+    } else {
+      saveAppRule({ ...rule, weImport })
+      imported++
+    }
   }
-  return { imported, skipped: skipped.length }
+  return { imported, skipped: skipped.length + kept }
+}
+
+function rulesForPlaylist(rule: Omit<AppRule, 'id'>, name: string, titles: ReadonlyMap<string, string>): AppRule[] {
+  const when = JSON.stringify([rule.condition, rule.screen])
+  return rulesCache.filter(
+    (r) =>
+      r.action.type === 'playlist' &&
+      JSON.stringify([r.condition, r.screen]) === when &&
+      (r.weImport?.name === name || isNumberedCopy(titles.get(r.action.playlistId) ?? '', name))
+  )
 }
 
 export function deleteAppRule(id: string): void {

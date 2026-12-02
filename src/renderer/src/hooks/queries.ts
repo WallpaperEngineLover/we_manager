@@ -186,3 +186,22 @@ export function useUpdateStatus() {
     staleTime: Infinity
   }).data
 }
+
+export function useFolderPlaylists(enabled = true) {
+  const { data } = useQuery({
+    queryKey: ['folder-playlists'],
+    queryFn: () => window.electronAPI.playlist.findFolderPlaylists(),
+    staleTime: 0,
+    enabled
+  })
+  return data ?? []
+}
+
+const CHANGED_BY_CONFIG = ['playlists', 'folders', 'folder-playlists', 'library', 'library-tags', 'app-rules']
+
+export function useInvalidateAfterConfigImport() {
+  const queryClient = useQueryClient()
+  return () => {
+    for (const key of CHANGED_BY_CONFIG) void queryClient.invalidateQueries({ queryKey: [key] })
+  }
+}

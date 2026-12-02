@@ -5,6 +5,8 @@ import GnomeExtensionNotice from './GnomeExtensionNotice'
 import GraphicsNotice from './GraphicsNotice'
 import SteamCheckNotice from './SteamCheckNotice'
 import BackupNotice from './BackupNotice'
+import FolderPlaylistsNotice from './FolderPlaylistsNotice'
+import ConfigImportReport from '../playlist/ConfigImportReport'
 import WorkshopLockNotice from './WorkshopLockNotice'
 import UpdateNotice from '../updates/UpdateNotice'
 import UpdatePrompt from '../updates/UpdatePrompt'
@@ -52,6 +54,7 @@ export function Notices() {
       <SteamCheckNotice />
       <WorkshopLockNotice />
       <BackupNotice />
+      <FolderPlaylistsNotice />
       <UpdateNotice />
       <QuickOptimizeNotice />
       <BackgroundOptimizeNotice />
@@ -69,6 +72,7 @@ export function Overlays() {
       <PublishHost />
       <DeleteUploadsHost />
       <ChooseUploadHost />
+      <ConfigImportReport />
     </>
   )
 }

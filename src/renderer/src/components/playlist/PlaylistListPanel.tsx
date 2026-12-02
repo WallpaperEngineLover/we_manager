@@ -1,11 +1,16 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ListVideo, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Download, ListVideo, Pencil, Plus, Trash2, Upload } from 'lucide-react'
 import clsx from 'clsx'
+import { ContextMenu, MenuItem } from '../common/ContextMenu'
 import InlineNameInput from '../common/InlineNameInput'
 import ResizableWidth from '../common/ResizableWidth'
 import { Reorderable, type useReorder } from '../common/Reorderable'
+import { PLAYLIST_ORDER } from '../../hooks/useOrderedPlaylists'
 import type { usePlaybackStates, usePlaylists } from '../../hooks/queries'
+import type { PlaylistFileKind } from '@shared/playlistFile'
+import PlaylistImportReport from './PlaylistImportReport'
+import { usePlaylistTransfer } from './usePlaylistTransfer'
 import { t } from '../../i18n'
 
 interface Props {
@@ -28,6 +33,13 @@ export default function PlaylistListPanel({
   const [newTitle, setNewTitle] = useState('')
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
+  const [exportMenu, setExportMenu] = useState<{ x: number; y: number; id: string } | null>(null)
+  const transfer = usePlaylistTransfer(setActivePlaylistId)
+
+  function chooseExport(format: PlaylistFileKind) {
+    if (exportMenu) void transfer.exportFile(exportMenu.id, format)
+    setExportMenu(null)
+  }
 
   function invalidatePlaylists() {
     void queryClient.invalidateQueries({ queryKey: ['playlists'] })
@@ -70,16 +82,25 @@ export default function PlaylistListPanel({
         <span className="text-[10px] font-semibold uppercase tracking-wide text-gray-600">
           {t('nav.playlists')}
         </span>
-        <button
-          onClick={() => {
-            setCreating(true)
-            setNewTitle('')
-          }}
-          title={t('playlist.create')}
-          className="rounded p-0.5 text-gray-600 hover:text-gray-300"
-        >
-          <Plus size={14} />
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => void transfer.importFile()}
+            title={t('playlist.import')}
+            className="rounded p-0.5 text-gray-600 hover:text-gray-300"
+          >
+            <Download size={13} />
+          </button>
+          <button
+            onClick={() => {
+              setCreating(true)
+              setNewTitle('')
+            }}
+            title={t('playlist.create')}
+            className="rounded p-0.5 text-gray-600 hover:text-gray-300"
+          >
+            <Plus size={14} />
+          </button>
+        </div>
       </div>
 
       {creating && (
@@ -105,7 +126,7 @@ export default function PlaylistListPanel({
       {playlists.map((p) => (
         <Reorderable
           key={p.id}
-          group="we-playlist-order"
+          group={PLAYLIST_ORDER}
           id={p.id}
           onMove={playlistOrder.move}
           disabled={renamingId === p.id}
@@ -152,6 +173,16 @@ export default function PlaylistListPanel({
           <span
             onClick={(e) => {
               e.stopPropagation()
+              setExportMenu({ x: e.clientX, y: e.clientY, id: p.id })
+            }}
+            title={t('playlist.export')}
+            className="hidden rounded p-0.5 text-gray-600 hover:text-gray-300 group-hover:block"
+          >
+            <Upload size={11} />
+          </span>
+          <span
+            onClick={(e) => {
+              e.stopPropagation()
               void handleDelete(p.id, p.title)
             }}
             className="hidden rounded p-0.5 text-gray-600 hover:text-red-400 group-hover:block"
@@ -161,6 +192,14 @@ export default function PlaylistListPanel({
         </button>
         </Reorderable>
       ))}
+
+      {exportMenu && (
+        <ContextMenu x={exportMenu.x} y={exportMenu.y} onClose={() => { setExportMenu(null) }}>
+          <MenuItem onClick={() => { chooseExport('we-manager') }}>{t('playlist.exportOwn')}</MenuItem>
+          <MenuItem onClick={() => { chooseExport('wallpaper-engine') }}>{t('playlist.exportWe')}</MenuItem>
+        </ContextMenu>
+      )}
+      {transfer.report && <PlaylistImportReport report={transfer.report} onClose={transfer.closeReport} />}
     </div>
     </ResizableWidth>
   )

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CodedError, errorCodes, errorText, hasErrorCode, withIpcErrorCode } from './ipcError'
+import { CodedError, errorCodes, errorText, hasErrorCode, ipcMessage, withIpcErrorCode } from './ipcError'
 
 const flattened = (err: Error): Error => new Error(`Error invoking remote method 'workshop:query': Error: ${err.message}`)
 
@@ -37,6 +37,11 @@ describe('error text', () => {
     expect(errorText(err)).toBe("Error invoking remote method 'workshop:query': Error: Steam not running")
     expect(hasErrorCode(err, 'steam-unavailable')).toBe(true)
     expect(hasErrorCode(err, 'throttled')).toBe(false)
+  })
+
+  it('can drop the wrapping of a rejected handler', () => {
+    expect(ipcMessage(flattened(new Error('Not a playlist file.')))).toBe('Not a playlist file.')
+    expect(ipcMessage('boom')).toBe('boom')
   })
 
   it('reads plain errors and non-errors', () => {

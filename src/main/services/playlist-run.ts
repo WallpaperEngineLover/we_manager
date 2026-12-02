@@ -106,6 +106,9 @@ export async function showCurrent(player: Player, playlist: Playlist, picked?: s
   emitState()
 }
 
+// a longer delay overflows and fires at once
+const MAX_TIMER_MS = 2 ** 31 - 1
+
 // covers engine startup/hotswap time
 const VIDEO_END_GRACE_SEC = 2
 
@@ -142,7 +145,7 @@ export function scheduleNext(player: Player, stale: Playlist): void {
   const arm = (sec: number): void => {
     player.timer = setTimeout(() => {
       void advance(player)
-    }, sec * 1000)
+    }, Math.min(sec * 1000, MAX_TIMER_MS))
   }
 
   if (!playlist.settings.finishVideos || !wallpaperId) {

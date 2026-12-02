@@ -207,7 +207,7 @@ export {
 } from './library-records'
 export { deriveRatingFromTags, normalizeRating, normalizeType, readProjectJson, stricterRating } from './library-meta'
 export { getWallpaper } from './library-store'
-export { getAllFolders, createFolder, renameFolder, deleteFolder, addItemsToFolder, removeItemsFromFolder, cleanupFolders, importWEConfig } from './library-folders'
+export { getAllFolders, createFolder, renameFolder, deleteFolder, deleteFolders, addItemsToFolder, removeItemsFromFolder, cleanupFolders, importWEConfig } from './library-folders'
 export { checkUnavailableWallpapers } from './library-unavailable'
 export { backfillResolutions, onHdrDetected, queueHdrCheck } from './library-backfill'
 export { getDirSizeAsync, sizeRepairs } from './library-disk'

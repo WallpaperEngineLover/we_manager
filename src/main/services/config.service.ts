@@ -4,6 +4,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { app } from 'electron'
 import { WE_APP_ID } from '@shared/constants'
+import { newWeConfig } from '@shared/weConfig'
 import { normalizeAppearance, type Appearance } from '@shared/appearance'
 import { normalizeCardBorders, type CardBorders } from '@shared/cardBorders'
 import { normalizeCardBadges, type CardBadges } from '@shared/cardBadges'
@@ -557,7 +558,7 @@ export function setLweCmakeArgs(args: string | null): void {
   store.set('lweCmakeArgs', args?.trim() || null)
 }
 
-function getWeConfigPath(): string {
+export function getWeConfigPath(): string {
   return path.join(app.getPath('userData'), 'we-config.json')
 }
 
@@ -585,15 +586,7 @@ export function importWEConfigFile(sourcePath: string): string {
 
 export function createFreshConfig(): string {
   const destPath = getWeConfigPath()
-  const skeleton = {
-    '~': {
-      general: {
-        browser: { folders: [] },
-        playlists: []
-      }
-    }
-  }
-  writeFileAtomicSync(destPath, JSON.stringify(skeleton, null, '\t'))
+  writeFileAtomicSync(destPath, JSON.stringify(newWeConfig(), null, '\t'))
   console.log(`[Config] Created fresh config at ${destPath}`)
   return destPath
 }

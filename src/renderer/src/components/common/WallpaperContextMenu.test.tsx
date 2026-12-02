@@ -44,6 +44,7 @@ beforeEach(() => {
     config: { get: { isBackupConfigured: true, extraLibraries: [{ path: '/other', name: 'Other' }], splitScreens: {} } },
     wallpaper: { getTargets: ['*'] },
     folders: { getAll: [] },
+    playlist: { getAll: [], addItems: undefined },
     steam: { getFavoriteIds: [], getVotedIds: [], getDislikedIds: [] },
     workshopLock: { get: { locked: false } },
     shell: { openPaths: undefined }
@@ -109,6 +110,28 @@ describe('what the menu offers', () => {
     expect(item('menu.browseCreator')).toBeTruthy()
     const local = open([wp('9', { source: 'local', id: 'folder' })])
     expect(local.container.textContent).toContain(t('menu.copyIds'))
+  })
+})
+
+describe('adding the selection to a playlist', () => {
+  it('lists the playlists and adds every selected wallpaper', async () => {
+    localStorage.setItem('we-playlist-order', JSON.stringify(['b', 'a']))
+    fake.api.playlist.getAll.mockResolvedValue([{ id: 'a', title: 'Alpha', items: [] }, { id: 'b', title: 'Beta', items: [] }])
+    const { onClose } = open([wp('1'), wp('2')])
+    fireEvent.click(screen.getByText(t('playlist.addSelection')))
+    const beta = await screen.findByText('Beta')
+    expect(beta.compareDocumentPosition(screen.getByText('Alpha')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(beta)
+    expect(onClose).toHaveBeenCalled()
+    await waitFor(() => { expect(screen.getByText(t('playlist.addedTo', { title: 'Beta' }))).toBeTruthy() })
+    expect(fake.api.playlist.addItems).toHaveBeenCalledWith('b', ['1', '2'])
+    localStorage.clear()
+  })
+
+  it('says so when there is no playlist yet', () => {
+    open([wp('1')])
+    fireEvent.click(screen.getByText(t('playlist.addSelection')))
+    expect(screen.getByText(t('playlist.noPlaylists'))).toBeTruthy()
   })
 })
 

@@ -1,18 +1,11 @@
 import { openStore } from '../utils/safeStore'
 import { randomUUID } from 'crypto'
 import type { Playlist, PlaylistItem, PlaylistSettings } from '@shared/types'
+import { DEFAULT_PLAYLIST_SETTINGS, uniqueTitle } from '@shared/playlistFile'
 import { findAndMutate } from '../utils/collections'
 
 interface PlaylistStore {
   playlists: Playlist[]
-}
-
-const DEFAULT_SETTINGS: PlaylistSettings = {
-  randomize: false,
-  sortBy: 'manual',
-  defaultDurationSec: 600,
-  finishVideos: false,
-  defaultVolume: 100
 }
 
 const store = openStore<PlaylistStore>({
@@ -38,20 +31,22 @@ export function getPlaylist(id: string): Playlist | null {
   return store.get('playlists').find((p) => p.id === id) ?? null
 }
 
-export function createPlaylist(title: string): Playlist {
+function insertPlaylist(title: string, settings: PlaylistSettings, items: PlaylistItem[]): Playlist {
   const now = Date.now()
-  const playlist: Playlist = {
-    id: randomUUID(),
-    title,
-    items: [],
-    settings: { ...DEFAULT_SETTINGS },
-    createdAt: now,
-    updatedAt: now
-  }
+  const playlist: Playlist = { id: randomUUID(), title, items, settings, createdAt: now, updatedAt: now }
   const playlists = store.get('playlists')
   playlists.push(playlist)
   store.set('playlists', playlists)
   return playlist
+}
+
+export function createPlaylist(title: string): Playlist {
+  return insertPlaylist(title, { ...DEFAULT_PLAYLIST_SETTINGS }, [])
+}
+
+export function addPlaylist(title: string, settings: PlaylistSettings, items: PlaylistItem[]): Playlist {
+  const taken = new Set(store.get('playlists').map((p) => p.title))
+  return insertPlaylist(uniqueTitle(title, taken), settings, items)
 }
 
 export function renamePlaylist(id: string, title: string): Playlist | null {

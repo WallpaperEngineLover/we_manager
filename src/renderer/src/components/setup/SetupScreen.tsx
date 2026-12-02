@@ -4,7 +4,10 @@ import { FolderOpen, Check, Upload, FilePlus, Loader2, ArrowRight } from 'lucide
 import { t, tn } from '../../i18n'
 import LanguageSelect from '../settings/LanguageSelect'
 import UpdateCheckChoices from '../updates/UpdateCheckChoices'
+import ConfigImportReport from '../playlist/ConfigImportReport'
+import { useWeConfigImport } from '../../hooks/useWeConfigImport'
 import { UPDATE_STATUS_KEY, useUpdateStatus } from '../../hooks/queries'
+import { ipcMessage } from '@shared/ipcError'
 
 interface SetupScreenProps {
   defaultPath: string
@@ -21,6 +24,7 @@ export default function SetupScreen({ defaultPath, onComplete }: SetupScreenProp
   const updateStatus = useUpdateStatus()
   const showEngineCheck = updateStatus?.engineInstall !== 'bundled'
   const queryClient = useQueryClient()
+  const weImport = useWeConfigImport()
 
   async function handleBrowse() {
     const picked = await window.electronAPI.config.pickFolder()
@@ -38,15 +42,11 @@ export default function SetupScreen({ defaultPath, onComplete }: SetupScreenProp
     setImporting(true)
     setImportResult(null)
     try {
-      const filePath = await window.electronAPI.config.pickFile()
-      if (!filePath) {
-        setImporting(false)
-        return
-      }
-      const result = await window.electronAPI.config.importWE(filePath)
+      const result = await weImport.pickAndImport()
+      if (!result) return
       setImportResult(t('setup.imported', { folders: result.folders, playlists: result.playlists }))
     } catch (err) {
-      setImportResult(t('setup.importFailed', { error: (err as Error).message }))
+      setImportResult(t('setup.importFailed', { error: ipcMessage(err) }))
     } finally {
       setImporting(false)
     }
@@ -153,7 +153,11 @@ export default function SetupScreen({ defaultPath, onComplete }: SetupScreenProp
                 disabled={importing}
                 className="flex items-center gap-3 rounded-lg border border-fg/10 px-4 py-3 text-left transition-colors hover:bg-fg/5 disabled:opacity-50"
               >
-                <Upload size={20} className="text-accent-400" />
+                {importing ? (
+                  <Loader2 size={20} className="animate-spin text-accent-400" />
+                ) : (
+                  <Upload size={20} className="text-accent-400" />
+                )}
                 <div>
                   <p className="text-sm font-medium text-gray-200">
                     {t('setup.importExisting')}
@@ -201,6 +205,7 @@ export default function SetupScreen({ defaultPath, onComplete }: SetupScreenProp
           </>
         )}
       </div>
+      <ConfigImportReport />
     </div>
   )
 }

@@ -1,3 +1,5 @@
+import * as os from 'os'
+import * as path from 'path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { IpcChannels } from '@shared/ipc-channels'
 
@@ -31,6 +33,7 @@ vi.mock('../services/backup.service', async () => (await import('../test-utils/a
 vi.mock('../services/workshop-verify.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/library-transfer.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/playlist.service', async () => (await import('../test-utils/autoMock')).auto())
+vi.mock('../services/playlist-transfer.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/app-rules.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/profile.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/rule-actions.service', async () => (await import('../test-utils/autoMock')).auto())
@@ -60,6 +63,7 @@ const backup = await import('../services/backup.service')
 const verify = await import('../services/workshop-verify.service')
 const transfer = await import('../services/library-transfer.service')
 const playlists = await import('../services/playlist.service')
+const playlistTransfer = await import('../services/playlist-transfer.service')
 const appRules = await import('../services/app-rules.service')
 const profiles = await import('../services/profile.service')
 const ruleActions = await import('../services/rule-actions.service')
@@ -235,6 +239,35 @@ describe('playlist handlers', () => {
     expect(playlists.deletePlaylist).toHaveBeenCalledWith('p')
   })
 
+  it('restores playlists from the saved config', async () => {
+    spy(playlistTransfer.restoreFolderPlaylists).mockReturnValue('restored')
+    spy(config.getWeConfigPath).mockReturnValue('/saved.json')
+    await expect(call(IpcChannels.PLAYLIST_RESTORE_FOLDERS, true)).resolves.toBe('restored')
+    expect(playlistTransfer.restoreFolderPlaylists).toHaveBeenCalledWith('/saved.json', true)
+  })
+
+  it('imports the file picked in the dialog', async () => {
+    spy(playlistTransfer.importPlaylistFile).mockReturnValue('report')
+    el.open.mockResolvedValueOnce({ canceled: false, filePaths: ['/p.json'] })
+    await expect(call(IpcChannels.PLAYLIST_IMPORT_FILE)).resolves.toBe('report')
+    expect(playlistTransfer.importPlaylistFile).toHaveBeenCalledWith('/p.json')
+    el.open.mockResolvedValueOnce({ canceled: true, filePaths: [] })
+    await expect(call(IpcChannels.PLAYLIST_IMPORT_FILE)).resolves.toBeNull()
+  })
+
+  it('exports to the file picked, under a safe default name', async () => {
+    spy(playlists.getPlaylist).mockReturnValue({ id: 'p', title: '../a/b' })
+    spy(playlistTransfer.exportPlaylist).mockReturnValue('done')
+    el.save.mockResolvedValueOnce({ canceled: false, filePath: '/out.json' })
+    await expect(call(IpcChannels.PLAYLIST_EXPORT_FILE, 'p', 'we-manager')).resolves.toBe('done')
+    expect(playlistTransfer.exportPlaylist).toHaveBeenCalledWith('p', 'we-manager', '/out.json')
+    expect((el.save.mock.calls.at(-1)![1] as { defaultPath: string }).defaultPath).toBe(path.join(os.homedir(), '_a_b.json'))
+    el.save.mockResolvedValueOnce({ canceled: true })
+    await expect(call(IpcChannels.PLAYLIST_EXPORT_FILE, 'p', 'wallpaper-engine')).resolves.toBeNull()
+    spy(playlists.getPlaylist).mockReturnValue(null)
+    await expect(call(IpcChannels.PLAYLIST_EXPORT_FILE, 'x', 'we-manager')).resolves.toBeNull()
+  })
+
   it.each([
     [IpcChannels.PLAYLIST_UPDATE_SETTINGS, 'updatePlaylistSettings', ['p', { randomize: true }]],
     [IpcChannels.PLAYLIST_ADD_ITEMS, 'addItemsToPlaylist', ['p', ['1']]],
@@ -276,12 +309,10 @@ describe('folder handlers', () => {
     await call(IpcChannels.FOLDERS_RENAME, 'f', 'N')
     await call(IpcChannels.FOLDERS_ADD_ITEMS, 'f', ['1'])
     await call(IpcChannels.FOLDERS_REMOVE_ITEMS, 'f', ['1'])
-    await call(IpcChannels.FOLDERS_IMPORT_WE_CONFIG, '/c.json')
     expect(library.createFolder).toHaveBeenCalledWith('T', 'parent')
     expect(library.renameFolder).toHaveBeenCalledWith('f', 'N')
     expect(library.addItemsToFolder).toHaveBeenCalledWith('f', ['1'])
     expect(library.removeItemsFromFolder).toHaveBeenCalledWith('f', ['1'])
-    expect(library.importWEConfig).toHaveBeenCalledWith('/c.json')
     await expect(call(IpcChannels.FOLDERS_DELETE, 'f')).resolves.toEqual({ ok: true })
     spy(library.cleanupFolders).mockReturnValue(4)
     await expect(call(IpcChannels.FOLDERS_CLEANUP)).resolves.toEqual({ removed: 4 })

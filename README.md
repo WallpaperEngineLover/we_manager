@@ -8,6 +8,18 @@ app is built around.
 Steam has to be running with Wallpaper Engine (app id 431960) in the library for Workshop browsing, subscribing and
 voting. Without Steam the app still works as a local library manager.
 
+![WE Manager on KDE Plasma with a wallpaper running behind it](docs/screenshots/desktop.webp)
+
+## Screenshots
+
+| Library | Wallpaper settings |
+|---|---|
+| ![The wallpaper library](docs/screenshots/library.webp) | ![Settings of one wallpaper](docs/screenshots/details.webp) |
+| **Playlists** | **Engine settings** |
+| ![A playlist](docs/screenshots/playlists.webp) | ![Engine settings](docs/screenshots/settings.webp) |
+| **First start** | **Wallpaper editor** |
+| ![The first start screen](docs/screenshots/setup.webp) | ![The wallpaper editor of linux-wallpaperengine-kde](docs/screenshots/editor.webp) |
+
 ## Features
 
 **Workshop**
@@ -42,7 +54,8 @@ voting. Without Steam the app still works as a local library manager.
   lets you set title, description, genre tags, age rating, resolution and visibility (private by default) and uploads it
   with progress. Publishing again from the same folder updates the item. It needs Wallpaper Engine on your Steam account.
   `we-manager --publish <folder>` opens the dialog on a folder.
-- Import the folders and playlists of a Wallpaper Engine `config.json`.
+- Import the folders and playlists of a Wallpaper Engine `config.json`, also during first setup.
+- Export a playlist to a file or into a Wallpaper Engine `config.json`, and import either one again.
 - Unreadable settings files are moved aside and the app starts with defaults instead of failing.
 
 **Playback**

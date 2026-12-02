@@ -2,7 +2,10 @@ import * as fs from 'fs'
 import { randomUUID } from 'crypto'
 import type { WallpaperFolder } from '@shared/types'
 import { findAndMutate } from '../utils/collections'
+import { parseProjectText } from '../utils/projectJson'
 import { store } from './library-store'
+import { libraryMatcher, noteUnmatched } from './library-match'
+import { readWeFolders, type IncomingFolder } from '@shared/weConfig'
 
 export function getAllFolders(): WallpaperFolder[] {
   return store.get('folders')
@@ -30,8 +33,7 @@ export function renameFolder(id: string, title: string): WallpaperFolder | null 
   })
 }
 
-export function deleteFolder(id: string): void {
-  const all = store.get('folders')
+function withoutFolder(all: WallpaperFolder[], id: string): WallpaperFolder[] {
   const parentId = all.find((f) => f.id === id)?.parentId
   const folders = all.filter((f) => f.id !== id)
   for (const folder of folders) {
@@ -39,7 +41,15 @@ export function deleteFolder(id: string): void {
     if (parentId) folder.parentId = parentId
     else delete folder.parentId
   }
-  store.set('folders', folders)
+  return folders
+}
+
+export function deleteFolders(ids: string[]): void {
+  store.set('folders', ids.reduce(withoutFolder, store.get('folders')))
+}
+
+export function deleteFolder(id: string): void {
+  deleteFolders([id])
 }
 
 export function addItemsToFolder(folderId: string, itemIds: string[]): WallpaperFolder | null {
@@ -92,59 +102,53 @@ export function cleanupFolders(): number {
   return removed
 }
 
-type JsonRecord = Record<string, unknown>
-
-const asRecord = (v: unknown): JsonRecord | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonRecord) : null)
-const asRecords = (v: unknown): JsonRecord[] => (Array.isArray(v) ? v.map(asRecord).filter((r) => r !== null) : [])
-
-function bestProfile(data: unknown): { folders: JsonRecord[]; playlists: JsonRecord[] } {
-  let best = { folders: [] as JsonRecord[], playlists: [] as JsonRecord[] }
-  for (const profile of Object.values(asRecord(data) ?? {})) {
-    const general = asRecord(asRecord(profile)?.general)
-    if (!general) continue
-    const folders = asRecords(asRecord(general.browser)?.folders)
-    const playlists = asRecords(general.playlists)
-    if (folders.length + playlists.length > best.folders.length + best.playlists.length) best = { folders, playlists }
-  }
-  return best
+export interface FolderImport {
+  folders: number
+  missingIds: string[]
+  unmatched: number
 }
 
-function playlistItemIds(items: unknown): string[] {
-  const ids: string[] = []
-  for (const filePath of Array.isArray(items) ? items : []) {
-    const match = typeof filePath === 'string' ? /\/431960\/(\d+)\//.exec(filePath) : null
-    if (match) ids.push(match[1])
-  }
-  return ids
-}
+export function importWEConfig(configPath: string, replaceable: ReadonlySet<string> = new Set()): FolderImport {
+  const incoming = readWeFolders(parseProjectText(fs.readFileSync(configPath, 'utf8')))
+  const folders = store.get('folders')
+  const match = libraryMatcher(Object.values(store.get('wallpapers')))
+  const filed = new Set(folders.filter((f) => !replaceable.has(f.id)).flatMap((f) => f.items))
+  const result: FolderImport = { folders: 0, missingIds: [], unmatched: 0 }
 
-export function importWEConfig(configPath: string): { folders: number; playlists: number } {
-  const { folders: weFolders, playlists: wePlaylists } = bestProfile(JSON.parse(fs.readFileSync(configPath, 'utf8')) as unknown)
-  const imported: WallpaperFolder[] = []
-  const existingTitles = new Set(store.get('folders').map((f) => f.title))
-  const add = (title: string, items: string[]): void => {
-    imported.push({ id: randomUUID(), title, items })
-    existingTitles.add(title)
+  const folderFor = (title: string, parentId: string | undefined): WallpaperFolder => {
+    const existing = folders.find((f) => !replaceable.has(f.id) && f.title === title && f.parentId === parentId)
+    if (existing) return existing
+    const folder: WallpaperFolder = { id: randomUUID(), title, items: [] }
+    if (parentId) folder.parentId = parentId
+    folders.push(folder)
+    return folder
   }
 
-  for (const f of weFolders) {
-    const title = typeof f.title === 'string' ? f.title : 'Untitled'
-    if (existingTitles.has(title)) continue
-    add(title, Object.keys(asRecord(f.items) ?? {}).filter((k) => /^\d+$/.test(k)))
-  }
-  for (const p of wePlaylists) {
-    const title = typeof p.name === 'string' ? p.name : 'Untitled Playlist'
-    if (existingTitles.has(title)) continue
-    const items = playlistItemIds(p.items)
-    if (items.length > 0) add(title, items)
+  const file = (target: WallpaperFolder, id: string): void => {
+    if (filed.has(id)) return
+    filed.add(id)
+    for (const folder of folders) {
+      if (replaceable.has(folder.id)) folder.items = folder.items.filter((other) => other !== id)
+    }
+    target.items.push(id)
   }
 
-  if (imported.length > 0) {
-    const folders = store.get('folders')
-    folders.push(...imported)
-    store.set('folders', folders)
+  const merge = (sources: IncomingFolder[], parentId?: string): void => {
+    for (const source of sources) {
+      result.folders++
+      const target = folderFor(source.title, parentId)
+      for (const item of source.items) {
+        const known = match(item)
+        if (known) file(target, known)
+        else noteUnmatched(item, result)
+      }
+      merge(source.subfolders, target.id)
+    }
   }
 
-  console.log(`[Library] WE config imported: ${imported.length} folders/playlists from ${weFolders.length} folders + ${wePlaylists.length} playlists`)
-  return { folders: weFolders.length, playlists: wePlaylists.length }
+  merge(incoming)
+  if (result.folders > 0) store.set('folders', folders)
+
+  console.log(`[Library] WE config imported: ${result.folders} folders`)
+  return result
 }

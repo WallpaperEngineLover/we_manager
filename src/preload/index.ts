@@ -75,6 +75,7 @@ import type {
   StaleAcfClearResult,
   UpdateTarget
 } from '../shared/types'
+import type { FolderPlaylist, FolderRestore, PlaylistExportResult, PlaylistFileKind, PlaylistImportResult } from '../shared/playlistFile'
 
 import type { EditorCommand, EditUploadResult } from '../shared/editorCommand'
 import type { PublishInspection, PublishProgress, PublishRequest, PublishResult } from '../shared/workshop-publish'
@@ -210,7 +211,13 @@ const api = {
       ipcRenderer.invoke(IpcChannels.CONFIG_PICK_FILE),
     importWE: (
       sourcePath: string
-    ): Promise<{ folders: number; playlists: number; appRules: { imported: number; skipped: number }; configPath: string }> =>
+    ): Promise<{
+      folders: number
+      playlists: number
+      report: PlaylistImportResult
+      appRules: { imported: number; skipped: number }
+      configPath: string
+    }> =>
       ipcRenderer.invoke(IpcChannels.CONFIG_IMPORT_WE, sourcePath),
     createFresh: (): Promise<{ configPath: string }> =>
       ipcRenderer.invoke(IpcChannels.CONFIG_CREATE_FRESH),
@@ -266,6 +273,12 @@ const api = {
   },
 
   playlist: {
+    findFolderPlaylists: (): Promise<FolderPlaylist[]> => ipcRenderer.invoke(IpcChannels.PLAYLIST_FIND_FOLDERS),
+    restoreFolderPlaylists: (removeFolders: boolean): Promise<FolderRestore> =>
+      ipcRenderer.invoke(IpcChannels.PLAYLIST_RESTORE_FOLDERS, removeFolders),
+    importFile: (): Promise<PlaylistImportResult | null> => ipcRenderer.invoke(IpcChannels.PLAYLIST_IMPORT_FILE),
+    exportFile: (id: string, format: PlaylistFileKind): Promise<PlaylistExportResult | null> =>
+      ipcRenderer.invoke(IpcChannels.PLAYLIST_EXPORT_FILE, id, format),
     getAll: (): Promise<Playlist[]> => ipcRenderer.invoke(IpcChannels.PLAYLIST_GET_ALL),
     getOne: (id: string): Promise<Playlist | null> =>
       ipcRenderer.invoke(IpcChannels.PLAYLIST_GET_ONE, id),
@@ -320,8 +333,6 @@ const api = {
       ipcRenderer.invoke(IpcChannels.FOLDERS_ADD_ITEMS, folderId, itemIds),
     removeItems: (folderId: string, itemIds: string[]): Promise<WallpaperFolder | null> =>
       ipcRenderer.invoke(IpcChannels.FOLDERS_REMOVE_ITEMS, folderId, itemIds),
-    importWEConfig: (configPath: string): Promise<{ folders: number; playlists: number }> =>
-      ipcRenderer.invoke(IpcChannels.FOLDERS_IMPORT_WE_CONFIG, configPath),
     cleanup: (): Promise<{ removed: number }> =>
       ipcRenderer.invoke(IpcChannels.FOLDERS_CLEANUP)
   },
