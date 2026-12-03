@@ -1,6 +1,6 @@
 {
   "name": "we-manager",
-  "version": "0.9.11",
+  "version": "0.9.12",
   "type": "module",
   "description": "Wallpaper Engine workshop manager",
   "desktopName": "we-manager.desktop",
