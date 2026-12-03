@@ -125,6 +125,17 @@ describe('simple setters', () => {
     await call(IpcChannels.CONFIG_SET_DISABLED_SCREENS, ['DP-1', 5])
     expect(cfg.setDisabledScreens).toHaveBeenCalledWith(['DP-1'])
   })
+
+  it('keeps a screen name as the play screen and anything else as none', async () => {
+    await call(IpcChannels.CONFIG_SET_PLAY_SCREEN_DEFAULT, 'DP-2')
+    expect(cfg.setPlayScreenDefault).toHaveBeenLastCalledWith('DP-2')
+    await call(IpcChannels.CONFIG_SET_PLAY_SCREEN_DEFAULT, null)
+    expect(cfg.setPlayScreenDefault).toHaveBeenLastCalledWith(null)
+    await call(IpcChannels.CONFIG_SET_PLAY_SCREEN_DEFAULT, 7)
+    expect(cfg.setPlayScreenDefault).toHaveBeenLastCalledWith(null)
+    await call(IpcChannels.CONFIG_SET_PLAY_SCREEN_DEFAULT, '')
+    expect(cfg.setPlayScreenDefault).toHaveBeenLastCalledWith(null)
+  })
 })
 
 describe('tray, autostart and appearance', () => {

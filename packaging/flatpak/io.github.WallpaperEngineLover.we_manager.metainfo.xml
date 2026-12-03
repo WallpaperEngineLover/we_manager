@@ -32,12 +32,12 @@
   </description>
   <screenshots>
     <screenshot type="default">
-      <image type="source" width="1280" height="800">https://raw.githubusercontent.com/WallpaperEngineLover/we_manager/main/packaging/flatpak/screenshots/library.png</image>
+      <image type="source" width="1280" height="800">https://raw.githubusercontent.com/WallpaperEngineLover/we_manager/master/packaging/flatpak/screenshots/library.png</image>
       <caption>The library with folders, filters and the wallpapers on disk</caption>
     </screenshot>
     <screenshot>
-      <image type="source" width="1280" height="800">https://raw.githubusercontent.com/WallpaperEngineLover/we_manager/main/packaging/flatpak/screenshots/settings.png</image>
-      <caption>Appearance settings with themes and accent colors</caption>
+      <image type="source" width="1280" height="800">https://raw.githubusercontent.com/WallpaperEngineLover/we_manager/master/packaging/flatpak/screenshots/settings.png</image>
+      <caption>Engine settings with the installed engine and the wallpaper editor</caption>
     </screenshot>
   </screenshots>
   <branding>

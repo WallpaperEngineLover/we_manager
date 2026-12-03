@@ -2,28 +2,41 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { t } from '../../i18n'
-import PlayScreenPrompt, { askPlayScreen } from './PlayScreenPrompt'
+import PlayScreenPrompt, { askPlayScreen, type PlayScreenAnswer } from './PlayScreenPrompt'
 import SpanScreensPrompt, { askSpanScreens } from './SpanScreensPrompt'
 
 describe('askPlayScreen', () => {
   it('answers with all screens when no prompt is on the page', async () => {
-    await expect(askPlayScreen(['A', 'B'])).resolves.toBe('*')
+    await expect(askPlayScreen(['A', 'B'])).resolves.toEqual({ screen: '*', always: false })
   })
 
   it('shows the dialog and answers with the chosen screen', async () => {
     render(<PlayScreenPrompt />)
-    let answer!: Promise<string | null>
+    let answer!: Promise<PlayScreenAnswer | null>
     act(() => { answer = askPlayScreen(['A', 'B']) })
     const select = screen.getByRole('combobox') as HTMLSelectElement
     fireEvent.change(select, { target: { value: 'B' } })
     fireEvent.click(screen.getByText(t('play.wallpaper')))
-    await expect(answer).resolves.toBe('B')
+    await expect(answer).resolves.toEqual({ screen: 'B', always: false })
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('says when the choice should be kept, and starts unticked every time', async () => {
+    render(<PlayScreenPrompt />)
+    let answer!: Promise<PlayScreenAnswer | null>
+    act(() => { answer = askPlayScreen(['A', 'B']) })
+    fireEvent.click(screen.getByLabelText(t('playScreen.always')))
+    fireEvent.click(screen.getByText(t('play.wallpaper')))
+    await expect(answer).resolves.toEqual({ screen: '*', always: true })
+    act(() => { answer = askPlayScreen(['A', 'B']) })
+    expect((screen.getByLabelText(t('playScreen.always')) as HTMLInputElement).checked).toBe(false)
+    fireEvent.click(screen.getByText(t('play.wallpaper')))
+    await expect(answer).resolves.toEqual({ screen: '*', always: false })
   })
 
   it('answers null when cancelled, by button or Escape', async () => {
     render(<PlayScreenPrompt />)
-    let answer!: Promise<string | null>
+    let answer!: Promise<PlayScreenAnswer | null>
     act(() => { answer = askPlayScreen(['A', 'B']) })
     fireEvent.click(screen.getByText(t('common.cancel')))
     await expect(answer).resolves.toBeNull()
@@ -34,7 +47,7 @@ describe('askPlayScreen', () => {
 
   it('cancels a question that is still open when a new one comes', async () => {
     render(<PlayScreenPrompt />)
-    let first!: Promise<string | null>
+    let first!: Promise<PlayScreenAnswer | null>
     act(() => { first = askPlayScreen(['A', 'B']) })
     act(() => { void askPlayScreen(['C', 'D']) })
     await expect(first).resolves.toBeNull()
@@ -42,11 +55,11 @@ describe('askPlayScreen', () => {
 
   it('answers null for a question that was open when the page went away', async () => {
     const { unmount } = render(<PlayScreenPrompt />)
-    let answer!: Promise<string | null>
+    let answer!: Promise<PlayScreenAnswer | null>
     act(() => { answer = askPlayScreen(['A', 'B']) })
     unmount()
     await expect(answer).resolves.toBeNull()
-    await expect(askPlayScreen(['A'])).resolves.toBe('*')
+    await expect(askPlayScreen(['A'])).resolves.toEqual({ screen: '*', always: false })
   })
 })
 

@@ -6,19 +6,26 @@ import { t } from '../../i18n'
 import ScreenSelect from './ScreenSelect'
 import PromptDialog from './PromptDialog'
 
-let openPrompt: ((targets: ScreenTarget[]) => Promise<ScreenTarget | null>) | null = null
+export interface PlayScreenAnswer {
+  screen: ScreenTarget
+  always: boolean
+}
 
-export function askPlayScreen(targets: ScreenTarget[]): Promise<ScreenTarget | null> {
-  if (!openPrompt) return Promise.resolve(CARD_PLAY_DEFAULT_SCREEN)
+let openPrompt: ((targets: ScreenTarget[]) => Promise<PlayScreenAnswer | null>) | null = null
+
+export function askPlayScreen(targets: ScreenTarget[]): Promise<PlayScreenAnswer | null> {
+  if (!openPrompt) return Promise.resolve({ screen: CARD_PLAY_DEFAULT_SCREEN, always: false })
   return openPrompt(targets)
 }
 
 export default function PlayScreenPrompt() {
   const [value, setValue] = useState<ScreenTarget>(CARD_PLAY_DEFAULT_SCREEN)
-  const { pending, finish } = usePromptHost<[ScreenTarget[]], ScreenTarget, { targets: ScreenTarget[] }>(
+  const [always, setAlways] = useState(false)
+  const { pending, finish } = usePromptHost<[ScreenTarget[]], PlayScreenAnswer, { targets: ScreenTarget[] }>(
     (opener) => { openPrompt = opener },
     (targets) => {
       setValue(CARD_PLAY_DEFAULT_SCREEN)
+      setAlways(false)
       return { targets }
     }
   )
@@ -31,6 +38,10 @@ export default function PlayScreenPrompt() {
       <div className="mt-3">
         <ScreenSelect targets={pending.targets} value={value} onChange={setValue} title={t('playlist.whichScreen')} />
       </div>
+      <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-gray-400">
+        <input type="checkbox" checked={always} onChange={(e) => { setAlways(e.target.checked) }} />
+        {t('playScreen.always')}
+      </label>
       <div className="mt-4 flex justify-end gap-2">
         <button
           type="button"
@@ -42,7 +53,7 @@ export default function PlayScreenPrompt() {
         <button
           type="button"
           autoFocus
-          onClick={() => { finish(value) }}
+          onClick={() => { finish({ screen: value, always }) }}
           className="rounded-lg bg-accent-600 px-3 py-1.5 text-sm text-white hover:bg-accent-500"
         >
           {t('play.wallpaper')}

@@ -1003,6 +1003,10 @@ export const de: Messages = {
   'playlist.importUnmatched_one': 'Für {count} weiteren Eintrag gibt es keinen passenden Hintergrund in deiner Bibliothek, er wurde ausgelassen.',
   'playlist.importUnmatched_other': 'Für {count} weitere Einträge gibt es keinen passenden Hintergrund in deiner Bibliothek, sie wurden ausgelassen.',
   'playlist.whichScreen': 'Auf welchem Bildschirm abspielen',
+  'playScreen.always': 'Immer auf diesem Bildschirm anwenden, nicht mehr fragen',
+  'display.playScreenSet': 'Abspielen nutzt immer {screen}, ohne zu fragen.',
+  'display.playScreenAsk': 'Abspielen fragt, welcher Bildschirm genutzt werden soll. Mit "Nicht mehr fragen" in dieser Frage entfällt sie.',
+  'display.playScreenReset': 'Jedes Mal fragen',
 
   'presets.battery': 'Energiesparen',
   'presets.quality': 'Volle Qualität',

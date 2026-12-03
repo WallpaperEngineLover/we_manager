@@ -107,6 +107,7 @@ export const IpcChannels = {
   CONFIG_SET_DISPLAY_MODE: 'config:set-display-mode',
   CONFIG_RESET_ENGINE_SETTINGS: 'config:reset-engine-settings',
   CONFIG_SET_DISABLED_SCREENS: 'config:set-disabled-screens',
+  CONFIG_SET_PLAY_SCREEN_DEFAULT: 'config:set-play-screen-default',
   LWE_MIRRORED_SCREENS: 'lwe:mirrored-screens',
   LWE_SPAN_SUPPORTED: 'lwe:span-supported',
   CONFIG_SET_STEAM_IDENTITY: 'config:set-steam-identity',

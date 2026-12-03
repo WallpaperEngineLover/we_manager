@@ -1003,6 +1003,10 @@ export const tr: Messages = {
   'playlist.importUnmatched_one': 'Kitaplığınızda karşılığı olmayan {count} başka girdi atlandı.',
   'playlist.importUnmatched_other': 'Kitaplığınızda karşılığı olmayan {count} başka girdi atlandı.',
   'playlist.whichScreen': 'Hangi ekranda oynatılacak',
+  'playScreen.always': 'Her zaman bu ekranda uygula, bir daha sorma',
+  'display.playScreenSet': 'Oynat her zaman {screen} ekranını kullanır, sormadan.',
+  'display.playScreenAsk': 'Oynat hangi ekranın kullanılacağını sorar. Sormaması için bu soruda "bir daha sorma" kutusunu işaretleyin.',
+  'display.playScreenReset': 'Her seferinde sor',
 
   'presets.battery': 'Pil tasarrufu',
   'presets.quality': 'Tam kalite',

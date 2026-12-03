@@ -964,6 +964,10 @@ export const ja: Messages = {
   'playlist.importTitle': 'プレイリストのインポート',
   'playlist.importUnmatched_other': 'ほかの {count} 件はライブラリに該当する壁紙がないため除外しました。',
   'playlist.whichScreen': '再生する画面',
+  'playScreen.always': '常にこの画面に適用し、今後は確認しない',
+  'display.playScreenSet': '再生は常に {screen} を使います(確認なし)。',
+  'display.playScreenAsk': '再生するとどの画面を使うか確認します。その確認で「今後は確認しない」にチェックすると省略できます。',
+  'display.playScreenReset': '毎回確認する',
 
   'presets.battery': '省電力',
   'presets.quality': '最高品質',

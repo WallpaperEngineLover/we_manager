@@ -964,6 +964,10 @@ export const zhTW: Messages = {
   'playlist.importTitle': '匯入播放清單',
   'playlist.importUnmatched_other': '另有 {count} 項在您的媒體庫中沒有對應桌布，已略過。',
   'playlist.whichScreen': '在哪個螢幕播放',
+  'playScreen.always': '一律套用到此螢幕,不再詢問',
+  'display.playScreenSet': '播放一律使用 {screen},不再詢問。',
+  'display.playScreenAsk': '播放時會詢問使用哪個螢幕。在該詢問中勾選「不再詢問」即可略過。',
+  'display.playScreenReset': '每次都詢問',
 
   'presets.battery': '省電',
   'presets.quality': '最高畫質',

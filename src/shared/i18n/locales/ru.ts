@@ -1081,6 +1081,10 @@ export const ru: Messages = {
   'playlist.importUnmatched_one': 'Пропущены другие записи без подходящих обоев в библиотеке: {count}.',
   'playlist.importUnmatched_other': 'Пропущены другие записи без подходящих обоев в библиотеке: {count}.',
   'playlist.whichScreen': 'На каком экране воспроизводить',
+  'playScreen.always': 'Всегда применять на этом экране, больше не спрашивать',
+  'display.playScreenSet': 'Воспроизведение всегда использует {screen} без вопросов.',
+  'display.playScreenAsk': 'Воспроизведение спрашивает, какой экран использовать. Отметьте «больше не спрашивать» в этом вопросе, чтобы пропустить его.',
+  'display.playScreenReset': 'Спрашивать каждый раз',
 
   'presets.battery': 'Экономия батареи',
   'presets.quality': 'Максимальное качество',

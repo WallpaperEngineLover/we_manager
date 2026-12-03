@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { installElectronApi, type FakeElectronApi } from '../test-utils/electronApi'
 import { renderHookWithProviders } from '../test-utils/render'
 
-const prompt = vi.hoisted(() => ({ answer: null as string | null, asked: [] as string[][] }))
+const prompt = vi.hoisted(() => ({ answer: null as { screen: string; always: boolean } | null, asked: [] as string[][] }))
 vi.mock('../components/common/PlayScreenPrompt', () => ({
   askPlayScreen: (targets: string[]) => { prompt.asked.push(targets); return Promise.resolve(prompt.answer) }
 }))
@@ -36,14 +36,49 @@ describe('useApplyWallpaper', () => {
   })
 
   it('asks which screen when there are several, and stops when the question is dismissed', async () => {
-    fake = installElectronApi({ wallpaper: { getTargets: ['*', 'DP-1', 'HDMI-1'] } })
+    fake = installElectronApi({ wallpaper: { getTargets: ['*', 'DP-1', 'HDMI-1'] }, config: { get: { playScreenDefault: null } } })
     const { result } = renderHookWithProviders(() => useApplyWallpaper())
     await act(async () => { await result.current('1') })
     expect(prompt.asked).toEqual([['DP-1', 'HDMI-1']])
     expect(fake.api.wallpaper.apply).not.toHaveBeenCalled()
-    prompt.answer = 'HDMI-1'
+    prompt.answer = { screen: 'HDMI-1', always: false }
     await act(async () => { await result.current('1') })
     expect(fake.api.wallpaper.apply).toHaveBeenCalledWith({ wallpaperId: '1', screen: 'HDMI-1' })
+    expect(fake.api.config.setPlayScreenDefault).not.toHaveBeenCalled()
+  })
+
+  it('remembers the screen when "don\'t ask again" is ticked, and then stops asking', async () => {
+    fake = installElectronApi({ wallpaper: { getTargets: ['*', 'DP-1', 'HDMI-1'] }, config: { get: { playScreenDefault: null } } })
+    const { result } = renderHookWithProviders(() => useApplyWallpaper())
+    prompt.answer = { screen: 'DP-1', always: true }
+    await act(async () => { await result.current('1') })
+    expect(fake.api.config.setPlayScreenDefault).toHaveBeenCalledWith('DP-1')
+    expect(fake.api.wallpaper.apply).toHaveBeenCalledWith({ wallpaperId: '1', screen: 'DP-1' })
+  })
+
+  it('plays on the remembered screen without asking', async () => {
+    fake = installElectronApi({ wallpaper: { getTargets: ['*', 'DP-1', 'HDMI-1'] }, config: { get: { playScreenDefault: 'HDMI-1' } } })
+    const { result } = renderHookWithProviders(() => useApplyWallpaper())
+    await act(async () => { await result.current('1') })
+    expect(prompt.asked).toEqual([])
+    expect(fake.api.wallpaper.apply).toHaveBeenCalledWith({ wallpaperId: '1', screen: 'HDMI-1' })
+  })
+
+  it('can remember "all screens" too', async () => {
+    fake = installElectronApi({ wallpaper: { getTargets: ['*', 'DP-1', 'HDMI-1'] }, config: { get: { playScreenDefault: '*' } } })
+    const { result } = renderHookWithProviders(() => useApplyWallpaper())
+    await act(async () => { await result.current('1') })
+    expect(prompt.asked).toEqual([])
+    expect(fake.api.wallpaper.apply).toHaveBeenCalledWith({ wallpaperId: '1', screen: '*' })
+  })
+
+  it('asks again when the remembered screen is not connected any more', async () => {
+    fake = installElectronApi({ wallpaper: { getTargets: ['*', 'DP-1', 'HDMI-1'] }, config: { get: { playScreenDefault: 'DP-9' } } })
+    const { result } = renderHookWithProviders(() => useApplyWallpaper())
+    prompt.answer = { screen: 'DP-1', always: false }
+    await act(async () => { await result.current('1') })
+    expect(prompt.asked).toEqual([['DP-1', 'HDMI-1']])
+    expect(fake.api.wallpaper.apply).toHaveBeenCalledWith({ wallpaperId: '1', screen: 'DP-1' })
   })
 
   it('hands an error to the caller, or shows it as a toast', async () => {

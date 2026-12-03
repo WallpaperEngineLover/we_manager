@@ -743,6 +743,7 @@ export interface AppConfigSnapshot {
   engineFlagPresets: EngineFlagPreset[]
   displayMode: DisplayMode
   disabledScreens: string[]
+  playScreenDefault: ScreenTarget | null
   splitScreens: Record<string, SplitScreen>
   appearance: Appearance
   language: LanguagePreference

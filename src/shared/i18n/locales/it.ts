@@ -1003,6 +1003,10 @@ export const it: Messages = {
   'playlist.importUnmatched_one': '{count} altra voce non corrisponde a nessuno sfondo della tua libreria ed è stata esclusa.',
   'playlist.importUnmatched_other': '{count} altre voci non corrispondono a nessuno sfondo della tua libreria e sono state escluse.',
   'playlist.whichScreen': 'Su quale schermo riprodurre',
+  'playScreen.always': 'Applica sempre su questo schermo, non chiedere più',
+  'display.playScreenSet': 'Riproduci usa sempre {screen}, senza chiedere.',
+  'display.playScreenAsk': 'Riproduci chiede quale schermo usare. Spunta "non chiedere più" in quella domanda per saltarla.',
+  'display.playScreenReset': 'Chiedi ogni volta',
 
   'presets.battery': 'Risparmio batteria',
   'presets.quality': 'Qualità massima',

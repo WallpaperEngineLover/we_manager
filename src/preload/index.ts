@@ -185,6 +185,8 @@ const api = {
       ipcRenderer.invoke(IpcChannels.CONFIG_RESET_ENGINE_SETTINGS),
     setDisabledScreens: (screens: string[]): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.CONFIG_SET_DISABLED_SCREENS, screens),
+    setPlayScreenDefault: (screen: ScreenTarget | null): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke(IpcChannels.CONFIG_SET_PLAY_SCREEN_DEFAULT, screen),
     setDisplayMode: (mode: DisplayMode): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.CONFIG_SET_DISPLAY_MODE, mode),
     setWorkshopPath: (p: string): Promise<{ ok: boolean }> =>

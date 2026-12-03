@@ -1003,6 +1003,10 @@ export const pt: Messages = {
   'playlist.importUnmatched_one': '{count} outra entrada não corresponde a nenhum papel de parede da sua biblioteca e ficou de fora.',
   'playlist.importUnmatched_other': '{count} outras entradas não correspondem a nenhum papel de parede da sua biblioteca e ficaram de fora.',
   'playlist.whichScreen': 'Em qual tela reproduzir',
+  'playScreen.always': 'Sempre aplicar nesta tela, não perguntar novamente',
+  'display.playScreenSet': 'Reproduzir sempre usa {screen}, sem perguntar.',
+  'display.playScreenAsk': 'Reproduzir pergunta qual tela usar. Marque "não perguntar novamente" nessa pergunta para pulá-la.',
+  'display.playScreenReset': 'Perguntar sempre',
 
   'presets.battery': 'Economia de bateria',
   'presets.quality': 'Qualidade máxima',

@@ -964,6 +964,10 @@ export const zhCN: Messages = {
   'playlist.importTitle': '导入播放列表',
   'playlist.importUnmatched_other': '另有 {count} 项在您的库中没有对应壁纸，已略过。',
   'playlist.whichScreen': '在哪个屏幕播放',
+  'playScreen.always': '始终应用到此屏幕,不再询问',
+  'display.playScreenSet': '播放始终使用 {screen},不再询问。',
+  'display.playScreenAsk': '播放时会询问使用哪个屏幕。在该询问中勾选"不再询问"即可跳过。',
+  'display.playScreenReset': '每次都询问',
 
   'presets.battery': '省电',
   'presets.quality': '最高画质',

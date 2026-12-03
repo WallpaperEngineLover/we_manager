@@ -5,6 +5,7 @@ import { useConfig } from '../../hooks/queries'
 import { useBusy } from '../../hooks/useBusy'
 import { t } from '../../i18n'
 import { toggle } from '../../utils/array'
+import { screenLabel } from '../../utils/screens'
 import type { MessageKey } from '@shared/i18n'
 
 const MODES: { mode: DisplayMode; label: MessageKey; icon: typeof Monitor }[] = [
@@ -19,6 +20,7 @@ export default function DisplaySettings({ screens }: { screens: string[] }) {
   const [switching, runSwitch] = useBusy()
   const current = config?.displayMode ?? 'shared'
   const disabled = config?.disabledScreens ?? []
+  const playScreen = config?.playScreenDefault ?? null
   const { data: mirrored = [] } = useQuery({
     queryKey: ['mirrored-screens'],
     queryFn: () => window.electronAPI.lwe.mirroredScreens()
@@ -33,6 +35,11 @@ export default function DisplaySettings({ screens }: { screens: string[] }) {
     const next = toggle(disabled, screen)
     await window.electronAPI.config.setDisabledScreens(next)
     for (const key of ['config', 'display-targets']) void queryClient.invalidateQueries({ queryKey: [key] })
+  }
+
+  async function askAgain() {
+    await window.electronAPI.config.setPlayScreenDefault(null)
+    void queryClient.invalidateQueries({ queryKey: ['config'] })
   }
 
   async function switchTo(mode: DisplayMode) {
@@ -98,6 +105,22 @@ export default function DisplaySettings({ screens }: { screens: string[] }) {
           {screens.length > 1 &&
             ` ${t('display.restartNote')}`}
         </p>
+      )}
+      {current === 'per-screen' && screens.length > 1 && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-gray-500">
+          <span>
+            {playScreen === null ? t('display.playScreenAsk') : t('display.playScreenSet', { screen: screenLabel(playScreen) })}
+          </span>
+          {playScreen !== null && (
+            <button
+              type="button"
+              onClick={() => void askAgain()}
+              className="rounded-lg bg-fg/5 px-2.5 py-1 text-gray-300 hover:text-gray-100"
+            >
+              {t('display.playScreenReset')}
+            </button>
+          )}
+        </div>
       )}
     </div>
   )

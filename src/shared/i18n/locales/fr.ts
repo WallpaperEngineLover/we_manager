@@ -1003,6 +1003,10 @@ export const fr: Messages = {
   'playlist.importUnmatched_one': '{count} autre entrée ne correspond à aucun fond d\'écran de votre bibliothèque et a été écartée.',
   'playlist.importUnmatched_other': '{count} autres entrées ne correspondent à aucun fond d\'écran de votre bibliothèque et ont été écartées.',
   'playlist.whichScreen': 'Écran de lecture',
+  'playScreen.always': 'Toujours appliquer sur cet écran, ne plus demander',
+  'display.playScreenSet': 'Lecture utilise toujours {screen}, sans demander.',
+  'display.playScreenAsk': 'Lecture demande quel écran utiliser. Cochez « ne plus demander » dans cette question pour l\'éviter.',
+  'display.playScreenReset': 'Demander à chaque fois',
 
   'presets.battery': 'Économie de batterie',
   'presets.quality': 'Qualité maximale',

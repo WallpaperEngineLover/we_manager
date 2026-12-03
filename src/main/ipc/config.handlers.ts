@@ -84,6 +84,8 @@ import {
   getDisplayMode,
   getDisabledScreens,
   setDisabledScreens,
+  getPlayScreenDefault,
+  setPlayScreenDefault,
   getSplitScreens,
   setDisplayMode,
   resetEngineSettings,
@@ -154,6 +156,7 @@ export function registerConfigHandlers(): void {
     engineFlagPresets: [...BUILT_IN_PRESETS, ...getEngineFlagPresets()],
     displayMode: getDisplayMode(),
     disabledScreens: getDisabledScreens(),
+    playScreenDefault: getPlayScreenDefault(),
     splitScreens: getSplitScreens(),
     appearance: getAppearance(),
     language: getLanguagePreference(),
@@ -337,6 +340,11 @@ export function registerConfigHandlers(): void {
 
   ipcMain.handle(IpcChannels.CONFIG_SET_DISABLED_SCREENS, (_e, screens: string[]) => {
     setDisabledScreens(screens.filter((s) => typeof s === 'string'))
+    return { ok: true }
+  })
+
+  ipcMain.handle(IpcChannels.CONFIG_SET_PLAY_SCREEN_DEFAULT, (_e, screen: string | null) => {
+    setPlayScreenDefault(typeof screen === 'string' && screen ? screen : null)
     return { ok: true }
   })
 

@@ -18,6 +18,7 @@ import type {
   EngineFlagPreset,
   EngineFlags,
   ExtraLibrary,
+  ScreenTarget,
   SplitScreen,
   SteamIdentity,
   LedSettings,
@@ -68,6 +69,7 @@ interface AppConfig {
   engineFlagPresets: EngineFlagPreset[]
   displayMode: DisplayMode
   disabledScreens: string[]
+  playScreenDefault: ScreenTarget | null
   splitScreens: Record<string, SplitScreen>
   appearance: Appearance
   language: LanguagePreference
@@ -119,6 +121,7 @@ const store = openStore<AppConfig>({
     engineFlagPresets: [],
     displayMode: DEFAULT_DISPLAY_MODE,
     disabledScreens: [],
+    playScreenDefault: null,
     splitScreens: {},
     appearance: normalizeAppearance(undefined),
     language: 'system',
@@ -487,6 +490,7 @@ const RESETS_WITH_ENGINE_SETTINGS: Record<keyof AppConfig, boolean> = {
   engineFlagPresets: false,
   displayMode: true,
   disabledScreens: true,
+  playScreenDefault: true,
   splitScreens: true,
   appearance: false,
   language: false,
@@ -515,6 +519,14 @@ export function getDisabledScreens(): string[] {
 
 export function setDisabledScreens(screens: string[]): void {
   store.set('disabledScreens', screens)
+}
+
+export function getPlayScreenDefault(): ScreenTarget | null {
+  return store.get('playScreenDefault', null)
+}
+
+export function setPlayScreenDefault(screen: ScreenTarget | null): void {
+  store.set('playScreenDefault', screen)
 }
 
 export function getSplitScreens(): Record<string, SplitScreen> {

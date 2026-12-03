@@ -964,6 +964,10 @@ export const ko: Messages = {
   'playlist.importTitle': '재생목록 가져오기',
   'playlist.importUnmatched_other': '라이브러리에 해당하는 배경화면이 없는 다른 항목 {count}개를 제외했습니다.',
   'playlist.whichScreen': '재생할 화면',
+  'playScreen.always': '항상 이 화면에 적용하고 다시 묻지 않기',
+  'display.playScreenSet': '재생은 항상 {screen}을(를) 사용하며 묻지 않습니다.',
+  'display.playScreenAsk': '재생하면 어느 화면을 쓸지 묻습니다. 그 질문에서 "다시 묻지 않기"를 선택하면 건너뜁니다.',
+  'display.playScreenReset': '매번 묻기',
 
   'presets.battery': '배터리 절약',
   'presets.quality': '최고 품질',

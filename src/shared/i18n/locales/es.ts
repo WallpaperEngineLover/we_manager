@@ -1003,6 +1003,10 @@ export const es: Messages = {
   'playlist.importUnmatched_one': '{count} entrada más no coincide con ningún fondo de tu biblioteca y se ha omitido.',
   'playlist.importUnmatched_other': '{count} entradas más no coinciden con ningún fondo de tu biblioteca y se han omitido.',
   'playlist.whichScreen': 'En qué pantalla reproducir',
+  'playScreen.always': 'Aplicar siempre en esta pantalla, no volver a preguntar',
+  'display.playScreenSet': 'Reproducir usa siempre {screen}, sin preguntar.',
+  'display.playScreenAsk': 'Reproducir pregunta en qué pantalla usarlo. Marca "no volver a preguntar" en esa pregunta para omitirla.',
+  'display.playScreenReset': 'Preguntar siempre',
 
   'presets.battery': 'Ahorro de batería',
   'presets.quality': 'Calidad máxima',

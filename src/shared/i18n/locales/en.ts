@@ -1001,6 +1001,10 @@ export const en = {
   'playlist.importUnmatched_one': '{count} other entry has no matching wallpaper in your library and was left out.',
   'playlist.importUnmatched_other': '{count} other entries have no matching wallpaper in your library and were left out.',
   'playlist.whichScreen': 'Which screen to play on',
+  'playScreen.always': 'Always apply on this screen, don\'t ask again',
+  'display.playScreenSet': 'Play always uses {screen}, without asking.',
+  'display.playScreenAsk': 'Play asks which screen to use. Tick "don\'t ask again" in that question to skip it.',
+  'display.playScreenReset': 'Ask every time',
 
   'presets.battery': 'Battery saver',
   'presets.quality': 'Full quality',

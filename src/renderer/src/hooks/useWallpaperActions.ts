@@ -24,9 +24,24 @@ export function useApplyWallpaper(): (
           staleTime: 30_000
         })
         if (cardPlayNeedsScreenChoice(targets)) {
-          const picked = await askPlayScreen(targets.filter((name) => name !== '*'))
-          if (picked === null) return
-          chosen = picked
+          const screens = targets.filter((name) => name !== '*')
+          const config = await queryClient.fetchQuery({
+            queryKey: ['config'],
+            queryFn: () => window.electronAPI.config.get(),
+            staleTime: 30_000
+          })
+          const remembered = config?.playScreenDefault ?? null
+          if (remembered !== null && (remembered === '*' || screens.includes(remembered))) {
+            chosen = remembered
+          } else {
+            const picked = await askPlayScreen(screens)
+            if (picked === null) return
+            chosen = picked.screen
+            if (picked.always) {
+              await window.electronAPI.config.setPlayScreenDefault(picked.screen)
+              void queryClient.invalidateQueries({ queryKey: ['config'] })
+            }
+          }
         }
       }
       await window.electronAPI.wallpaper.apply({ wallpaperId: id, screen: chosen })

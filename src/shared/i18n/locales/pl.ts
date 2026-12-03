@@ -1081,6 +1081,10 @@ export const pl: Messages = {
   'playlist.importUnmatched_one': 'Dla {count} innej pozycji nie ma pasującej tapety w bibliotece, została pominięta.',
   'playlist.importUnmatched_other': 'Dla {count} innej pozycji nie ma pasującej tapety w bibliotece, zostały pominięte.',
   'playlist.whichScreen': 'Na którym ekranie odtwarzać',
+  'playScreen.always': 'Zawsze stosuj na tym ekranie, nie pytaj ponownie',
+  'display.playScreenSet': 'Odtwarzanie zawsze używa {screen}, bez pytania.',
+  'display.playScreenAsk': 'Odtwarzanie pyta, którego ekranu użyć. Zaznacz „nie pytaj ponownie" w tym pytaniu, aby je pominąć.',
+  'display.playScreenReset': 'Pytaj za każdym razem',
 
   'presets.battery': 'Oszczędzanie baterii',
   'presets.quality': 'Pełna jakość',
