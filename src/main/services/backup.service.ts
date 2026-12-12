@@ -75,7 +75,7 @@ export async function findFolderProblem(dir: string): Promise<{ code: FolderProb
   if (!pj) return { code: 'brokenProject', detail: 'project.json is missing or unreadable' }
   if (!pj.file) return null
   if (await exists(path.join(dir, pj.file))) return null
-  if (normalizeType(pj.type) === 'scene' && (await fs.promises.readdir(dir)).some((f) => f.endsWith('.pkg'))) {
+  if (normalizeType(pj.type, pj.file) === 'scene' && (await fs.promises.readdir(dir)).some((f) => f.endsWith('.pkg'))) {
     return null
   }
   return { code: 'missingMainFile', detail: `${pj.file} is missing` }
@@ -206,7 +206,6 @@ export async function backupWallpaper(
   return copyWallpaperFolder(id, sourcePath, destDir, win, 'backup')
 }
 
-// staged, fsynced copy, hash-checked against the source before it replaces destDir
 export async function copyWallpaperFolder(
   id: string,
   sourcePath: string,

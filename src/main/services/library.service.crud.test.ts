@@ -268,6 +268,17 @@ describe('importing', () => {
     await expect(lib.importLocalWallpaper(dir)).resolves.toBeNull()
   })
 
+  it('gives the editor\'s copy of a Workshop wallpaper its folder name, other copies stay hidden', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'editor-copy-'))
+    fs.writeFileSync(path.join(dir, 'project.json'), '{}')
+    h.project = { title: 'Mine', type: 'scene' }
+    h.localId = '1111948150'
+    seed(wp('1111948150', { source: 'workshop' }))
+    await expect(lib.importLocalWallpaper(dir)).resolves.toBeNull()
+    await expect(lib.importLocalWallpaper(dir, { besideWorkshop: true })).resolves.toMatchObject({ id: path.basename(dir), source: 'local', localPath: dir })
+    expect(lib.getWallpaper('1111948150')?.source).toBe('workshop')
+  })
+
   it('does not import a folder without project.json as a local wallpaper', async () => {
     h.localId = 'x'
     h.project = null

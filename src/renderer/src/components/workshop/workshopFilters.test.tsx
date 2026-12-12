@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { DEFAULT_STATE, ALL_TAGS, STORAGE_KEY, effectiveTags, loadFilters } from './workshopFilters'
+import { DEFAULT_STATE, ALL_TAGS, STORAGE_KEY, effectiveTags, loadFilters, loadPublishedRange, loadTrendWindow, publishedRangeSeconds, trendWindowDays } from './workshopFilters'
 import { useWorkshopFilters } from './useWorkshopFilters'
 
 beforeEach(() => {
@@ -113,5 +113,55 @@ describe('useWorkshopFilters', () => {
     expect(result.current.filters.types).toEqual(['Scene'])
     rerender({ request: { assets: 'asset', serial: 2 } })
     expect(result.current.filters).toMatchObject({ types: ['Asset'], assetTypes: [] })
+  })
+})
+
+describe('trend window', () => {
+  const now = new Date(2026, 11, 8, 15, 30)
+
+  it('counts a start date inclusively up to today', () => {
+    expect(trendWindowDays('2026-12-08', now)).toBe(1)
+    expect(trendWindowDays('2026-12-01', now)).toBe(8)
+    expect(trendWindowDays('2026-03-01', now)).toBe(283)
+  })
+
+  it('keeps presets and clamps future dates to one day', () => {
+    expect(trendWindowDays(30, now)).toBe(30)
+    expect(trendWindowDays('2027-01-01', now)).toBe(1)
+  })
+
+  it('loads presets and dates, falls back to a week', () => {
+    expect(loadTrendWindow(90)).toBe(90)
+    expect(loadTrendWindow('2026-01-15')).toBe('2026-01-15')
+    expect(loadTrendWindow(12)).toBe(7)
+    expect(loadTrendWindow('yesterday')).toBe(7)
+  })
+})
+
+describe('published range', () => {
+  const now = new Date(2026, 11, 8, 15, 30)
+  const at = (y: number, m: number, d: number) => Math.floor(new Date(y, m, d).getTime() / 1000)
+
+  it('turns a preset into a start counted like the trend window', () => {
+    expect(publishedRangeSeconds('any', now)).toBeNull()
+    expect(publishedRangeSeconds(1, now)).toEqual({ start: at(2026, 11, 8) })
+    expect(publishedRangeSeconds(30, now)).toEqual({ start: at(2026, 10, 9) })
+  })
+
+  it('takes the end date as a whole day and leaves an empty end open', () => {
+    expect(publishedRangeSeconds({ from: '2025-03-01', to: '2025-03-31' }, now)).toEqual({
+      start: at(2025, 2, 1),
+      end: at(2025, 3, 1) - 1
+    })
+    expect(publishedRangeSeconds({ from: '', to: '2025-03-31' }, now)).toEqual({ start: undefined, end: at(2025, 3, 1) - 1 })
+    expect(publishedRangeSeconds({ from: '2025-03-01', to: '' }, now)).toEqual({ start: at(2025, 2, 1), end: undefined })
+  })
+
+  it('loads presets and ranges, anything else is any time', () => {
+    expect(loadPublishedRange(7)).toBe(7)
+    expect(loadPublishedRange({ from: '2025-03-01', to: '' })).toEqual({ from: '2025-03-01', to: '' })
+    expect(loadPublishedRange({ from: '', to: '' })).toBe('any')
+    expect(loadPublishedRange({ from: 'march', to: '' })).toBe('any')
+    expect(loadPublishedRange(12)).toBe('any')
   })
 })

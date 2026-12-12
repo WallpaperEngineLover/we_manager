@@ -141,33 +141,38 @@ def plasma_eval(script, timeout_ms=3000, start_plasma=True):
         return None
 
 
-def plasma_layout(geo, fallback):
-    """Plasma's screen number for a monitor geometry (its numbering is not GDK's monitor order) and the space its panels
-    take from each edge, (left, top, right, bottom); None for the space when Plasma doesn't answer"""
-    script = ('for (var i = 0; i < desktops().length; i++) { var d = desktops()[i]; var g = screenGeometry(d.screen); '
+def plasma_layout(geo, fallback, live):
+    """Plasma's screen number for a monitor geometry (its numbering is not GDK's monitor order), the space its panels
+    take from each edge, (left, top, right, bottom), and how many screens Plasma has; None for the space when Plasma
+    doesn't answer, `live` (GDK's monitor count) for the screens. Plasma numbers its live screens 0 to count - 1, a
+    desktop left over from a screen that is gone keeps a higher number and can report the same geometry; GDK's count
+    is only the fallback, it also lists both outputs of a mirrored pair"""
+    script = ('print("S " + screenCount + "\\n"); '
+              'for (var i = 0; i < desktops().length; i++) { var d = desktops()[i]; var g = screenGeometry(d.screen); '
               'print("D " + d.screen + " " + g.left + " " + g.top + " " + g.width + " " + g.height + "\\n"); } '
               'for (var i = 0; i < panels().length; i++) { var p = panels()[i]; '
               'print("P " + p.screen + " " + p.location + " " + p.height + " " + p.floating + " " + p.hiding + "\\n"); }')
     answer = plasma_eval(script)
     if answer is None:
-        return fallback, None
+        return fallback, None, live
     lines = [line.split() for line in answer]
-    screen = fallback
     reserved = {'left': 0, 'top': 0, 'right': 0, 'bottom': 0}
-    matched = False
     try:
-        for parts in lines:
-            if len(parts) == 6 and parts[0] == 'D' and tuple(int(v) for v in parts[2:]) == (geo.x, geo.y, geo.width, geo.height):
-                screen = int(parts[1])
-                matched = True
+        counts = [int(parts[1]) for parts in lines if len(parts) == 2 and parts[0] == 'S']
+        if counts and counts[0] > 0:
+            live = counts[0]
+        matches = sorted(int(parts[1]) for parts in lines if len(parts) == 6 and parts[0] == 'D'
+                         and tuple(int(v) for v in parts[2:]) == (geo.x, geo.y, geo.width, geo.height))
+        if not matches:
+            return fallback, None, live
+        screen = ([s for s in matches if 0 <= s < live] or matches)[0]
+        trace('plasma desktops', [' '.join(parts) for parts in lines if parts[:1] == ['D']], 'picked', screen)
         for parts in lines:
             if len(parts) == 6 and parts[0] == 'P' and int(parts[1]) == screen and parts[2] in reserved and parts[5] == 'none':
                 reserved[parts[2]] += int(parts[3]) + (FLOATING_GAP if parts[4] == 'true' else 0)
     except ValueError:
-        return fallback, None
-    if not matched:
-        return fallback, None
-    return screen, (reserved['left'], reserved['top'], reserved['right'], reserved['bottom'])
+        return fallback, None, live
+    return screen, (reserved['left'], reserved['top'], reserved['right'], reserved['bottom']), live
 
 
 def plasma_icon_widgets(screen):
@@ -386,17 +391,22 @@ class WidgetMetrics:
         self.exact = True
 
 
-def split_between_screens(entries, mapping, containment, cp):
-    """With one Folder View per screen on the desktop folder, every file is shown on one screen only, a new file (not in the mapping yet) on the last one (checked on Plasma 6.7 with two screens)"""
-    screens = sorted(c['screen'] for c in folder_view_containments(cp) if c['activity'] == containment['activity'])
+def split_between_screens(entries, mapping, containment, cp, live):
+    """With one Folder View per screen on the desktop folder, every file is shown on one screen only, a new file (not in
+    the mapping yet) on the last one (checked on Plasma 6.7 with two screens). Folder Views of screens that are gone
+    (screen number not below Plasma's screen count) don't count, their files go to the first screen"""
+    screens = sorted(c['screen'] for c in folder_view_containments(cp)
+                     if c['activity'] == containment['activity'] and 0 <= c['screen'] < live)
     if len(screens) < 2:
         return entries
     here = containment['screen']
     mine = []
     for e in entries:
         target = mapping.get((e['file'], containment['activity']))
-        if target not in screens:
+        if target is None:
             target = screens[-1]
+        elif target not in screens:
+            target = screens[0]
         if target == here:
             mine.append(e)
     return mine
@@ -492,6 +502,358 @@ def pick_monitor_index(monitors, connector, outputs):
     return None
 
 
+def read_font():
+    family, pt, weight, italic = 'Noto Sans', 10, 400, False
+    font = kreadconfig('kdeglobals', 'General', 'font').split(',')
+    if len(font) >= 6:
+        family = font[0] or family
+        try:
+            pt = float(font[1])
+            italic = font[5] == '1'
+            weight = int(font[4])
+            weight = weight * 8 if weight <= 100 else weight
+        except ValueError:
+            pass
+    return family, pt, weight, italic
+
+
+def choose_monitor(display, connector):
+    monitors = display.get_monitors()
+    listed = []
+    for i in range(monitors.get_n_items()):
+        mon = monitors.get_item(i)
+        geo = mon.get_geometry()
+        listed.append((mon.get_connector(), (geo.x, geo.y, geo.width, geo.height)))
+    index = pick_monitor_index(listed, connector, [])
+    if index is None:
+        index = pick_monitor_index(listed, connector, kscreen_outputs())
+    if index is None:
+        print(f'no monitor {connector} (have {", ".join(name or "?" for name, _rect in listed) or "none"})', file=sys.stderr)
+        sys.exit(4)
+    return monitors, index
+
+
+def icon_widget(entry, m, theme):
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SMALL_SPACING)
+    box.set_size_request(m.cell_w, m.cell_h)
+    box.set_halign(Gtk.Align.START)
+    box.set_valign(Gtk.Align.START)
+    box.set_margin_top(m.top)
+
+    image = Gtk.Image()
+    image.set_pixel_size(m.icon)
+    names = entry['icon']
+    if os.path.isabs(names[0]):
+        image.set_from_file(names[0])
+    else:
+        usable = [n for n in names if theme.has_icon(n)] or ['application-x-executable']
+        paintable = theme.lookup_icon(usable[0], None, m.icon, 1, Gtk.TextDirection.NONE,
+                                      Gtk.IconLookupFlags(0))
+        trace('  usable', usable, 'paintable', paintable)
+        if m.exact:
+            image.set_from_icon_name(usable[0])
+        elif paintable:
+            image.set_from_paintable(paintable)
+    image.set_halign(Gtk.Align.CENTER)
+    box.append(image)
+
+    label = Gtk.Label(label=entry['label'])
+    label.set_halign(Gtk.Align.CENTER)
+    label.set_justify(Gtk.Justification.CENTER)
+    label.set_wrap(True)
+    label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    label.set_ellipsize(Pango.EllipsizeMode.END)
+    label.set_lines(m.lines)
+    label.set_max_width_chars(-1)
+    label.set_size_request(max(m.cell_w - 2 * SMALL_SPACING, -1), -1)
+    label.add_css_class('icon-label')
+    box.append(label)
+    return box
+
+
+class Overlay:
+    def __init__(self, index, monitor, monitors, display, font):
+        self.index = index
+        self.monitor = monitor
+        self.monitors = monitors
+        self.display = display
+        self.font_family, self.font_pt, self.font_weight, self.font_italic = font
+        self.layer = None
+        self.size = (0, 0)
+        self.font_px = 20
+        self.screen = None
+        self.reserved = None
+        self.children = []
+        self.widgets = {}
+        self.zone = 0
+        self.rebuild = self.retry = self.poll = self.exit = 0
+        self.rebuilt = 0.0
+        self.quiet = self.retries = 0
+        self.leaving = False
+        self.empty = cairo.Region()
+        self.window = None
+        self.app = None
+        self.parent = os.getppid()
+
+    def font_height_px(self):
+        layout = Pango.Layout.new(self.window.get_pango_context())
+        desc = Pango.FontDescription.new()
+        desc.set_family(self.font_family)
+        desc.set_size(int(self.font_pt * Pango.SCALE))
+        layout.set_font_description(desc)
+        metrics = layout.get_context().get_metrics(desc, None)
+        return round((metrics.get_ascent() + metrics.get_descent()) / Pango.SCALE)
+
+    def apply_input_region(self, *_):
+        surface = self.window.get_surface()
+        if surface:
+            surface.set_input_region(self.empty)
+
+    def relayout(self, width=None, height=None):
+        layer = self.layer
+        if width is not None:
+            self.size = (width, height)
+        view_w, view_h = self.size
+        self.rebuilt = time.monotonic()
+        geo = self.monitor.get_geometry()
+        sized = view_w > 0 and view_h > 0
+        # widgets None: Plasma did not answer
+        screen, reserved, widgets, live = None, None, [], self.monitors.get_n_items()
+        if sized:
+            screen, reserved, live = plasma_layout(geo, self.index, live)
+            widgets = plasma_icon_widgets(screen) if reserved is not None else []
+        if sized and self.children and (
+                (reserved is None and self.reserved is not None) or widgets is None):
+            self.retry_later()
+            return False
+        for child in list(self.children):
+            layer.remove(child)
+        self.children = []
+        self.widgets = {}
+        if not sized:
+            return False
+
+        cp = read_config(APPLETSRC)
+        self.screen = screen if reserved is not None else None
+        if reserved is not None:
+            self.reserved = reserved
+            if self.zone != -1:
+                self.zone = -1
+                Gtk4LayerShell.set_exclusive_zone(self.window, -1)
+        pad_left, pad_top, pad_right, pad_bottom = reserved or (0, 0, 0, 0)
+        view_w -= pad_left + pad_right
+        view_h -= pad_top + pad_bottom
+        containment = folder_view_for(cp, screen)
+        general = containment['general']
+        trace(f'monitor {self.index} {geo.x},{geo.y} {geo.width}x{geo.height} plasma screen {screen} reserved {reserved}')
+        if DEBUG:
+            trace('folder views', [(c['section'], c['plugin'], c['screen'], c['activity']) for c in folder_view_containments(cp)])
+            trace('chosen', containment.get('section', 'fallback'), 'general', general)
+        m = Metrics(general, self.font_px, view_w, view_h)
+        saved = saved_positions(general, geo.width, geo.height)
+        on_desktop = general.get('url', '') in ('', 'desktop:/')
+        entries = read_entries(desktop_dir(general), general.get('sortDirsFirst', 'true') != 'false',
+                               general.get('sortDesc', 'false') == 'true', on_desktop)
+        if DEBUG:
+            trace('desktop dir', desktop_dir(general), 'entries', [(e['file'], e['dir']) for e in entries])
+        if on_desktop:
+            mapping = screen_mapping(cp)
+            trace('screen mapping', mapping)
+            entries = split_between_screens(entries, mapping, containment, cp, live)
+            trace('kept for this screen', [e['file'] for e in entries])
+        cells, right, _per_row = place(entries, saved, general, m, view_w, view_h)
+        theme = Gtk.IconTheme.get_for_display(self.display)
+
+        self.draw_entries(entries, cells, right, m, view_w, pad_left, pad_top, theme)
+        if reserved is None or widgets is None:
+            widgets = widgets or []
+            self.retry_later()
+        else:
+            self.retries = 0
+        self.draw_widgets(widgets, m, theme)
+        if self.widgets:
+            self.arm_follow(ACTIVE_POLL_MS if self.quiet <= ACTIVE_QUIET_TICKS else IDLE_POLL_MS)
+        return False
+
+    def draw_entries(self, entries, cells, right, m, view_w, pad_left, pad_top, theme):
+        for e in entries:
+            col, row = cells[e['file']]
+            x = col * m.cell_w
+            if right:
+                x = view_w - (col + 1) * m.cell_w
+            trace('draw', e['file'], 'cell', (col, row), 'at', (x, row * m.cell_h), 'icon names', e['icon'])
+            widget = icon_widget(e, m, theme)
+            self.layer.put(widget, pad_left + max(0, x), pad_top + max(0, row * m.cell_h))
+            self.children.append(widget)
+
+    def draw_widgets(self, widgets, m, theme):
+        for wid, x, y, w, h, local_path, url in widgets:
+            entry = widget_entry(local_path, url)
+            trace('widget', entry['file'], 'at', (x, y), 'size', (w, h), 'icon names', entry['icon'])
+            widget = icon_widget(entry, WidgetMetrics(w, h, m.lines), theme)
+            self.layer.put(widget, max(0, x), max(0, y))
+            self.children.append(widget)
+            self.widgets[wid] = {'node': widget, 'geo': (x, y, w, h)}
+
+    def on_layout(self, surface, width, height):
+        self.apply_input_region()
+        if (width, height) != self.size:
+            GLib.idle_add(self.relayout, width, height)
+
+    def schedule_rebuild(self, *_):
+        if self.rebuild:
+            GLib.source_remove(self.rebuild)
+        self.rebuild = GLib.timeout_add(300, self.run_rebuild)
+
+    def run_rebuild(self):
+        self.rebuild = 0
+        self.relayout()
+        return False
+
+    def retry_later(self):
+        """Plasma didn't answer: tries the rebuild again, 2 s later and 2 s longer each time, up to RETRY_LIMIT times"""
+        if self.retry or self.retries >= RETRY_LIMIT:
+            return
+        self.retries += 1
+        self.retry = GLib.timeout_add(2000 * self.retries, self.run_retry)
+
+    def run_retry(self):
+        self.retry = 0
+        self.relayout()
+        return False
+
+    def arm_follow(self, ms):
+        if self.poll:
+            GLib.source_remove(self.poll)
+        self.poll = GLib.timeout_add(ms, self.follow_widgets)
+
+    def follow_widgets(self):
+        """Plasma's widget geometry is live while one is dragged but its config file is only rewritten after the drop:
+        asks for it every 150 ms, every 16 ms while something moves, and moves the drawn icons along"""
+        self.poll = 0
+        screen = self.screen
+        known = self.widgets
+        if screen is None or not known:
+            return False
+        now = plasma_widget_geometry(screen)
+        if now is None:
+            self.arm_follow(FAILED_POLL_MS)
+            return False
+        if set(now) != set(known) or any(known[wid]['geo'][2:] != now[wid][2:] for wid in now):
+            if time.monotonic() - self.rebuilt < 1:
+                self.arm_follow(IDLE_POLL_MS)
+            else:
+                GLib.idle_add(self.relayout)
+            return False
+        for wid, item in known.items():
+            x, y, w, h = now[wid]
+            if (x, y) != item['geo'][:2]:
+                item['geo'] = (x, y, w, h)
+                trace('follow', wid, (x, y))
+                self.layer.move(item['node'], max(0, x), max(0, y))
+                self.quiet = 0
+        self.quiet += 1
+        self.arm_follow(ACTIVE_POLL_MS if self.quiet <= ACTIVE_QUIET_TICKS else IDLE_POLL_MS)
+        return False
+
+    def on_config_changed(self, _monitor, changed, *_):
+        if self.widgets and os.path.basename(changed.get_path() or '').startswith(os.path.basename(APPLETSRC)):
+            self.quiet = 0
+            self.arm_follow(ACTIVE_POLL_MS)
+        self.schedule_rebuild()
+
+    def watch_parent(self):
+        if os.getppid() != self.parent:
+            self.app.quit()
+            return False
+        return True
+
+    def on_monitors_changed(self, *_):
+        if not self.leaving:
+            self.leaving = True
+            GLib.timeout_add(3000, self.leave)
+
+    def leave(self):
+        self.exit = EXIT_MONITORS_CHANGED
+        self.app.quit()
+        return False
+
+    def style(self):
+        css = Gtk.CssProvider()
+        css.load_from_string(f"""
+            window {{ background: transparent; }}
+            .icon-label {{
+                color: white;
+                font-family: "{self.font_family}";
+                font-size: {self.font_pt}pt;
+                font-weight: {self.font_weight};
+                font-style: {'italic' if self.font_italic else 'normal'};
+                text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+            }}
+        """)
+        Gtk.StyleContext.add_provider_for_display(self.display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    def on_activate(self, app):
+        self.window = Gtk.Window(application=app)
+        screen, reserved, _live = plasma_layout(self.monitor.get_geometry(), self.index, self.monitors.get_n_items())
+        self.reserved = reserved
+        Gtk4LayerShell.init_for_window(self.window)
+        Gtk4LayerShell.set_layer(self.window, Gtk4LayerShell.Layer.BOTTOM)
+        Gtk4LayerShell.set_namespace(self.window, 'desktop')
+        Gtk4LayerShell.set_monitor(self.window, self.monitor)
+        for edge in (Gtk4LayerShell.Edge.TOP, Gtk4LayerShell.Edge.BOTTOM,
+                     Gtk4LayerShell.Edge.LEFT, Gtk4LayerShell.Edge.RIGHT):
+            Gtk4LayerShell.set_anchor(self.window, edge, True)
+        self.zone = -1 if self.reserved else 0
+        Gtk4LayerShell.set_exclusive_zone(self.window, self.zone)
+        Gtk4LayerShell.set_keyboard_mode(self.window, Gtk4LayerShell.KeyboardMode.NONE)
+
+        self.font_px = self.font_height_px()
+        self.style()
+
+        self.layer = Gtk.Fixed()
+        self.window.set_child(self.layer)
+
+        self.window.connect('map', self.apply_input_region)
+        self.window.present()
+        tries = [0]
+
+        def first_layout():
+            tries[0] += 1
+            width, height = self.window.get_width(), self.window.get_height()
+            if width > 0 and height > 0 and self.size == (0, 0):
+                self.relayout(width, height)
+            return self.size == (0, 0) and tries[0] < 40
+
+        GLib.timeout_add(250, first_layout)
+        surface = self.window.get_surface()
+        if surface:
+            surface.connect('layout', self.on_layout)
+
+        general = folder_view_for(read_config(APPLETSRC), screen)['general']
+        watched = [Gio.File.new_for_path(desktop_dir(general)),
+                   Gio.File.new_for_path(os.path.dirname(APPLETSRC))]
+        self.file_monitors = []
+        for f in watched:
+            try:
+                mon = f.monitor_directory(Gio.FileMonitorFlags.NONE, None)
+            except GLib.Error:
+                continue
+            mon.connect('changed', self.on_config_changed if f is watched[-1] else self.schedule_rebuild)
+            self.file_monitors.append(mon)
+        self.monitor.connect('notify::geometry', self.schedule_rebuild)
+        self.monitors.connect('items-changed', self.on_monitors_changed)
+
+    def run(self):
+        GLib.timeout_add_seconds(1, self.watch_parent)
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: self.app.quit() or False)
+        self.app = Gtk.Application(application_id=f'com.wemanager.desktop-icons-overlay.screen{self.index}',
+                                   flags=Gio.ApplicationFlags.NON_UNIQUE)
+        self.app.connect('activate', self.on_activate)
+        self.app.run(None)
+        sys.exit(self.exit)
+
+
 def main():
     connector = sys.argv[1] if len(sys.argv) > 1 else None
     display = Gdk.Display.get_default()
@@ -505,325 +867,8 @@ def main():
     if theme:
         Gtk.Settings.get_for_display(display).set_property('gtk-icon-theme-name', theme)
 
-    font_family, font_pt, font_weight, font_italic = 'Noto Sans', 10, 400, False
-    font = kreadconfig('kdeglobals', 'General', 'font').split(',')
-    if len(font) >= 6:
-        font_family = font[0] or font_family
-        try:
-            font_pt = float(font[1])
-            font_italic = font[5] == '1'
-            weight = int(font[4])
-            font_weight = weight * 8 if weight <= 100 else weight
-        except ValueError:
-            pass
-
-    monitors = display.get_monitors()
-    listed = []
-    for i in range(monitors.get_n_items()):
-        mon = monitors.get_item(i)
-        geo = mon.get_geometry()
-        listed.append((mon.get_connector(), (geo.x, geo.y, geo.width, geo.height)))
-    index = pick_monitor_index(listed, connector, [])
-    if index is None:
-        index = pick_monitor_index(listed, connector, kscreen_outputs())
-    if index is None:
-        print(f'no monitor {connector} (have {", ".join(name or "?" for name, _rect in listed) or "none"})', file=sys.stderr)
-        sys.exit(4)
-    monitor = monitors.get_item(index)
-
-    state = {'window': None, 'layer': None, 'size': (0, 0), 'font_px': 20, 'rebuild': 0, 'leaving': False, 'exit': 0,
-             'screen': None, 'widgets': {}, 'poll': 0, 'quiet': 0, 'rebuilt': 0.0, 'retries': 0, 'retry': 0, 'zone': 0}
-    empty = cairo.Region()
-
-    def font_height_px():
-        layout = Pango.Layout.new(window.get_pango_context())
-        desc = Pango.FontDescription.new()
-        desc.set_family(font_family)
-        desc.set_size(int(font_pt * Pango.SCALE))
-        layout.set_font_description(desc)
-        metrics = layout.get_context().get_metrics(desc, None)
-        return round((metrics.get_ascent() + metrics.get_descent()) / Pango.SCALE)
-
-    def apply_input_region(*_):
-        surface = window.get_surface()
-        if surface:
-            surface.set_input_region(empty)
-
-    def relayout(width=None, height=None):
-        layer = state['layer']
-        if width is not None:
-            state['size'] = (width, height)
-        view_w, view_h = state['size']
-        state['rebuilt'] = time.monotonic()
-        geo = monitor.get_geometry()
-        screen, reserved = None, None
-        widgets = []
-        if view_w > 0 and view_h > 0:
-            screen, reserved = plasma_layout(geo, index)
-            widgets = plasma_icon_widgets(screen) if reserved is not None else []
-            if state['children'] and ((reserved is None and state['reserved'] is not None) or widgets is None):
-                retry_later()
-                return False
-        for child in list(state['children']):
-            layer.remove(child)
-        state['children'] = []
-        state['widgets'] = {}
-        if view_w <= 0 or view_h <= 0:
-            return False
-
-        cp = read_config(APPLETSRC)
-        state['screen'] = screen if reserved is not None else None
-        if reserved is not None:
-            state['reserved'] = reserved
-            if state['zone'] != -1:
-                state['zone'] = -1
-                Gtk4LayerShell.set_exclusive_zone(window, -1)
-        pad_left, pad_top, pad_right, pad_bottom = reserved or (0, 0, 0, 0)
-        view_w -= pad_left + pad_right
-        view_h -= pad_top + pad_bottom
-        containment = folder_view_for(cp, screen)
-        general = containment['general']
-        trace(f'monitor {index} {geo.x},{geo.y} {geo.width}x{geo.height} plasma screen {screen} reserved {reserved}')
-        if DEBUG:
-            trace('folder views', [(c['section'], c['plugin'], c['screen'], c['activity']) for c in folder_view_containments(cp)])
-            trace('chosen', containment.get('section', 'fallback'), 'general', general)
-        m = Metrics(general, state['font_px'], view_w, view_h)
-        saved = saved_positions(general, geo.width, geo.height)
-        on_desktop = general.get('url', '') in ('', 'desktop:/')
-        entries = read_entries(desktop_dir(general), general.get('sortDirsFirst', 'true') != 'false',
-                               general.get('sortDesc', 'false') == 'true', on_desktop)
-        if DEBUG:
-            trace('desktop dir', desktop_dir(general), 'entries', [(e['file'], e['dir']) for e in entries])
-        if on_desktop:
-            mapping = screen_mapping(cp)
-            trace('screen mapping', mapping)
-            entries = split_between_screens(entries, mapping, containment, cp)
-            trace('kept for this screen', [e['file'] for e in entries])
-        cells, right, per_row = place(entries, saved, general, m, view_w, view_h)
-        theme = Gtk.IconTheme.get_for_display(display)
-
-        for e in entries:
-            col, row = cells[e['file']]
-            x = col * m.cell_w
-            if right:
-                x = view_w - (col + 1) * m.cell_w
-            trace('draw', e['file'], 'cell', (col, row), 'at', (x, row * m.cell_h), 'icon names', e['icon'])
-            widget = icon_widget(e, m, theme)
-            layer.put(widget, pad_left + max(0, x), pad_top + max(0, row * m.cell_h))
-            state['children'].append(widget)
-
-        if reserved is None or widgets is None:
-            widgets = widgets or []
-            retry_later()
-        else:
-            state['retries'] = 0
-        for wid, x, y, w, h, local_path, url in widgets:
-            entry = widget_entry(local_path, url)
-            trace('widget', entry['file'], 'at', (x, y), 'size', (w, h), 'icon names', entry['icon'])
-            widget = icon_widget(entry, WidgetMetrics(w, h, m.lines), theme)
-            layer.put(widget, max(0, x), max(0, y))
-            state['children'].append(widget)
-            state['widgets'][wid] = {'node': widget, 'geo': (x, y, w, h)}
-        if state['widgets']:
-            arm_follow(ACTIVE_POLL_MS if state['quiet'] <= ACTIVE_QUIET_TICKS else IDLE_POLL_MS)
-        return False
-
-    def icon_widget(entry, m, theme):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SMALL_SPACING)
-        box.set_size_request(m.cell_w, m.cell_h)
-        box.set_halign(Gtk.Align.START)
-        box.set_valign(Gtk.Align.START)
-        box.set_margin_top(m.top)
-
-        image = Gtk.Image()
-        image.set_pixel_size(m.icon)
-        names = entry['icon']
-        if os.path.isabs(names[0]):
-            image.set_from_file(names[0])
-        else:
-            usable = [n for n in names if theme.has_icon(n)] or ['application-x-executable']
-            paintable = theme.lookup_icon(usable[0], None, m.icon, 1, Gtk.TextDirection.NONE,
-                                          Gtk.IconLookupFlags(0))
-            trace('  usable', usable, 'paintable', paintable)
-            if m.exact:
-                image.set_from_icon_name(usable[0])
-            elif paintable:
-                image.set_from_paintable(paintable)
-        image.set_halign(Gtk.Align.CENTER)
-        box.append(image)
-
-        label = Gtk.Label(label=entry['label'])
-        label.set_halign(Gtk.Align.CENTER)
-        label.set_justify(Gtk.Justification.CENTER)
-        label.set_wrap(True)
-        label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        label.set_ellipsize(Pango.EllipsizeMode.END)
-        label.set_lines(m.lines)
-        label.set_max_width_chars(-1)
-        label.set_size_request(max(m.cell_w - 2 * SMALL_SPACING, -1), -1)
-        label.add_css_class('icon-label')
-        box.append(label)
-        return box
-
-    def on_layout(surface, width, height):
-        apply_input_region()
-        if (width, height) != state['size']:
-            GLib.idle_add(relayout, width, height)
-
-    def schedule_rebuild(*_):
-        if state['rebuild']:
-            GLib.source_remove(state['rebuild'])
-
-        def run():
-            state['rebuild'] = 0
-            relayout()
-            return False
-
-        state['rebuild'] = GLib.timeout_add(300, run)
-
-    def retry_later():
-        """Plasma didn't answer: tries the rebuild again, 2 s later and 2 s longer each time, up to RETRY_LIMIT times"""
-        if state['retry'] or state['retries'] >= RETRY_LIMIT:
-            return
-        state['retries'] += 1
-
-        def run():
-            state['retry'] = 0
-            relayout()
-            return False
-
-        state['retry'] = GLib.timeout_add(2000 * state['retries'], run)
-
-    def arm_follow(ms):
-        if state['poll']:
-            GLib.source_remove(state['poll'])
-        state['poll'] = GLib.timeout_add(ms, follow_widgets)
-
-    def follow_widgets():
-        """Plasma's widget geometry is live while one is dragged but its config file is only rewritten after the drop:
-        asks for it every 150 ms, every 16 ms while something moves, and moves the drawn icons along"""
-        state['poll'] = 0
-        screen = state['screen']
-        known = state['widgets']
-        if screen is None or not known:
-            return False
-        now = plasma_widget_geometry(screen)
-        if now is None:
-            arm_follow(FAILED_POLL_MS)
-            return False
-        if set(now) != set(known) or any(known[wid]['geo'][2:] != now[wid][2:] for wid in now):
-            if time.monotonic() - state['rebuilt'] < 1:
-                arm_follow(IDLE_POLL_MS)
-            else:
-                GLib.idle_add(relayout)
-            return False
-        for wid, item in known.items():
-            x, y, w, h = now[wid]
-            if (x, y) != item['geo'][:2]:
-                item['geo'] = (x, y, w, h)
-                trace('follow', wid, (x, y))
-                state['layer'].move(item['node'], max(0, x), max(0, y))
-                state['quiet'] = 0
-        state['quiet'] += 1
-        arm_follow(ACTIVE_POLL_MS if state['quiet'] <= ACTIVE_QUIET_TICKS else IDLE_POLL_MS)
-        return False
-
-    def on_config_changed(_monitor, changed, *_):
-        if state['widgets'] and os.path.basename(changed.get_path() or '').startswith(os.path.basename(APPLETSRC)):
-            state['quiet'] = 0
-            arm_follow(ACTIVE_POLL_MS)
-        schedule_rebuild()
-
-    def watch_parent():
-        if os.getppid() != parent:
-            app.quit()
-            return False
-        return True
-
-    def on_monitors_changed(*_):
-        if not state['leaving']:
-            state['leaving'] = True
-            GLib.timeout_add(3000, leave)
-
-    def leave():
-        state['exit'] = EXIT_MONITORS_CHANGED
-        app.quit()
-        return False
-
-    def on_activate(app):
-        nonlocal window
-        window = Gtk.Window(application=app)
-        screen, reserved = plasma_layout(monitor.get_geometry(), index)
-        state['reserved'] = reserved
-        Gtk4LayerShell.init_for_window(window)
-        Gtk4LayerShell.set_layer(window, Gtk4LayerShell.Layer.BOTTOM)
-        Gtk4LayerShell.set_namespace(window, 'desktop')
-        Gtk4LayerShell.set_monitor(window, monitor)
-        for edge in (Gtk4LayerShell.Edge.TOP, Gtk4LayerShell.Edge.BOTTOM,
-                     Gtk4LayerShell.Edge.LEFT, Gtk4LayerShell.Edge.RIGHT):
-            Gtk4LayerShell.set_anchor(window, edge, True)
-        state['zone'] = -1 if state['reserved'] else 0
-        Gtk4LayerShell.set_exclusive_zone(window, state['zone'])
-        Gtk4LayerShell.set_keyboard_mode(window, Gtk4LayerShell.KeyboardMode.NONE)
-
-        state['font_px'] = font_height_px()
-        css = Gtk.CssProvider()
-        css.load_from_string(f"""
-            window {{ background: transparent; }}
-            .icon-label {{
-                color: white;
-                font-family: "{font_family}";
-                font-size: {font_pt}pt;
-                font-weight: {font_weight};
-                font-style: {'italic' if font_italic else 'normal'};
-                text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
-            }}
-        """)
-        Gtk.StyleContext.add_provider_for_display(display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-
-        state['children'] = []
-        state['layer'] = Gtk.Fixed()
-        window.set_child(state['layer'])
-
-        window.connect('map', apply_input_region)
-        window.present()
-        tries = [0]
-
-        def first_layout():
-            tries[0] += 1
-            width, height = window.get_width(), window.get_height()
-            if width > 0 and height > 0 and state['size'] == (0, 0):
-                relayout(width, height)
-            return state['size'] == (0, 0) and tries[0] < 40
-
-        GLib.timeout_add(250, first_layout)
-        surface = window.get_surface()
-        if surface:
-            surface.connect('layout', on_layout)
-
-        general = folder_view_for(read_config(APPLETSRC), screen)['general']
-        watched = [Gio.File.new_for_path(desktop_dir(general)),
-                   Gio.File.new_for_path(os.path.dirname(APPLETSRC))]
-        state['monitors'] = []
-        for f in watched:
-            try:
-                mon = f.monitor_directory(Gio.FileMonitorFlags.NONE, None)
-            except GLib.Error:
-                continue
-            mon.connect('changed', on_config_changed if f is watched[-1] else schedule_rebuild)
-            state['monitors'].append(mon)
-        monitor.connect('notify::geometry', schedule_rebuild)
-        monitors.connect('items-changed', on_monitors_changed)
-
-    window = None
-    parent = os.getppid()
-    GLib.timeout_add_seconds(1, watch_parent)
-    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: app.quit() or False)
-    app = Gtk.Application(application_id=f'com.wemanager.desktop-icons-overlay.screen{index}',
-                          flags=Gio.ApplicationFlags.NON_UNIQUE)
-    app.connect('activate', on_activate)
-    app.run(None)
-    sys.exit(state['exit'])
+    monitors, index = choose_monitor(display, connector)
+    Overlay(index, monitors.get_item(index), monitors, display, read_font()).run()
 
 
 if __name__ == '__main__':

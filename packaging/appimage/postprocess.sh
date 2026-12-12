@@ -45,8 +45,11 @@ fi
 
 metainfo=$dir/usr/share/metainfo/$metainfo_id.appdata.xml
 install -d "$(dirname "$metainfo")"
-sed "s|<launchable type=\"desktop-id\">[^<]*</launchable>|<launchable type=\"desktop-id\">$desktop_name</launchable>|" \
+# the Flatpak's second launcher (the wallpaper editor) has no desktop file in the AppImage
+sed -e '/<launchable type="desktop-id">[^<]*\.Editor\.desktop<\/launchable>/d' \
+    -e "s|<launchable type=\"desktop-id\">[^<]*</launchable>|<launchable type=\"desktop-id\">$desktop_name</launchable>|" \
     "$root/packaging/flatpak/$metainfo_id.metainfo.xml" > "$metainfo"
+[ "$(grep -c '<launchable type="desktop-id">' "$metainfo")" = 1 ]
 grep -q "<launchable type=\"desktop-id\">$desktop_name<" "$metainfo"
 
 if command -v appstreamcli >/dev/null; then
@@ -67,4 +70,6 @@ fi
 grep -aq "^Filename: $name\$" "$work/out/$name.zsync" || { echo "$name.zsync names another file" >&2; exit 1; }
 
 mv -f "$work/out/$name" "$work/out/$name.zsync" "$(dirname "$appimage")/"
+# electron-builder's update feed and block map describe the file before the repack
+rm -f "$(dirname "$appimage")/latest-linux.yml" "$(dirname "$appimage")/$name.blockmap"
 echo "$name: update information and metainfo added, $name.zsync written"

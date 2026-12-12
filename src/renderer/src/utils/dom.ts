@@ -5,6 +5,11 @@ export function isEditingText(): boolean {
   return !!active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')
 }
 
+/** A modal is open (every one carries role="dialog"); `except` leaves out dialogs matching that selector */
+export function isDialogOpen(except?: string): boolean {
+  return document.querySelector(except ? `[role="dialog"]:not(${except})` : '[role="dialog"]') !== null
+}
+
 export function blurOnEnter(e: KeyboardEvent<HTMLInputElement>): void {
   if (e.key === 'Enter') e.currentTarget.blur()
 }

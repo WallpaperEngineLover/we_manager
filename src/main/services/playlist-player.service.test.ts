@@ -925,3 +925,76 @@ describe('a daytime playlist', () => {
     expect(saved['DP-1'].shownId).toBe('b')
   })
 })
+
+describe('toggling playback', () => {
+  it('pauses what plays and resumes otherwise', async () => {
+    const service = await boot()
+    service.startPlaylist('p', 'DP-1')
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(service.togglePlayback()).toMatchObject([{ isPlaying: false }])
+    expect(service.togglePlayback()).toMatchObject([{ isPlaying: true }])
+  })
+
+  it('leaves a screen with a wallpaper put there by hand', async () => {
+    const service = await boot()
+    service.startPlaylist('p')
+    await vi.advanceTimersByTimeAsync(0)
+    service.releasePlaylistScreen('DP-2')
+    h.assignments['DP-2'] = 'z'
+    showWallpaper.mockClear()
+
+    service.togglePlayback()
+    service.togglePlayback()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(service.getPlaybackStates().map((s) => [s.screen, s.isPlaying])).toEqual([['DP-1', true], ['DP-2', false]])
+    expect(showWallpaper).not.toHaveBeenCalled()
+  })
+
+  it('takes such a screen back when nothing else is there to resume', async () => {
+    const service = await boot()
+    service.startPlaylist('p', 'DP-1')
+    await vi.advanceTimersByTimeAsync(0)
+    service.releasePlaylistScreen('DP-1')
+
+    expect(service.togglePlayback()).toMatchObject([{ isPlaying: true }])
+  })
+
+  it('remembers over a restart that the screen was given away', async () => {
+    const first = await boot()
+    first.startPlaylist('p', 'DP-1')
+    await vi.advanceTimersByTimeAsync(0)
+    first.releasePlaylistScreen('DP-1')
+
+    const second = await boot()
+    second.initPlaylistPlayer()
+    const { players } = await import('./playlist-player-state')
+
+    expect(players.get('DP-1')?.hold).toBe('released')
+  })
+})
+
+describe('the next item', () => {
+  it('is known at the end of a shuffled round, and the new round starts with it', async () => {
+    h.playlist.settings.randomize = true
+    try {
+      const player = await boot()
+      const { onUpcomingItem } = await import('./playlist-player-state')
+      const announced: string[] = []
+      onUpcomingItem(({ itemId }) => { announced.push(itemId) })
+      player.startPlaylist('p', 'DP-1')
+      await vi.advanceTimersByTimeAsync(0)
+      await player.nextItem('DP-1')
+      await player.nextItem('DP-1')
+      const predicted = announced.at(-1)
+      expect(predicted).toBeDefined()
+
+      showWallpaper.mockClear()
+      await player.nextItem('DP-1')
+      expect(showWallpaper.mock.calls[0]?.[0].id).toBe(predicted)
+    } finally {
+      h.playlist.settings.randomize = false
+    }
+  })
+})

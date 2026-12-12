@@ -121,7 +121,6 @@ function moveUnsubscribedToBackup(wallpapers: WallpaperMap, subscribedIds: Set<s
   }
 }
 
-// drop workshop items whose folder is gone, unless still subscribed (tracked below)
 function dropMissingWorkshopItems(
   wallpapers: WallpaperMap,
   onDisk: Set<string>,
@@ -208,7 +207,6 @@ function parseWorkshopFolders(
   return found
 }
 
-// subscribed items that never got a folder, see isItemStuckNeverDownloaded
 async function addSubscribedWithoutFolder(
   found: ScanFindings,
   subscribedIds: Set<string>,
@@ -236,8 +234,9 @@ async function findLocalChanges(
   for (const w of Object.values(wallpapers)) {
     if (w.source !== 'local') claimed.add(w.id)
   }
+  // the id a folder was imported under first: an editor copy keeps its own beside the Workshop entry of its workshop id
   const idAt = localIdsByPath(wallpapers)
-  const localFound = found.filter((f) => !claimed.has(f.id)).map((f) => ({ ...f, id: idAt.get(f.localPath) ?? f.id }))
+  const localFound = found.map((f) => ({ ...f, id: idAt.get(f.localPath) ?? f.id })).filter((f) => !claimed.has(f.id))
   const localIds = new Set(localFound.map((f) => f.id))
   for (const [id, w] of Object.entries(wallpapers)) {
     if (w.source !== 'local' || localIds.has(id) || claimed.has(id)) continue
@@ -434,7 +433,6 @@ function finishScan(wallpapers: WallpaperMap, tally: ScanTally): void {
 export async function scanLibrary(): Promise<{ imported: number; skipped: number; removed: number }> {
   const folder = readWorkshopFolder()
   const subscriptions = await readSubscriptions()
-  // folders Steam left behind after an unsubscribe
   const leftovers = new Set(
     subscriptions.known
       ? folder.entries.filter((e) => e.isDirectory() && !subscriptions.ids.has(e.name)).map((e) => e.name)

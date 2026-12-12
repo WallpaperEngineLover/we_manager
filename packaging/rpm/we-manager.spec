@@ -26,6 +26,7 @@ Requires:       xdg-utils
 Requires:       at-spi2-core
 Requires:       python3
 Recommends:     libappindicator-gtk3
+Recommends:     python3-gobject
 Suggests:       linux-wallpaperengine-kde
 
 %description
@@ -50,7 +51,7 @@ rm -f %{buildroot}%{_docdir}/%{name}/changelog.gz
 install -d %{buildroot}%{_bindir}
 ln -s ../%{_lib}/%{name}/we-manager %{buildroot}%{_bindir}/we-manager
 sed -i 's|^Exec=.*|Exec=we-manager %U|' %{buildroot}%{_datadir}/applications/we-manager.desktop
-sed -i '1s|^#!/usr/bin/env python3|#!/usr/bin/python3|' %{buildroot}%{appdir}/resources/desktop-icons-overlay.py
+sed -i '1s|^#!/usr/bin/env python3|#!/usr/bin/python3|' %{buildroot}%{appdir}/resources/*.py
 
 (
     cd %{buildroot}

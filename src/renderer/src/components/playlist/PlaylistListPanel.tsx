@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Download, ListVideo, Pencil, Plus, Trash2, Upload } from 'lucide-react'
+import { Download, Keyboard, ListVideo, Pencil, Plus, Trash2, Upload } from 'lucide-react'
 import clsx from 'clsx'
 import { ContextMenu, MenuItem } from '../common/ContextMenu'
 import InlineNameInput from '../common/InlineNameInput'
 import ResizableWidth from '../common/ResizableWidth'
 import { Reorderable, type useReorder } from '../common/Reorderable'
 import { PLAYLIST_ORDER } from '../../hooks/useOrderedPlaylists'
+import { useHotkeys } from '../../hooks/useHotkeys'
+import HotkeyDialog from '../common/HotkeyDialog'
 import type { usePlaybackStates, usePlaylists } from '../../hooks/queries'
 import type { PlaylistFileKind } from '@shared/playlistFile'
 import PlaylistImportReport from './PlaylistImportReport'
@@ -33,6 +35,7 @@ export default function PlaylistListPanel({
   const [newTitle, setNewTitle] = useState('')
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
+  const [hotkeysOpen, setHotkeysOpen] = useState(false)
   const [exportMenu, setExportMenu] = useState<{ x: number; y: number; id: string } | null>(null)
   const transfer = usePlaylistTransfer(setActivePlaylistId)
 
@@ -75,6 +78,32 @@ export default function PlaylistListPanel({
     void queryClient.invalidateQueries({ queryKey: ['playlist-playback-state'] })
   }
 
+  function startCreating() {
+    setCreating(true)
+    setNewTitle('')
+  }
+
+  function startRenaming(id: string, title: string) {
+    setRenamingId(id)
+    setRenameValue(title)
+  }
+
+  function selectBy(step: 1 | -1) {
+    if (playlists.length === 0) return
+    const at = playlists.findIndex((p) => p.id === activePlaylistId)
+    const from = at < 0 && step < 0 ? 0 : at
+    setActivePlaylistId(playlists[(from + step + playlists.length) % playlists.length].id)
+  }
+
+  const active = playlists.find((p) => p.id === activePlaylistId)
+  useHotkeys({
+    selectPrevious: () => { selectBy(-1) },
+    selectNext: () => { selectBy(1) },
+    create: startCreating,
+    rename: () => { if (active) startRenaming(active.id, active.title) },
+    delete: () => { if (active) void handleDelete(active.id, active.title) }
+  })
+
   return (
     <ResizableWidth storageKey="we-playlist-panel-width" defaultWidth={224} min={160} max={400} edge="right">
     <div className="flex w-full flex-col border-r border-fg/5 overflow-y-auto">
@@ -84,6 +113,13 @@ export default function PlaylistListPanel({
         </span>
         <div className="flex items-center gap-1">
           <button
+            onClick={() => { setHotkeysOpen(true) }}
+            title={t('hotkeys.title')}
+            className="rounded p-0.5 text-gray-600 hover:text-gray-300"
+          >
+            <Keyboard size={13} />
+          </button>
+          <button
             onClick={() => void transfer.importFile()}
             title={t('playlist.import')}
             className="rounded p-0.5 text-gray-600 hover:text-gray-300"
@@ -91,10 +127,7 @@ export default function PlaylistListPanel({
             <Download size={13} />
           </button>
           <button
-            onClick={() => {
-              setCreating(true)
-              setNewTitle('')
-            }}
+            onClick={startCreating}
             title={t('playlist.create')}
             className="rounded p-0.5 text-gray-600 hover:text-gray-300"
           >
@@ -163,8 +196,7 @@ export default function PlaylistListPanel({
           <span
             onClick={(e) => {
               e.stopPropagation()
-              setRenamingId(p.id)
-              setRenameValue(p.title)
+              startRenaming(p.id, p.title)
             }}
             className="hidden rounded p-0.5 text-gray-600 hover:text-gray-300 group-hover:block"
           >
@@ -199,6 +231,7 @@ export default function PlaylistListPanel({
           <MenuItem onClick={() => { chooseExport('wallpaper-engine') }}>{t('playlist.exportWe')}</MenuItem>
         </ContextMenu>
       )}
+      {hotkeysOpen && <HotkeyDialog onClose={() => { setHotkeysOpen(false) }} />}
       {transfer.report && <PlaylistImportReport report={transfer.report} onClose={transfer.closeReport} />}
     </div>
     </ResizableWidth>

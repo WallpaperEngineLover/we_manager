@@ -48,5 +48,11 @@ export function usePlaylistEdits(playlist: Playlist | null) {
     refresh()
   }
 
-  return { updateSettings, addItems, removeItem, updateItem, dragStart: setDragIndex, dragOver: setDragOverIndex, drop }
+  // a drag let go outside the list leaves nothing behind for a later drop of files from outside
+  function dragEnd() {
+    setDragIndex(null)
+    setDragOverIndex(null)
+  }
+
+  return { updateSettings, addItems, removeItem, updateItem, dragStart: setDragIndex, dragOver: setDragOverIndex, drop, dragEnd }
 }

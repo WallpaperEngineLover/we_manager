@@ -5,6 +5,7 @@ import { app } from 'electron'
 import { compositorAutostartLine } from '@shared/desktop'
 import { detectDesktopEnv } from '../utils/platform'
 import { isFlatpak } from '../utils/flatpak'
+import { execWord } from '../utils/xdg'
 
 const DESKTOP_FILE_NAME = 'we-manager.desktop'
 
@@ -37,12 +38,6 @@ function needsNoSandbox(exe: string): boolean {
   } catch {
     return true
   }
-}
-
-/** Quoted per the desktop entry spec when needed, a literal % is %% (field codes) */
-function execWord(word: string): string {
-  const quoted = /^[\w@%+=:,./-]+$/.test(word) ? word : `"${word.replace(/["`$\\]/g, '\\$&')}"`
-  return quoted.replace(/%/g, '%%')
 }
 
 function execLineFor(minimized: boolean): string {

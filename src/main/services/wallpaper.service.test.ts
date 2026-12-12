@@ -12,7 +12,7 @@ const m = vi.hoisted(() => ({
   exec: vi.fn<(...args: unknown[]) => Promise<unknown>>(() => Promise.resolve({ stdout: '' })),
   launch: vi.fn<(path: string, opts: unknown) => Promise<void>>(() => Promise.resolve()),
   ensureDependency: vi.fn<(w: unknown, mode?: string) => Promise<void>>(() => Promise.resolve()),
-  cfg: { defaultFps: null as number | null, recommended: false, recommendedWeb: false, flags: {} as Record<string, unknown> },
+  cfg: { volume: 15, defaultFps: null as number | null, recommended: false, recommendedWeb: false, flags: {} as Record<string, unknown> },
   videoFps: vi.fn<(file: string) => Promise<number | undefined>>(),
   hyprpaper: { has: false, prefers: false },
   swww: null as string | null
@@ -32,7 +32,8 @@ vi.mock('./config.service', () => ({
   getDefaultFps: () => m.cfg.defaultFps,
   getGlobalEngineFlags: () => m.cfg.flags,
   getRecommendedFpsEnabled: () => m.cfg.recommended,
-  getRecommendedWebFpsEnabled: () => m.cfg.recommendedWeb
+  getRecommendedWebFpsEnabled: () => m.cfg.recommendedWeb,
+  getDefaultWallpaperVolume: () => m.cfg.volume
 }))
 vi.mock('../utils/video', () => ({ findWallpaperVideoFile: () => '/v.mp4', getVideoFps: m.videoFps }))
 vi.mock('./static-wallpaper.service', () => ({
@@ -56,7 +57,7 @@ beforeEach(() => {
   m.desktop = 'sway'
   m.commands = new Set()
   m.lweInstalled = true
-  m.cfg = { defaultFps: null, recommended: false, recommendedWeb: false, flags: {} }
+  m.cfg = { volume: 15, defaultFps: null, recommended: false, recommendedWeb: false, flags: {} }
   m.hyprpaper = { has: false, prefers: false }
   m.swww = null
   svc.invalidateEnvCache()
@@ -212,6 +213,14 @@ describe('lweOptionsFor', () => {
     expect((await svc.lweOptionsFor(wp({ volumeOverride: 10 }))).volume).toBe(10)
   })
 
+  it('sends the default volume only when it differs from the engine default', async () => {
+    expect((await svc.lweOptionsFor(wp())).volume).toBeUndefined()
+    m.cfg.volume = 40
+    expect((await svc.lweOptionsFor(wp())).volume).toBe(40)
+    expect((await svc.lweOptionsFor(wp({ volumeOverride: 10 }))).volume).toBe(10)
+    expect((await svc.lweOptionsFor(wp(), { volume: 0 })).volume).toBe(0)
+  })
+
   it('lets the launch override the transition', async () => {
     const o = await svc.lweOptionsFor(wp(), { transition: 'fade' as never, transitionDuration: 'long' as never })
     expect(o.engineFlags).toMatchObject({ transition: 'fade' })
@@ -221,7 +230,8 @@ describe('lweOptionsFor', () => {
 describe('classification', () => {
   it('knows which types animate', () => {
     expect(svc.isAnimatedWallpaper(wp({ type: 'video' }))).toBe(true)
-    expect(svc.isAnimatedWallpaper(wp({ type: 'image' }))).toBe(false)
+    expect(svc.isAnimatedWallpaper(wp({ type: 'image' }))).toBe(true)
+    expect(svc.isAnimatedWallpaper(wp({ type: 'application' }))).toBe(false)
   })
 
   it('uses the engine only for animated wallpapers on Linux with the engine installed', () => {
@@ -229,7 +239,7 @@ describe('classification', () => {
     m.lweInstalled = false
     expect(svc.usesEngine(wp())).toBe(false)
     m.lweInstalled = true
-    expect(svc.usesEngine(wp({ type: 'image' }))).toBe(false)
+    expect(svc.usesEngine(wp({ type: 'application' }))).toBe(false)
     m.platform = 'win32'
     expect(svc.usesEngine(wp())).toBe(false)
   })
@@ -252,17 +262,17 @@ describe('applyWallpaperMeta', () => {
     fs.writeFileSync(path.join(dir, 'preview.jpg'), '')
     m.commands.add('feh')
     m.displayServer = 'x11'
-    await expect(svc.applyWallpaperMeta(wp({ type: 'image', localPath: dir }), { backend: 'feh' })).resolves.toBe(path.join(dir, 'preview.jpg'))
+    await expect(svc.applyWallpaperMeta(wp({ type: 'application', localPath: dir }), { backend: 'feh' })).resolves.toBe(path.join(dir, 'preview.jpg'))
   })
 
   it('takes any image, or a file as it is, and complains about empty or missing folders', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-'))
     fs.writeFileSync(path.join(dir, 'pic.PNG'), '')
-    await expect(svc.applyWallpaperMeta(wp({ type: 'image', localPath: dir }), { backend: 'feh' })).resolves.toBe(path.join(dir, 'pic.PNG'))
+    await expect(svc.applyWallpaperMeta(wp({ type: 'application', localPath: dir }), { backend: 'feh' })).resolves.toBe(path.join(dir, 'pic.PNG'))
     const file = path.join(dir, 'pic.PNG')
-    await expect(svc.applyWallpaperMeta(wp({ type: 'image', localPath: file }), { backend: 'feh' })).resolves.toBe(file)
+    await expect(svc.applyWallpaperMeta(wp({ type: 'application', localPath: file }), { backend: 'feh' })).resolves.toBe(file)
     const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-'))
-    await expect(svc.applyWallpaperMeta(wp({ type: 'image', localPath: empty }), { backend: 'feh' })).rejects.toThrow(/No image found/)
-    await expect(svc.applyWallpaperMeta(wp({ type: 'image', localPath: '/does/not/exist' }), { backend: 'feh' })).rejects.toThrow(/Directory not found/)
+    await expect(svc.applyWallpaperMeta(wp({ type: 'application', localPath: empty }), { backend: 'feh' })).rejects.toThrow(/No image found/)
+    await expect(svc.applyWallpaperMeta(wp({ type: 'application', localPath: '/does/not/exist' }), { backend: 'feh' })).rejects.toThrow(/Directory not found/)
   })
 })

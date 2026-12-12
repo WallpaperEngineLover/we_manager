@@ -83,6 +83,8 @@ describe('engineFlagArgs', () => {
     expect(engineFlagArgs({ webFrames: 'auto' })).toEqual([])
     expect(engineFlagArgs({ frameLimiter: 'fixed' })).toEqual(['--frame-limiter', 'fixed'])
     expect(engineFlagArgs({ frameLimiter: 'budget' })).toEqual([])
+    expect(engineFlagArgs({ jpegDecoder: 'fast' })).toEqual(['--jpeg-decoder', 'fast'])
+    expect(engineFlagArgs({ jpegDecoder: 'original' })).toEqual([])
     expect(engineFlagArgs({ hrtf: 'on' })).toEqual(['--hrtf', 'on'])
     expect(engineFlagArgs({ hrtf: 'auto' })).toEqual([])
     expect(engineFlagArgs({ audioInput: 'alsa_input.mic' })).toEqual(['--audio-input', 'alsa_input.mic'])

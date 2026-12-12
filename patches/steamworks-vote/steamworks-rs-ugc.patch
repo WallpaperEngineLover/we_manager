@@ -1,5 +1,5 @@
 diff --git a/src/ugc.rs b/src/ugc.rs
-index 653ab11..bb93239 100644
+index 653ab11..c12ba77 100644
 --- a/src/ugc.rs
 +++ b/src/ugc.rs
 @@ -517,6 +517,14 @@ pub struct InstallInfo {
@@ -132,3 +132,28 @@ index 653ab11..bb93239 100644
      /// Gets the publisher file IDs of all currently subscribed items.
      pub fn subscribed_items(&self) -> Vec<PublishedFileId> {
          unsafe {
+@@ -1406,6 +1522,24 @@ impl<Manager> QueryHandle<Manager> {
+         self
+     }
+ 
++    /// Only returns items created within the given time range (unix seconds, inclusive).
++    pub fn set_time_created_date_range(self, start: u32, end: u32) -> Self {
++        let ok = unsafe {
++            sys::SteamAPI_ISteamUGC_SetTimeCreatedDateRange(self.ugc, self.handle.unwrap(), start, end)
++        };
++        debug_assert!(ok);
++        self
++    }
++
++    /// Only returns items updated within the given time range (unix seconds, inclusive).
++    pub fn set_time_updated_date_range(self, start: u32, end: u32) -> Self {
++        let ok = unsafe {
++            sys::SteamAPI_ISteamUGC_SetTimeUpdatedDateRange(self.ugc, self.handle.unwrap(), start, end)
++        };
++        debug_assert!(ok);
++        self
++    }
++
+     /// Adds a required key-value tag that must be present on all returned items.
+     pub fn add_required_key_value_tag(self, key: &str, value: &str) -> Self {
+         let key_cstr = CString::new(key).unwrap();

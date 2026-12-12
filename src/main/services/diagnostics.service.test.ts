@@ -10,6 +10,8 @@ const m = vi.hoisted(() => ({
   stopDisplay: vi.fn<(screen: string) => Promise<void>>(() => Promise.resolve()),
   setStats: vi.fn<(on: boolean) => void>(),
   suspend: vi.fn<(screen: string) => () => void>(),
+  keep: vi.fn<(screen: string) => () => void>(),
+  release: vi.fn<() => void>(),
   playback: [] as Record<string, unknown>[],
   exec: vi.fn<(file: string, args: string[], opts: unknown) => Promise<{ stdout: string; stderr: string }>>(),
   flatpak: false
@@ -31,6 +33,8 @@ vi.mock('./lwe-instances', () => ({
   onLweExit: (cb: (info: Record<string, unknown>) => void) => { m.exitCb = cb; return () => { m.exitCb = null } }
 }))
 vi.mock('./display.service', () => ({ stopDisplay: m.stopDisplay }))
+vi.mock('./lwe-args', () => ({ ALL_SCREENS: '*' }))
+vi.mock('./playlist-pause.service', () => ({ keepPlaying: m.keep }))
 vi.mock('./playlist-player.service', () => ({
   getPlaybackStates: () => m.playback,
   restoreVolume: () => 77,
@@ -53,6 +57,7 @@ const diag = await import('./diagnostics.service')
 
 beforeEach(() => {
   vi.clearAllMocks()
+  m.keep.mockReturnValue(m.release)
   m.wallpapers = [{ id: '1', title: 'Wall', type: 'scene', localPath: '/lib/1' }]
   m.instances = []
   m.histories = []
@@ -144,6 +149,12 @@ describe('collectDiagnostics', () => {
 
 describe('a diagnostics run for one wallpaper', () => {
   const target = { wallpaperId: '1', screen: 'DP-1' }
+
+  it('keeps its screen from being paused with a playlist until the wallpaper is back', async () => {
+    await diag.collectDiagnostics(0.02, target)
+    expect(m.keep).toHaveBeenCalledWith('DP-1')
+    expect(m.release.mock.invocationCallOrder[0]).toBeGreaterThan(m.stopDisplay.mock.invocationCallOrder[0])
+  })
 
   it('launches it, collects the output and puts the previous wallpaper back', async () => {
     m.wallpapers = [

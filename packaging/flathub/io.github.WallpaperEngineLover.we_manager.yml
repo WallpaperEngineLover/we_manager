@@ -38,7 +38,6 @@ finish-args:
   - --talk-name=org.freedesktop.Flatpak
   # KWin scripts for cursor and fullscreen detection call back into the engine
   - --talk-name=org.kde.KWin
-  - --talk-name=org.kde.plasmashell
   - --own-name=org.linuxwallpaperengine.*
   # Hyprland IPC for the cursor position
   - --filesystem=xdg-run/hypr:ro
@@ -359,6 +358,7 @@ modules:
       - type: patch
         paths:
           - ../../patches/steamworks-vote/steamworks-js-workshop.patch
+          - ../../patches/steamworks-vote/steamworks-js-query.patch
           - ../../patches/steamworks-vote/steamworks-js-client-d-ts.patch
         use-git: true
         dest: steamworksjs

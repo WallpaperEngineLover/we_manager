@@ -13,30 +13,52 @@ const store = openStore<PlaylistStore>({
   defaults: { playlists: [] }
 })
 
+// Arrays here are never changed in place: writes clone or build a new array and saveAll swaps it in,
+// so a list a caller already holds stays the list it was.
+let cache: Playlist[] | null = null
+const changeListeners = new Set<() => void>()
+
+export function onPlaylistsChanged(cb: () => void): () => void {
+  changeListeners.add(cb)
+  return () => changeListeners.delete(cb)
+}
+
+function current(): Playlist[] {
+  cache ??= store.get('playlists')
+  return cache
+}
+
+function saveAll(playlists: Playlist[]): void {
+  store.set('playlists', playlists)
+  cache = playlists
+  for (const cb of changeListeners) cb()
+}
+
 function updatePlaylist(id: string, mutate: (playlist: Playlist) => void | false): Playlist | null {
-  const playlists = store.get('playlists')
+  // the cached list is never changed in place: only the playlist that changes is copied
+  const playlists = current().map((p) => (p.id === id ? structuredClone(p) : p))
   const playlist = findAndMutate(playlists, id, (p) => {
     if (mutate(p) === false) return false
     p.updatedAt = Date.now()
   })
-  if (playlist) store.set('playlists', playlists)
+  if (playlist) saveAll(playlists)
   return playlist
 }
 
+export { saveAll as replaceAllPlaylists }
+
 export function getAllPlaylists(): Playlist[] {
-  return store.get('playlists')
+  return current()
 }
 
 export function getPlaylist(id: string): Playlist | null {
-  return store.get('playlists').find((p) => p.id === id) ?? null
+  return current().find((p) => p.id === id) ?? null
 }
 
 function insertPlaylist(title: string, settings: PlaylistSettings, items: PlaylistItem[]): Playlist {
   const now = Date.now()
   const playlist: Playlist = { id: randomUUID(), title, items, settings, createdAt: now, updatedAt: now }
-  const playlists = store.get('playlists')
-  playlists.push(playlist)
-  store.set('playlists', playlists)
+  saveAll([...current(), playlist])
   return playlist
 }
 
@@ -45,7 +67,7 @@ export function createPlaylist(title: string): Playlist {
 }
 
 export function addPlaylist(title: string, settings: PlaylistSettings, items: PlaylistItem[]): Playlist {
-  const taken = new Set(store.get('playlists').map((p) => p.title))
+  const taken = new Set(current().map((p) => p.title))
   return insertPlaylist(uniqueTitle(title, taken), settings, items)
 }
 
@@ -56,8 +78,7 @@ export function renamePlaylist(id: string, title: string): Playlist | null {
 }
 
 export function deletePlaylist(id: string): void {
-  const playlists = store.get('playlists').filter((p) => p.id !== id)
-  store.set('playlists', playlists)
+  saveAll(current().filter((p) => p.id !== id))
 }
 
 export function updatePlaylistSettings(
@@ -119,17 +140,16 @@ export function updatePlaylistItem(
 }
 
 export function cleanupPlaylists(validWallpaperIds: Set<string>): number {
-  const playlists = store.get('playlists')
   let removed = 0
-
-  for (const playlist of playlists) {
-    const before = playlist.items.length
-    playlist.items = playlist.items.filter((i) => validWallpaperIds.has(i.wallpaperId))
-    removed += before - playlist.items.length
-  }
+  const playlists = current().map((playlist) => {
+    const items = playlist.items.filter((i) => validWallpaperIds.has(i.wallpaperId))
+    if (items.length === playlist.items.length) return playlist
+    removed += playlist.items.length - items.length
+    return { ...playlist, items }
+  })
 
   if (removed > 0) {
-    store.set('playlists', playlists)
+    saveAll(playlists)
     console.log(`[Playlist] Cleanup: removed ${removed} stale item(s)`)
   }
 

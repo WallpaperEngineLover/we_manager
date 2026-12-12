@@ -9,11 +9,12 @@ import {
   type MessageKey,
   type Params
 } from '@shared/i18n'
+import { readStored, writeStored } from './utils/storage'
 
 const CACHE_KEY = 'ui-language'
 
 function initialLanguage(): Language {
-  const cached = localStorage.getItem(CACHE_KEY)
+  const cached = readStored(CACHE_KEY)
   return isLanguage(cached) ? cached : resolveLanguage('system', navigator.languages)
 }
 
@@ -28,7 +29,7 @@ export function currentLanguage(): Language {
 export function setLanguage(language: Language): void {
   if (language === current) return
   current = language
-  localStorage.setItem(CACHE_KEY, language)
+  writeStored(CACHE_KEY, language)
   document.documentElement.lang = language
 }
 

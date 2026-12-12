@@ -50,6 +50,7 @@ describe('plain settings', () => {
       [config.getAutoUnsubscribeAfterBackup, config.setAutoUnsubscribeAfterBackup],
       [config.getWorkshopLockEnabled, config.setWorkshopLockEnabled],
       [config.getSkipPlaylistResume, config.setSkipPlaylistResume],
+      [config.getPauseWallpaperWithPlaylist, config.setPauseWallpaperWithPlaylist],
       [config.getFreshProcessOnPathChange, config.setFreshProcessOnPathChange],
       [config.getStopPlaylistsOnKillAll, config.setStopPlaylistsOnKillAll],
       [config.getForgetOnKillAll, config.setForgetOnKillAll],

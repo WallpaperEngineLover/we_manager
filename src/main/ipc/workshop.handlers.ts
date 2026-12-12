@@ -1,9 +1,10 @@
 import { deleteOwnUpload, editOwnUpload, listOwnUploads } from '../services/workshop-uploads.service'
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { BrowserWindow, ipcMain } from 'electron'
 import { IpcChannels } from '@shared/ipc-channels'
 import { queryWorkshop, getWorkshopItem, queryWorkshopByCreator } from '../services/workshop.service'
 import { t } from '../i18n'
 import { notifyContents } from '../utils/notifyWindow'
+import { pickOne } from '../utils/dialogs'
 import { withIpcErrorCode } from '@shared/ipcError'
 import { inspectFolderForPublish, publishWallpaperFolder } from '../services/workshop-publish.service'
 import type { PublishRequest } from '@shared/workshop-publish'
@@ -34,10 +35,7 @@ export function registerWorkshopHandlers(): void {
   )
 
   ipcMain.handle(IpcChannels.WORKSHOP_PUBLISH_PICK, async () => {
-    const win = BrowserWindow.getFocusedWindow()
-    const options = { properties: ['openDirectory' as const], title: t('dialog.pickPublishFolder') }
-    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
-    return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0]
+    return pickOne({ properties: ['openDirectory'], title: t('dialog.pickPublishFolder') })
   })
 
   ipcMain.handle(IpcChannels.WORKSHOP_UPLOADS_LIST, () => listOwnUploads())

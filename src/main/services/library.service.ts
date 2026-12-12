@@ -177,10 +177,16 @@ export async function importWallpaperById(workshopId: string): Promise<Wallpaper
   return meta
 }
 
-export async function importLocalWallpaper(localPath: string): Promise<WallpaperMeta | null> {
-  const id = localIdsByPath(store.get('wallpapers')).get(localPath) ?? (await localWallpaperId(localPath))
+// besideWorkshop: the editor's copy of a published wallpaper still carries its workshop id; it gets its folder name
+// when the Workshop entry holds that id, other copies (backups) stay hidden behind the Workshop entry
+export async function importLocalWallpaper(localPath: string, { besideWorkshop = false } = {}): Promise<WallpaperMeta | null> {
+  let id = localIdsByPath(store.get('wallpapers')).get(localPath) ?? (await localWallpaperId(localPath))
   if (!id) return null
-  const existing = getWallpaper(id) ?? undefined
+  let existing = getWallpaper(id) ?? undefined
+  if (existing && existing.source !== 'local' && besideWorkshop) {
+    id = path.basename(localPath)
+    existing = getWallpaper(id) ?? undefined
+  }
   if (existing && existing.source !== 'local') return null
   if (existing?.localPath && existing.localPath !== localPath && fs.existsSync(path.join(existing.localPath, 'project.json'))) {
     const roots = getExtraLibraryRoots()

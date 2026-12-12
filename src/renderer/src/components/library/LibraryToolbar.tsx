@@ -1,6 +1,7 @@
-import { Archive, ChevronDown, ChevronUp, Folder, RefreshCw, ShieldCheck, WifiOff } from 'lucide-react'
+import { Archive, ChevronDown, ChevronUp, Folder, Plus, RefreshCw, ShieldCheck, WifiOff } from 'lucide-react'
 import type { LibraryFilters } from '@shared/types'
 import PreviewSizeToggle from '../common/PreviewSizeToggle'
+import { pickNewWallpapers } from '../create/newWallpaperQueue'
 import { FiltersToggle, PageSizeSelect, PanelToggle, ResetFiltersButton, SearchInput, ToolbarButton } from '../common/GridControls'
 import { DEFAULT_STATE, type LibraryFilterControls } from './libraryFilters'
 import type { LibraryJobs } from './useLibraryJobs'
@@ -45,6 +46,9 @@ export default function LibraryToolbar({
         <FiltersToggle open={showFilters} activeCount={activeCount} onClick={() => { setShowFilters((v) => !v) }} />
         <PanelToggle icon={Folder} label={t('library.folders')} open={showFolders} onClick={() => { setShowFolders((v) => !v) }} />
         <SearchInput value={search} placeholder={t('picker.search')} onChange={setSearch} />
+        <ToolbarButton icon={<Plus size={14} />} title={t('create.addHint')} onClick={() => void pickNewWallpapers()}>
+          {t('create.addNew')}
+        </ToolbarButton>
         <select
           value={sortBy ?? 'updatedAt'}
           onChange={(e) => { setSort((prev) => ({ ...prev, sortBy: e.target.value as LibraryFilters['sortBy'] })); }}

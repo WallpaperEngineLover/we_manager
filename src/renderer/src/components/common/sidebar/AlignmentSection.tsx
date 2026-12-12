@@ -4,6 +4,7 @@ import { DEFAULT_ALIGNMENT, isDefaultAlignment } from '@shared/alignment'
 import type { MessageKey } from '@shared/i18n'
 import type { ClampMode, WallpaperAlignment } from '@shared/types'
 import { t } from '../../../i18n'
+import { useAdvancedVisible } from '../Advanced'
 import RangeInput from '../RangeInput'
 import SidebarSection, { LiveBadge } from './SidebarSection'
 import type { SceneSectionProps } from './sidebarPersist'
@@ -19,6 +20,7 @@ export default function AlignmentSection({ meta, localPath, lweInstalled, live, 
   const [alignmentDraft, setAlignmentDraft] = useState<WallpaperAlignment | null>(null)
   const [isCommittingAlignment, setIsCommittingAlignment] = useState(false)
   const alignment = alignmentDraft ?? meta?.alignment ?? DEFAULT_ALIGNMENT
+  const showClamp = useAdvancedVisible(!!meta?.clampMode)
 
   async function commitAlignment(next: WallpaperAlignment) {
     setIsCommittingAlignment(true)
@@ -62,8 +64,8 @@ export default function AlignmentSection({ meta, localPath, lweInstalled, live, 
             <span className="w-8 shrink-0 text-right text-[10px] text-gray-400">{alignment[key]}</span>
           </div>
         ))}
-        <div className="flex items-center gap-1.5">
-          <span className="flex-1 text-[10px] normal-case text-gray-500" title={t('detail.clampHint')}>{t('detail.clamp')}</span>
+        <div className="flex items-center justify-end gap-1.5">
+          {showClamp && <span className="flex-1 text-[10px] normal-case text-gray-500" title={t('detail.clampHint')}>{t('detail.clamp')}</span>}
           {!isDefaultAlignment(alignment) && (
             <button
               type="button"
@@ -73,15 +75,17 @@ export default function AlignmentSection({ meta, localPath, lweInstalled, live, 
               {t('common.reset')}
             </button>
           )}
-          <select
-            value={clampMode}
-            onChange={(e) => { void persist({ clampMode: e.target.value === 'border' ? undefined : (e.target.value as ClampMode) }) }}
-            className="rounded bg-fg/5 px-2 py-0.5 text-xs text-gray-200 outline-none focus:ring-1 focus:ring-accent-500"
-          >
-            <option value="border">{t('detail.clampBorder')}</option>
-            <option value="clamp">{t('detail.clampEdge')}</option>
-            <option value="repeat">{t('detail.clampRepeat')}</option>
-          </select>
+          {showClamp && (
+            <select
+              value={clampMode}
+              onChange={(e) => { void persist({ clampMode: e.target.value === 'border' ? undefined : (e.target.value as ClampMode) }) }}
+              className="rounded bg-fg/5 px-2 py-0.5 text-xs text-gray-200 outline-none focus:ring-1 focus:ring-accent-500"
+            >
+              <option value="border">{t('detail.clampBorder')}</option>
+              <option value="clamp">{t('detail.clampEdge')}</option>
+              <option value="repeat">{t('detail.clampRepeat')}</option>
+            </select>
+          )}
         </div>
       </div>
     </SidebarSection>

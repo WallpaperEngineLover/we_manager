@@ -1,7 +1,7 @@
 /**
  * Wallpaper Engine's per-wallpaper image settings (its properties panel: image filter, color options, flip), in its
  * slider units: brightness/contrast/saturation/hue 0-100 with 50 leaving the image as is, filter strength 0-100.
- * Scene and video wallpapers only.
+ * Scene, video and picture wallpapers (a picture was a scene in WE, the engine filters still images in its output pass).
  */
 export interface ImageAdjustments {
   filter?: string

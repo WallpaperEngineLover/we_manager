@@ -28,23 +28,14 @@ jobs:
           STEAMWORKSJS_BUILD: build
         run: bash patches/steamworks-vote/build.sh "$RUNNER_TEMP/src"
 
-      - name: Pack
+      # the app ships the vendored build, this catches patches that changed without rebuilding it
+      - name: Compare with the vendored build
         run: |
-          mkdir -p "$RUNNER_TEMP/out"
-          cd "$RUNNER_TEMP/src/steamworksjs"
-          npm pack --pack-destination "$RUNNER_TEMP/out"
-          cp dist/linux64/steamworksjs.linux-x64-gnu.node dist/linux64/libsteam_api.so "$RUNNER_TEMP/out/"
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: steamworks-vote
-          path: ${{ runner.temp }}/out/*
-          if-no-files-found: error
+          mkdir -p "$RUNNER_TEMP/vendored"
+          tar -xzf patches/steamworks-vote/steamworks.js-0.4.0.tgz -C "$RUNNER_TEMP/vendored"
+          diff "$RUNNER_TEMP/vendored/package/client.d.ts" "$RUNNER_TEMP/src/steamworksjs/client.d.ts"
 
   we-manager:
-    needs: steamworks-vote
-    # still build the app when the patch build breaks, it just falls back to unconfirmed votes then
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -55,20 +46,6 @@ jobs:
           cache: npm
 
       - run: npm ci
-
-      - name: Say that the patched steamworks.js is missing
-        if: ${{ needs.steamworks-vote.result != 'success' }}
-        run: echo "::warning::The patched steamworks.js build ended with ${{ needs.steamworks-vote.result }}, this app falls back to unconfirmed votes and favorites"
-
-      - uses: actions/download-artifact@v8
-        if: ${{ needs.steamworks-vote.result == 'success' }}
-        with:
-          name: steamworks-vote
-          path: ${{ runner.temp }}/steamworks-vote
-
-      - name: Use patched steamworks.js
-        if: ${{ needs.steamworks-vote.result == 'success' }}
-        run: npm install --no-save "$RUNNER_TEMP"/steamworks-vote/steamworks.js-*.tgz
 
       - run: npm run build
 
@@ -229,7 +206,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [steamworks-vote, we-manager, flatpak, rpm]
+    needs: [we-manager, flatpak, rpm]
     if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.we-manager.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
@@ -252,6 +229,8 @@ jobs:
           path: release
           merge-multiple: true
 
+      - run: cp patches/steamworks-vote/steamworks.js-0.4.0.tgz release/
+
       - name: Checksums
         run: |
           cd release
@@ -261,15 +240,9 @@ jobs:
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-          STEAMWORKS_RESULT: ${{ needs.steamworks-vote.result }}
         run: |
-          notes=()
-          if [ "$STEAMWORKS_RESULT" != "success" ]; then
-            echo "::warning::The patched steamworks.js build ended with $STEAMWORKS_RESULT, this release has unconfirmed votes and favorites"
-            notes=(--notes "> **Built without the patched steamworks.js** (its build ended with \`$STEAMWORKS_RESULT\`): likes, dislikes and favorites are not confirmed by Steam in this release.")
-          fi
-          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes "${notes[@]}" \
-            release/*.AppImage release/*.AppImage.zsync release/*.deb release/SHA256SUMS $(ls release/steamworks.js-*.tgz release/*.flatpak release/*.rpm 2>/dev/null)
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes \
+            release/*.AppImage release/*.AppImage.zsync release/*.deb release/SHA256SUMS release/steamworks.js-*.tgz $(ls release/*.flatpak release/*.rpm 2>/dev/null)
 
       - name: Attest the release files
         uses: actions/attest-build-provenance@v4

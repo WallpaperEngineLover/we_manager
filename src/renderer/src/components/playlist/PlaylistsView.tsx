@@ -12,6 +12,7 @@ import DetailSidebar from '../common/DetailSidebar'
 import WallpaperContextMenu from '../common/WallpaperContextMenu'
 import { useAllWallpapers, usePlaybackStates } from '../../hooks/queries'
 import { useFavoriteIds } from '../../hooks/useFavorites'
+import { useHotkeys } from '../../hooks/useHotkeys'
 import { useApplyWallpaper, useSubscribe, useUnsubscribe } from '../../hooks/useWallpaperActions'
 import { detailSidebarProps } from '../../utils/wallpaper'
 import { useDisplayTargets } from '../../hooks/useDisplayTargets'
@@ -46,6 +47,12 @@ export default function PlaylistsView({ onBrowseCreator }: PlaylistsViewProps) {
   const edits = usePlaylistEdits(activePlaylist)
   const playback = usePlaylistPlayback(activePlaylist, screen, playbackStates)
   const { isThisPlaylistActive, isPlaying, currentItemIds, thisStates, error } = playback
+
+  useHotkeys({
+    playSelected: () => { if (activePlaylist?.items.length) void playback.playOrResume() },
+    addWallpapers: () => { if (activePlaylist) setPickerOpen(true) },
+    shuffle: () => { if (activePlaylist && mode === 'timer') void edits.updateSettings({ randomize: !activePlaylist.settings.randomize }) }
+  })
 
   async function handleAddWallpapers(wallpaperIds: string[]) {
     await edits.addItems(wallpaperIds)
@@ -109,6 +116,7 @@ export default function PlaylistsView({ onBrowseCreator }: PlaylistsViewProps) {
             </div>
 
             <PlaylistItemsList
+              key={activePlaylist.id}
               playlist={activePlaylist}
               mode={mode}
               wallpaperById={wallpaperById}
@@ -116,6 +124,7 @@ export default function PlaylistsView({ onBrowseCreator }: PlaylistsViewProps) {
               currentItemIds={currentItemIds}
               onOpenPicker={() => { setPickerOpen(true) }}
               onDragStart={edits.dragStart}
+              onDragEnd={edits.dragEnd}
               onDragOver={edits.dragOver}
               onDrop={edits.drop}
               onPlayItem={playback.playItem}

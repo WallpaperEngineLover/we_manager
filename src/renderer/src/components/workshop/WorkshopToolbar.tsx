@@ -10,6 +10,9 @@ import type { PreviewSize } from '../../hooks/usePreviewSize'
 import { openProfilePage } from '../../utils/steam'
 import { t } from '../../i18n'
 import type { DownloadSize } from './WorkshopContextMenu'
+import type { PublishedRange, TrendWindow } from './workshopFilters'
+import TrendWindowPicker from './TrendWindowPicker'
+import PublishedRangePicker from './PublishedRangePicker'
 
 interface Props {
   showFilters: boolean
@@ -24,6 +27,10 @@ interface Props {
   activeSource: WorkshopSource
   queryType: WorkshopQueryType
   setQueryType: (type: WorkshopQueryType) => void
+  trendWindow: TrendWindow | null
+  setTrendWindow: (window: TrendWindow) => void
+  publishedRange: PublishedRange | null
+  setPublishedRange: (range: PublishedRange) => void
   previewSize: PreviewSize
   setPreviewSize: (size: PreviewSize) => void
   clearAll: () => void
@@ -80,6 +87,10 @@ export default function WorkshopToolbar({
   activeSource,
   queryType,
   setQueryType,
+  trendWindow,
+  setTrendWindow,
+  publishedRange,
+  setPublishedRange,
   previewSize,
   setPreviewSize,
   clearAll,
@@ -139,6 +150,8 @@ export default function WorkshopToolbar({
               <option value="RankedByTotalUniqueSubscriptions">{t('workshop.sortSubscribed')}</option>
               <option value="RankedByLastUpdatedDate">{t('workshop.sortUpdated')}</option>
             </select>
+            {trendWindow !== null && <TrendWindowPicker value={trendWindow} onChange={setTrendWindow} />}
+            {publishedRange !== null && <PublishedRangePicker value={publishedRange} onChange={setPublishedRange} />}
             <PreviewSizeToggle value={previewSize} onChange={setPreviewSize} />
             {hasReset && <ResetFiltersButton onClick={clearAll} compact={level >= 1} />}
           </div>

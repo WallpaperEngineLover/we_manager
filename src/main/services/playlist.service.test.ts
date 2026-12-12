@@ -24,6 +24,13 @@ describe('playlists', () => {
     expect(pl.getPlaylist('missing')).toBeNull()
   })
 
+  it('keeps a list a caller already holds when a later write changes the playlists', () => {
+    const held = pl.getAllPlaylists()
+    pl.renamePlaylist(id, 'Other')
+    expect(held[0].title).toBe('Mix')
+    expect(pl.getAllPlaylists()[0].title).toBe('Other')
+  })
+
   it('renames and deletes', () => {
     expect(pl.renamePlaylist(id, 'New')!.title).toBe('New')
     expect(pl.renamePlaylist('missing', 'x')).toBeNull()

@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { ipcMain } from 'electron'
 import { IpcChannels } from '@shared/ipc-channels'
 import { detectEnvironment } from '../services/wallpaper.service'
 import { getWallpaper, updateWallpaper } from '../services/library.service'
@@ -17,8 +17,8 @@ import {
 } from '../services/display.service'
 import type { ApplyWallpaperOptions, ScreenTarget, SplitScreen } from '@shared/types'
 import { setSplitScreen } from '../services/config.service'
-import { deleteThumbnail, generateThumbnail, IMAGE_EXTENSIONS, useThumbnailFile } from '../services/thumbnail.service'
-import { t } from '../i18n'
+import { deleteThumbnail, generateThumbnail, useThumbnailFile } from '../services/thumbnail.service'
+import { pickThumbnail } from './pickThumbnail'
 
 export function registerWallpaperHandlers(): void {
   ipcMain.handle(IpcChannels.WALLPAPER_DETECT_ENV, () => {
@@ -87,15 +87,8 @@ export function registerWallpaperHandlers(): void {
   ipcMain.handle(IpcChannels.WALLPAPER_GENERATE_THUMBNAIL, (_e, wallpaperId: string) => generateThumbnail(wallpaperId))
 
   ipcMain.handle(IpcChannels.WALLPAPER_PICK_THUMBNAIL, async (_e, wallpaperId: string) => {
-    const win = BrowserWindow.getFocusedWindow()
-    const options = {
-      properties: ['openFile' as const],
-      title: t('dialog.pickThumbnail'),
-      filters: [{ name: t('dialog.images'), extensions: IMAGE_EXTENSIONS.map((e) => e.slice(1)) }]
-    }
-    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
-    if (result.canceled || result.filePaths.length === 0) return null
-    return useThumbnailFile(wallpaperId, result.filePaths[0])
+    const picked = await pickThumbnail()
+    return picked ? useThumbnailFile(wallpaperId, picked) : null
   })
 
   ipcMain.handle(IpcChannels.WALLPAPER_DELETE_THUMBNAIL, (_e, wallpaperId: string) => deleteThumbnail(wallpaperId))

@@ -10,7 +10,12 @@ import type { WeTransitionMode } from './weTransitions'
 
 export type { ImageAdjustments } from './imageAdjustments'
 
-export type WallpaperType = 'scene' | 'video' | 'web' | 'application'
+export type WallpaperType = 'scene' | 'video' | 'web' | 'application' | 'image'
+
+/** Every type but an application is drawn by the engine (and can span, split or be captured) */
+export function playsInEngine(type: WallpaperType | undefined): boolean {
+  return type !== undefined && type !== 'application'
+}
 
 export type XrayMode = 'normal' | 'full' | 'disabled'
 
@@ -173,6 +178,8 @@ type WebFramesMode = 'auto' | 'shm' | 'dmabuf'
 
 type FrameLimiter = 'budget' | 'fixed'
 
+type JpegDecoder = 'original' | 'fast'
+
 /** auto = while the default output is headphones */
 export type HrtfMode = 'auto' | 'on' | 'off'
 
@@ -212,6 +219,7 @@ export interface EngineFlags {
   hwdec?: HwdecBackend
   webFrames?: WebFramesMode
   frameLimiter?: FrameLimiter
+  jpegDecoder?: JpegDecoder
   hrtf?: HrtfMode
   audioInput?: string
   audioInputVolume?: number
@@ -375,7 +383,6 @@ export interface UserFont {
 export interface LweAudioObject {
   objectId: string
   objectName: string
-  /** e.g. "scale" or "alpha" */
   property: string
   minvalue: number
   maxvalue: number
@@ -438,6 +445,11 @@ export interface WorkshopQueryParams {
   tags?: string[]
   excludedTags?: string[]
   queryType?: WorkshopQueryType
+  /** time window for RankedByTrend, ignored by every other sort */
+  trendDays?: number
+  /** unix seconds, only items published in this range */
+  createdStart?: number
+  createdEnd?: number
   page?: number
 }
 
@@ -723,6 +735,7 @@ export interface AppConfigSnapshot {
   autostartPlaylistId: string | null
   killLweOnQuit: boolean
   skipPlaylistResume: boolean
+  pauseWallpaperWithPlaylist: boolean
   freshProcessOnPathChange: boolean
   stopPlaylistsOnKillAll: boolean
   forgetOnKillAll: boolean
@@ -730,6 +743,7 @@ export interface AppConfigSnapshot {
   cardBadges: CardBadges
   audioScreen: string | null
   ambientVolume: number | null
+  defaultWallpaperVolume: number
   defaultAudioSensitivity: number
   disablePuppetAnimation: boolean
   scriptLimits: boolean

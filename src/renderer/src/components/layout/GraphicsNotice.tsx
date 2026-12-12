@@ -6,6 +6,7 @@ import type { GraphicsWarning } from '@shared/types'
 import CopyField from '../common/CopyField'
 import { useToast } from '../common/Toast'
 import { useBusy } from '../../hooks/useBusy'
+import { readStored, writeStored } from '../../utils/storage'
 import { t } from '../../i18n'
 
 const MESSAGES: Record<GraphicsWarning['kind'], MessageKey> = {
@@ -16,11 +17,7 @@ const MESSAGES: Record<GraphicsWarning['kind'], MessageKey> = {
 const DISMISSED_KEY = 'graphics-warning-dismissed'
 
 function wasDismissed(kind: string): boolean {
-  try {
-    return localStorage.getItem(DISMISSED_KEY) === kind
-  } catch {
-    return false
-  }
+  return readStored(DISMISSED_KEY) === kind
 }
 
 export default function GraphicsNotice() {
@@ -38,11 +35,7 @@ export default function GraphicsNotice() {
   function dismiss() {
     if (!warning) return
     setDismissed(warning.kind)
-    try {
-      localStorage.setItem(DISMISSED_KEY, warning.kind)
-    } catch {
-      // the notice just comes back next start
-    }
+    writeStored(DISMISSED_KEY, warning.kind)
   }
 
   function install() {

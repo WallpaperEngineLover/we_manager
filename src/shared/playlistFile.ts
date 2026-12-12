@@ -119,7 +119,7 @@ function ownTransition(v: unknown): TransitionMode | undefined {
   return typeof v === 'string' && isWeTransition(v) ? v : oneOf(OWN_TRANSITIONS, v)
 }
 
-function ownSettings(raw: unknown): PlaylistSettings {
+export function ownSettings(raw: unknown): PlaylistSettings {
   const r = asRecord(raw) ?? {}
   const settings: PlaylistSettings = { ...DEFAULT_PLAYLIST_SETTINGS }
   const mode = oneOf(PLAYLIST_MODES, r.mode)
@@ -139,10 +139,10 @@ function ownSettings(raw: unknown): PlaylistSettings {
   return settings
 }
 
-function ownItem(raw: JsonRecord): IncomingItem | null {
+export function ownItem(raw: JsonRecord): PlaylistItem | null {
   const wallpaperId = asText(raw.wallpaperId)
   if (!wallpaperId) return null
-  const item: IncomingItem = { wallpaperId }
+  const item: PlaylistItem = { wallpaperId }
   const volume = asNumber(raw.volume)
   const duration = asNumber(raw.durationSec)
   const end = asNumber(raw.endMinute)

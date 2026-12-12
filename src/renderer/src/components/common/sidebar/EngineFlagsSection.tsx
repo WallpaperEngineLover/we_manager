@@ -1,10 +1,12 @@
 import { Gauge, TriangleAlert } from 'lucide-react'
 import type { EngineFlags, FullscreenPauseMode, WallpaperEngineFlags, WallpaperMeta } from '@shared/types'
 import { hasEngineFlags, normalizeWallpaperFlags } from '@shared/engineFlags'
-import { BOOLEAN_FLAGS, CHOICE_FLAGS, FULLSCREEN_PAUSE_OPTIONS, optionLabel, presetName } from '../../../constants/engineFlags'
+import { BOOLEAN_FLAGS, CHOICE_FLAGS, FULLSCREEN_PAUSE_OPTIONS, isChanged, optionLabel, presetName } from '../../../constants/engineFlags'
 import { useConfig } from '../../../hooks/queries'
+import { setShowAdvanced, useShowAdvanced } from '../../../hooks/useAdvancedSettings'
 import { useBusy } from '../../../hooks/useBusy'
 import { t } from '../../../i18n'
+import Advanced from '../Advanced'
 import SidebarSection, { CustomBadge } from './SidebarSection'
 
 interface Props {
@@ -19,6 +21,7 @@ const onOffLabel = (value: boolean | undefined) => (value ? t('common.on') : t('
 
 export default function EngineFlagsSection({ flags = {}, onChange }: Props) {
   const [busy, runBusy] = useBusy()
+  const showAdvanced = useShowAdvanced()
 
   const config = useConfig()
   const global = config?.engineFlags ?? {}
@@ -77,55 +80,59 @@ export default function EngineFlagsSection({ flags = {}, onChange }: Props) {
           )}
         </div>
 
-        {BOOLEAN_FLAGS.map(({ key, label, hint, recommended }) => (
-          <label key={key} className="flex items-center justify-between gap-2 text-xs text-gray-300" title={hint && t(hint)}>
-            <span className="flex items-center gap-2">
-              {t(label)}
-              {recommended && <span className="rounded bg-green-500/15 px-1.5 py-0.5 text-[10px] font-medium text-green-400">{t('flags.recommended')}</span>}
-            </span>
-            <select
-              value={flags[key] === undefined ? 'inherit' : onOff(flags[key])}
-              disabled={busy}
-              onChange={(e) => { setFlag(key, e.target.value === 'inherit' ? undefined : e.target.value === 'on') }}
-              className={selectClass}
-            >
-              <option value="inherit">{t('common.defaultValue', { value: onOffLabel(global[key]) })}</option>
-              <option value="on">{t('common.on')}</option>
-              <option value="off">{t('common.off')}</option>
-            </select>
-          </label>
-        ))}
-
-        {CHOICE_FLAGS.map(({ key, label, hint, wallpaperNote, fallback, options }) => (
-          <div key={key}>
-            <label className="flex items-center justify-between gap-2 text-xs text-gray-300" title={t(hint)}>
-              <span>{t(label)}</span>
+        {BOOLEAN_FLAGS.map(({ key, label, hint, recommended, advanced }) => (
+          <Advanced key={key} inUse={!advanced || flags[key] !== undefined}>
+            <label className="flex items-center justify-between gap-2 text-xs text-gray-300" title={hint && t(hint)}>
+              <span className="flex items-center gap-2">
+                {t(label)}
+                {recommended && <span className="rounded bg-green-500/15 px-1.5 py-0.5 text-[10px] font-medium text-green-400">{t('flags.recommended')}</span>}
+              </span>
               <select
-                value={flags[key] ?? 'inherit'}
+                value={flags[key] === undefined ? 'inherit' : onOff(flags[key])}
                 disabled={busy}
-                onChange={(e) => { setFlag(key, e.target.value === 'inherit' ? undefined : (e.target.value as EngineFlags[typeof key])) }
-                }
+                onChange={(e) => { setFlag(key, e.target.value === 'inherit' ? undefined : e.target.value === 'on') }}
                 className={selectClass}
               >
-                <option value="inherit">
-                  {t('common.defaultValue', {
-                    value: optionLabel(options.find((o) => o.value === (global[key] ?? fallback))?.label ?? '')
-                  })}
-                </option>
-                {options.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {optionLabel(o.label)}
-                  </option>
-                ))}
+                <option value="inherit">{t('common.defaultValue', { value: onOffLabel(global[key]) })}</option>
+                <option value="on">{t('common.on')}</option>
+                <option value="off">{t('common.off')}</option>
               </select>
             </label>
-            {wallpaperNote && flags[key] !== undefined && flags[key] !== fallback && (
-              <p className="mt-1 flex gap-1.5 text-[11px] leading-snug text-amber-300">
-                <TriangleAlert size={12} className="mt-px shrink-0" />
-                {t(wallpaperNote)}
-              </p>
-            )}
-          </div>
+          </Advanced>
+        ))}
+
+        {CHOICE_FLAGS.map(({ key, label, hint, wallpaperNote, fallback, options, advanced }) => (
+          <Advanced key={key} inUse={!advanced || flags[key] !== undefined}>
+            <div>
+              <label className="flex items-center justify-between gap-2 text-xs text-gray-300" title={t(hint)}>
+                <span>{t(label)}</span>
+                <select
+                  value={flags[key] ?? 'inherit'}
+                  disabled={busy}
+                  onChange={(e) => { setFlag(key, e.target.value === 'inherit' ? undefined : (e.target.value as EngineFlags[typeof key])) }
+                  }
+                  className={selectClass}
+                >
+                  <option value="inherit">
+                    {t('common.defaultValue', {
+                      value: optionLabel(options.find((o) => o.value === (global[key] ?? fallback))?.label ?? '')
+                    })}
+                  </option>
+                  {options.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {optionLabel(o.label)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {wallpaperNote && isChanged(flags[key], fallback) && (
+                <p className="mt-1 flex gap-1.5 text-[11px] leading-snug text-amber-300">
+                  <TriangleAlert size={12} className="mt-px shrink-0" />
+                  {t(wallpaperNote)}
+                </p>
+              )}
+            </div>
+          </Advanced>
         ))}
 
         <label className="flex flex-col gap-1 text-xs text-gray-300">
@@ -149,6 +156,13 @@ export default function EngineFlagsSection({ flags = {}, onChange }: Props) {
             ))}
           </select>
         </label>
+
+        <button
+          onClick={() => { setShowAdvanced(!showAdvanced) }}
+          className="self-start text-[11px] text-gray-500 hover:text-gray-300"
+        >
+          {t(showAdvanced ? 'settings.hideAdvanced' : 'settings.showAdvanced')}
+        </button>
       </div>
     </SidebarSection>
   )

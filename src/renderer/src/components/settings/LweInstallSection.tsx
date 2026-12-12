@@ -1,5 +1,7 @@
 import { Download, Loader2, Trash2 } from 'lucide-react'
 import { t } from '../../i18n'
+import Advanced from '../common/Advanced'
+import { useConfig } from '../../hooks/queries'
 import LweKillSection from './LweKillSection'
 import { LweEditorBlock, LweInstalledStatus, LweProgressLine, installButtonLabel } from './LweInstallParts'
 import LweSourceBuild from './LweSourceBuild'
@@ -22,11 +24,18 @@ export default function LweInstallSection({ lwe }: Props) {
     sourceBuildVisible,
     uninstalling,
     uninstallMsg,
+    libnodeNeeded,
     isBusy,
     handleInstallPrebuilt,
     handleUninstallLwe,
     handleOpenEditor
   } = lwe
+  const config = useConfig()
+  const sourceBuildInUse =
+    prebuiltTarget?.supported === false ||
+    libnodeNeeded ||
+    !!(config?.lweRepoUrl || config?.lweRepoBranch || config?.lweCmakeArgs) ||
+    !!(lweStatus?.installed && !lweStatus.version && !lweStatus.managedBy)
 
   return (
     <div>
@@ -92,16 +101,18 @@ export default function LweInstallSection({ lwe }: Props) {
         </div>
       )}
 
-      {!engineManaged && (
-        <button
-          onClick={() => { setShowSourceBuild(!sourceBuildVisible) }}
-          className="mt-4 text-xs text-gray-400 hover:text-gray-200"
-        >
-          {sourceBuildVisible ? '▾' : '▸'} {t('lwe.buildFromSource')}
-        </button>
-      )}
+      <Advanced inUse={sourceBuildInUse}>
+        {!engineManaged && (
+          <button
+            onClick={() => { setShowSourceBuild(!sourceBuildVisible) }}
+            className="mt-4 text-xs text-gray-400 hover:text-gray-200"
+          >
+            {sourceBuildVisible ? '▾' : '▸'} {t('lwe.buildFromSource')}
+          </button>
+        )}
 
-      {sourceBuildVisible && <LweSourceBuild lwe={lwe} />}
+        {sourceBuildVisible && <LweSourceBuild lwe={lwe} />}
+      </Advanced>
 
       {lweProgress && <LweProgressLine progress={lweProgress} />}
 

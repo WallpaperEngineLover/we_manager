@@ -16,6 +16,8 @@ import { t } from '../i18n'
 import { setTimeout as sleep } from 'timers/promises'
 import { execFileAsync } from '../utils/exec'
 import { instanceDrawingOn } from '../utils/instanceCover'
+import { isInsideDir } from '../utils/contained'
+import { catchesSignal } from '../utils/signalHandlers'
 import { ALL_SCREENS } from './lwe-args'
 import { supportsInputFile } from './lwe-features'
 
@@ -73,6 +75,8 @@ export interface LweInstance {
   log: string[]
   history: string[]
   controlFile: string | null
+  pauseFile: string | null
+  paused: boolean
   /** Flatpak: the run whose sandbox the engine lives in, and its host pid */
   sandbox: string | null
   hostPid: number | null
@@ -139,7 +143,9 @@ export function persistInstances(): void {
     startedAt: i.startedAt,
     controlFile: i.controlFile,
     sandbox: i.sandbox,
-    hostPid: i.hostPid
+    hostPid: i.hostPid,
+    pauseFile: i.pauseFile,
+    paused: i.paused
   }))
   try {
     if (entries.length === 0) fs.rmSync(getInstancesFilePath(), { force: true })
@@ -212,35 +218,29 @@ export function signalEngine(inst: Pick<LweInstance, 'pid' | 'sandbox' | 'hostPi
   killHostProcess(inst.hostPid, signal)
 }
 
-function adopt(
-  screen: ScreenTarget,
-  pid: number,
-  wallpaperPath: string,
-  key: string,
-  split: boolean,
-  span: string[] | null,
-  startedAt: number,
-  controlFile: string | null,
-  sandbox: string | null,
-  hostPid: number | null
-): void {
+function adopt(entry: InstanceEntry): void {
+  const { screen, pid, wallpaperPath, launchKey, startedAt, pauseFile, paused } = entry
+  const sandbox = entry.sandbox ?? null
+  const hostPid = entry.hostPid ?? null
   if (!Number.isInteger(pid) || !isEngineAlive({ pid, sandbox, hostPid })) return
   instances.set(screen, {
     screen,
     pid,
     child: null,
     wallpaperPath,
-    launchKey: key,
-    split,
-    span,
+    launchKey,
+    split: !!entry.split,
+    span: entry.span ?? null,
     startedAt,
     swappedAt: null,
     stopping: false,
     log: [],
     history: [],
-    controlFile,
+    controlFile: entry.controlFile ?? null,
     sandbox,
-    hostPid
+    hostPid,
+    pauseFile: pauseFile ?? null,
+    paused: !!paused
   })
 }
 
@@ -255,6 +255,8 @@ interface InstanceEntry {
   controlFile?: string | null
   sandbox?: string | null
   hostPid?: number | null
+  pauseFile?: string | null
+  paused?: boolean
 }
 
 function readInstanceEntries(): InstanceEntry[] {
@@ -281,15 +283,12 @@ function loadInstances(): void {
   instancesLoaded = true
 
   try {
-    for (const e of readInstanceEntries()) {
-      adopt(e.screen, e.pid, e.wallpaperPath, e.launchKey, !!e.split, e.span ?? null, e.startedAt, e.controlFile ?? null, e.sandbox ?? null,
-        e.hostPid ?? null)
-    }
+    for (const entry of readInstanceEntries()) adopt(entry)
   } catch { }
 
   try {
     const legacyPid = parseInt(fs.readFileSync(getLegacyPidFilePath(), 'utf8').trim(), 10)
-    if (!instances.has(ALL_SCREENS)) adopt(ALL_SCREENS, legacyPid, '', '', false, null, Date.now(), null, null, null)
+    if (!instances.has(ALL_SCREENS)) adopt({ screen: ALL_SCREENS, pid: legacyPid, wallpaperPath: '', launchKey: '', startedAt: Date.now() })
   } catch { }
 
   persistInstances()
@@ -418,6 +417,55 @@ export function getEngineHistory(): EngineHistory[] {
   }))
 }
 
+export function controlFileReachable(inst: LweInstance): boolean {
+  if (!inOtherSandbox(inst)) return true
+  const shared = persistentRuntimeDir()
+  return !!inst.controlFile && shared !== runtimeDir() && isInsideDir(shared, inst.controlFile)
+}
+
+// loading a big wallpaper from a cold disk
+const LISTEN_TIMEOUT_MS = 60_000
+const LISTEN_POLL_MS = 100
+
+const listenWaits = new WeakMap<LweInstance, Promise<boolean>>()
+
+export const stillRuns = (inst: LweInstance): boolean => !inst.stopping && liveInstance(inst.screen) === inst
+
+// an engine keeps its handlers once installed: /proc is read only until it has them
+const listeningFor = new WeakMap<LweInstance, Set<NodeJS.Signals>>()
+
+export function isListening(inst: LweInstance, signal: NodeJS.Signals): boolean {
+  if (listeningFor.get(inst)?.has(signal)) return true
+  if (!inOtherSandbox(inst) && !catchesSignal(inst.pid, signal)) return false
+  listeningFor.set(inst, (listeningFor.get(inst) ?? new Set()).add(signal))
+  return true
+}
+
+async function pollForHandler(inst: LweInstance): Promise<boolean> {
+  const deadline = Date.now() + LISTEN_TIMEOUT_MS
+  while (Date.now() < deadline) {
+    await sleep(LISTEN_POLL_MS)
+    if (!stillRuns(inst)) return false
+    if (isListening(inst, 'SIGUSR1')) return true
+  }
+  return false
+}
+
+/**
+ * Null when the engine takes hotswap requests. A signal before its handlers exist kills it: current engines install them
+ * right after reading their arguments (a request during the load is kept and read once it is built), older ones only
+ * once the wallpaper is loaded. The promise resolves when it has them, for the waiters in the order they came
+ */
+export function untilListening(inst: LweInstance): Promise<boolean> | null {
+  let wait = listenWaits.get(inst)
+  if (!wait) {
+    if (isListening(inst, 'SIGUSR1')) return null
+    wait = pollForHandler(inst).finally(() => listenWaits.delete(inst))
+    listenWaits.set(inst, wait)
+  }
+  return wait
+}
+
 type EngineProcess = Pick<LweInstance, 'pid' | 'sandbox' | 'hostPid'>
 
 /** Node has no waitpid() for a process it didn't spawn */
@@ -462,6 +510,7 @@ export async function stopLwe(screen?: ScreenTarget): Promise<void> {
       } catch { }
       await waitForExit(inst)
       if (inst.controlFile) fs.rmSync(inst.controlFile, { force: true })
+      if (inst.pauseFile) fs.rmSync(inst.pauseFile, { force: true })
       fs.rmSync(inputFileFor(inst.screen), { force: true })
       if (instances.get(inst.screen) === inst) instances.delete(inst.screen)
     })

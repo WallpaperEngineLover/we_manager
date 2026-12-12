@@ -96,6 +96,7 @@ export function getWallpapersInUse(): Set<string> {
 /** Live global flags reach running wallpapers without their own */
 export async function pushGlobalEngineFlags(before: EngineFlags, after: EngineFlags): Promise<void> {
   const splitScreens = new Set(getRunningInstances().filter((i) => i.split).map((i) => i.screen))
+  const pushes: Promise<boolean>[] = []
   for (const { screen, wallpaperId, span } of getScreenAssignments()) {
     if (span && span[0] !== screen) continue
     // split engines run with the global flags only
@@ -106,8 +107,23 @@ export async function pushGlobalEngineFlags(before: EngineFlags, after: EngineFl
     const changed = Object.fromEntries(
       Object.entries(next).filter(([key, value]) => previous[key as keyof typeof previous] !== value)
     )
-    if (Object.keys(changed).length > 0) await hotswapLweSettings(changed, { screens: [screen] })
+    if (Object.keys(changed).length > 0) pushes.push(hotswapLweSettings(changed, { screens: [screen] }))
   }
+  await Promise.all(pushes)
+}
+
+/** Wallpapers with their own or a playlist volume keep it */
+export async function pushDefaultVolume(
+  volume: number,
+  playlistVolume: (screen: ScreenTarget, wallpaperId: string) => number | undefined
+): Promise<void> {
+  const pushes: Promise<boolean>[] = []
+  for (const { screen, wallpaperId, span } of getScreenAssignments()) {
+    if (span && span[0] !== screen) continue
+    if (getWallpaper(wallpaperId)?.volumeOverride !== undefined || playlistVolume(screen, wallpaperId) !== undefined) continue
+    pushes.push(hotswapLweSettings({ volume }, { screens: [screen] }))
+  }
+  await Promise.all(pushes)
 }
 
 /** On a playing screen the playlist player handles crashes */

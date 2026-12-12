@@ -41,6 +41,14 @@ export function usePlaylistPlayback(playlist: Playlist | null, screen: ScreenTar
     refreshState()
   }
 
+  const pauseResume = () => forEachScreen((s) => (isPlaying ? window.electronAPI.playlist.pause(s) : window.electronAPI.playlist.resume(s)))
+
+  // starting a playlist that is already on a screen would restart it and take the other screens too
+  function playOrResume() {
+    if (!isThisPlaylistActive) return play()
+    return isPlaying ? Promise.resolve() : forEachScreen((s) => window.electronAPI.playlist.resume(s))
+  }
+
   return {
     error,
     thisStates,
@@ -49,7 +57,8 @@ export function usePlaylistPlayback(playlist: Playlist | null, screen: ScreenTar
     currentItemIds,
     play,
     playItem,
-    pauseResume: () => forEachScreen((s) => (isPlaying ? window.electronAPI.playlist.pause(s) : window.electronAPI.playlist.resume(s))),
+    pauseResume,
+    playOrResume,
     stop: () => forEachScreen((s) => window.electronAPI.playlist.stop(s)),
     next: () => forEachScreen((s) => window.electronAPI.playlist.next(s)),
     previous: () => forEachScreen((s) => window.electronAPI.playlist.previous(s))

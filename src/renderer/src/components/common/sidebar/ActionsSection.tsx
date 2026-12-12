@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Download, ExternalLink, Loader2, MessageCircle, Play, Trash2, User, type LucideIcon } from 'lucide-react'
 import clsx from 'clsx'
-import type { ScreenTarget, WallpaperMeta } from '@shared/types'
+import { playsInEngine, type ScreenTarget, type WallpaperMeta } from '@shared/types'
 import { useBusy } from '../../../hooks/useBusy'
 import { useShowSpan } from '../../../hooks/useWallpaperActions'
 import { t } from '../../../i18n'
@@ -98,7 +98,7 @@ export default function ActionsSection({
   const [isApplying, runApply] = useBusy()
   const showSpan = useShowSpan()
   const realScreens = targets.filter((screen) => screen !== '*')
-  const spannable = meta?.type === 'scene' || meta?.type === 'video' || meta?.type === 'web'
+  const spannable = playsInEngine(meta?.type)
 
   async function handlePlay() {
     if (!canPlay || isApplying) return

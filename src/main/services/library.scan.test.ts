@@ -462,6 +462,20 @@ describe('scanLibrary extra libraries', () => {
     expect(stored()['3300112233']).toMatchObject({ source: 'workshop', title: 'From Steam' })
   })
 
+  it('keeps the editor copy of a Workshop wallpaper under its folder name through a scan', async () => {
+    makeItem(h.workshop, '3300112244', { title: 'From Steam' })
+    const dir = makeItem(lib, 'My edit', { title: 'Mine' })
+    fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify({ title: 'Mine', type: 'scene', file: 'scene.json', preview: 'preview.jpg', workshopid: '3300112244' }))
+    const { scanLibrary, importLocalWallpaper } = await boot()
+    await scanLibrary()
+    expect(stored()['My edit']).toBeUndefined()
+    expect((await importLocalWallpaper(dir, { besideWorkshop: true }))?.id).toBe('My edit')
+    await settle()
+    await scanLibrary()
+    expect(stored()['My edit']).toMatchObject({ source: 'local', localPath: dir })
+    expect(stored()['3300112244']).toMatchObject({ source: 'workshop', title: 'From Steam' })
+  })
+
   it('leaves ids the workshop folder already has alone', async () => {
     makeItem(lib, '910')
     makeItem(h.workshop, '910', { title: 'From Steam' })

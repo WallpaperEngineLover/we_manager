@@ -76,6 +76,20 @@ describe('usePlaylistPlayback', () => {
     expect(result.current.thisStates.map((s) => s.screen)).toEqual(['DP-2'])
   })
 
+  it('plays or resumes without restarting what is already on a screen', async () => {
+    const idle = setup([])
+    await act(async () => { await idle.result.current.playOrResume() })
+    expect(fake.api.playlist.start).toHaveBeenCalledOnce()
+    const paused = setup([state({ screen: 'DP-1', isPlaying: false })])
+    await act(async () => { await paused.result.current.playOrResume() })
+    expect(fake.api.playlist.resume).toHaveBeenCalledWith('DP-1')
+    const playing = setup([state()])
+    await act(async () => { await playing.result.current.playOrResume() })
+    expect(fake.api.playlist.start).toHaveBeenCalledOnce()
+    expect(fake.api.playlist.resume).toHaveBeenCalledOnce()
+    expect(fake.api.playlist.pause).not.toHaveBeenCalled()
+  })
+
   it('starts on the chosen screen and shows a failure', async () => {
     const { result } = setup([], 'DP-1')
     await act(async () => { await result.current.play() })

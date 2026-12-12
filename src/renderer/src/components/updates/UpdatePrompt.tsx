@@ -24,7 +24,7 @@ export default function UpdatePrompt() {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-8">
-      <div className="w-full max-w-md rounded-xl border border-fg/10 bg-popup p-6 shadow-2xl">
+      <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-xl border border-fg/10 bg-popup p-6 shadow-2xl">
         <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-100">
           <RefreshCw size={16} className="text-accent-400" />
           {t('update.promptTitle')}

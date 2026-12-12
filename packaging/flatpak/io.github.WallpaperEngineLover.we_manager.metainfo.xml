@@ -21,6 +21,7 @@
       <li>A local library with folders, tags, filters for HDR and spatial audio, backups and extra library folders</li>
       <li>Playlists with timers, and schedules by time of day or by light and dark theme</li>
       <li>Wallpaper properties, layer and effect switches, scaling, image filters, volume and frame rate limits</li>
+      <li>A wallpaper editor (lwe-editor) for scene, video, web and picture wallpapers, with a live preview</li>
       <li>Updates for itself and for the engine, and autostart at login</li>
     </ul>
     <p>
@@ -45,6 +46,7 @@
     <color type="primary" scheme_preference="dark">#4f39f6</color>
   </branding>
   <launchable type="desktop-id">io.github.WallpaperEngineLover.we_manager.desktop</launchable>
+  <launchable type="desktop-id">io.github.WallpaperEngineLover.we_manager.Editor.desktop</launchable>
   <url type="homepage">https://github.com/WallpaperEngineLover/we_manager</url>
   <url type="vcs-browser">https://github.com/WallpaperEngineLover/we_manager</url>
   <url type="bugtracker">https://github.com/WallpaperEngineLover/we_manager/issues</url>

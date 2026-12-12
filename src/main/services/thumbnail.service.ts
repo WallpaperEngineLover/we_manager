@@ -1,12 +1,11 @@
 import * as fs from 'fs'
 import * as path from 'path'
+import { IMAGE_EXTENSIONS } from '@shared/constants'
 import type { WallpaperMeta } from '@shared/types'
 import { getWallpaper, updateWallpaper } from './library.service'
 import { captureLweScreenshot } from './lwe-launch'
 import { isAnimatedWallpaper, lweOptionsFor } from './wallpaper.service'
 import { getThumbnailsPath } from '../utils/paths'
-
-export const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']
 
 function thumbnailsDir(): string {
   const dir = getThumbnailsPath()

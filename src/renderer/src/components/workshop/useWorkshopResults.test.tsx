@@ -14,7 +14,7 @@ const effective = { types: [], assetTypes: [], assetGenres: [], scriptTypes: [],
 function controls(extra: Record<string, unknown> = {}) {
   return {
     searchText: '', searchQuery: { requiredTerms: [], excludeTerms: [] }, steamSearchText: '', queryType: 'trend', activeSource: 'all',
-    filters: DEFAULT_STATE, effective, steamTags: [], ...extra
+    trendWindow: null, publishedRange: null, filters: DEFAULT_STATE, effective, steamTags: [], ...extra
   } as never
 }
 

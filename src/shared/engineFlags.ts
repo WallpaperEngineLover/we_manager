@@ -123,6 +123,7 @@ const ARG_RULES: ArgRule[] = [
   choice('hwdec', '--hwdec', 'auto'),
   choice('webFrames', '--web-frames', 'auto'),
   choice('frameLimiter', '--frame-limiter', 'budget'),
+  choice('jpegDecoder', '--jpeg-decoder', 'original'),
   choice('hrtf', '--hrtf', 'auto'),
   choice('audioInput', '--audio-input', 'default'),
   (f) => (f.audioInputVolume !== undefined && f.audioInputVolume !== 50 ? ['--audio-input-volume', String(f.audioInputVolume)] : []),

@@ -1,4 +1,5 @@
 import { Loader2, Skull } from 'lucide-react'
+import Advanced from '../common/Advanced'
 import ToggleRow from '../common/ToggleRow'
 import { t } from '../../i18n'
 import type { LweSettings } from './useLweSettings'
@@ -9,6 +10,7 @@ export default function LweKillSection({ lwe }: { lwe: LweSettings }) {
     killMsg,
     killLweOnQuit,
     skipPlaylistResume,
+    pauseWallpaperWithPlaylist,
     freshProcessOnPathChange,
     stopPlaylistsOnKillAll,
     forgetOnKillAll,
@@ -34,18 +36,27 @@ export default function LweKillSection({ lwe }: { lwe: LweSettings }) {
           {t('settings.killOnQuit')}
         </span>
       </ToggleRow>
-      <ToggleRow on={stopPlaylistsOnKillAll.on} onToggle={() => void stopPlaylistsOnKillAll.toggle()}>
-        <span className="text-sm text-gray-300">{t('settings.stopPlaylistsOnKillAll')}</span>
-      </ToggleRow>
-      <ToggleRow on={forgetOnKillAll.on} onToggle={() => void forgetOnKillAll.toggle()}>
-        <span className="text-sm text-gray-300">{t('settings.forgetOnKillAll')}</span>
-      </ToggleRow>
+      <Advanced inUse={stopPlaylistsOnKillAll.on}>
+        <ToggleRow on={stopPlaylistsOnKillAll.on} onToggle={() => void stopPlaylistsOnKillAll.toggle()}>
+          <span className="text-sm text-gray-300">{t('settings.stopPlaylistsOnKillAll')}</span>
+        </ToggleRow>
+      </Advanced>
+      <Advanced inUse={forgetOnKillAll.on}>
+        <ToggleRow on={forgetOnKillAll.on} onToggle={() => void forgetOnKillAll.toggle()}>
+          <span className="text-sm text-gray-300">{t('settings.forgetOnKillAll')}</span>
+        </ToggleRow>
+      </Advanced>
       <ToggleRow on={skipPlaylistResume.on} onToggle={() => void skipPlaylistResume.toggle()} hint={t('settings.skipPlaylistResumeHint')}>
         <span className="text-sm text-gray-300">{t('settings.skipPlaylistResume')}</span>
       </ToggleRow>
-      <ToggleRow on={freshProcessOnPathChange.on} onToggle={() => void freshProcessOnPathChange.toggle()} hint={t('settings.freshProcessOnPathChangeHint')}>
-        <span className="text-sm text-gray-300">{t('settings.freshProcessOnPathChange')}</span>
+      <ToggleRow on={pauseWallpaperWithPlaylist.on} onToggle={() => void pauseWallpaperWithPlaylist.toggle()} hint={t('settings.pauseWithPlaylistHint')}>
+        <span className="text-sm text-gray-300">{t('settings.pauseWithPlaylist')}</span>
       </ToggleRow>
+      <Advanced inUse={freshProcessOnPathChange.on}>
+        <ToggleRow on={freshProcessOnPathChange.on} onToggle={() => void freshProcessOnPathChange.toggle()} hint={t('settings.freshProcessOnPathChangeHint')}>
+          <span className="text-sm text-gray-300">{t('settings.freshProcessOnPathChange')}</span>
+        </ToggleRow>
+      </Advanced>
     </div>
   )
 }

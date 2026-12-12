@@ -1,11 +1,10 @@
 import * as fs from 'fs'
 import * as path from 'path'
+import { VIDEO_EXTENSIONS } from '@shared/constants'
 import { isCommandAvailable } from './platform'
 import { execFileAsync } from './exec'
 import { containedPath } from './contained'
 import { exists } from './fsutil'
-
-const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.avi', '.mkv', '.mov', '.m4v']
 
 function firstVideo(localPath: string, files: string[]): string | undefined {
   const video = files.find((f) => VIDEO_EXTENSIONS.includes(path.extname(f).toLowerCase()))

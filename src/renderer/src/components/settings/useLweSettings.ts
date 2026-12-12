@@ -34,6 +34,7 @@ export function useLweSettings() {
   const [killMsg, setKillMsg] = useState<string | null>(null)
   const killLweOnQuit = useBoolSetting((value) => window.electronAPI.config.setKillLweOnQuit(value))
   const skipPlaylistResume = useBoolSetting((value) => window.electronAPI.config.setSkipPlaylistResume(value))
+  const pauseWallpaperWithPlaylist = useBoolSetting((value) => window.electronAPI.config.setPauseWallpaperWithPlaylist(value))
   const freshProcessOnPathChange = useBoolSetting((value) => window.electronAPI.config.setFreshProcessOnPathChange(value))
   const stopPlaylistsOnKillAll = useBoolSetting((value) => window.electronAPI.config.setStopPlaylistsOnKillAll(value))
   const forgetOnKillAll = useBoolSetting((value) => window.electronAPI.config.setForgetOnKillAll(value))
@@ -45,6 +46,7 @@ export function useLweSettings() {
     setDefaultLweRepo(cfg.defaultLweRepoUrl)
     killLweOnQuit.set(cfg.killLweOnQuit)
     skipPlaylistResume.set(cfg.skipPlaylistResume)
+    pauseWallpaperWithPlaylist.set(cfg.pauseWallpaperWithPlaylist)
     freshProcessOnPathChange.set(cfg.freshProcessOnPathChange)
     stopPlaylistsOnKillAll.set(cfg.stopPlaylistsOnKillAll)
     forgetOnKillAll.set(cfg.forgetOnKillAll)
@@ -170,6 +172,7 @@ export function useLweSettings() {
     killMsg,
     killLweOnQuit,
     skipPlaylistResume,
+    pauseWallpaperWithPlaylist,
     freshProcessOnPathChange,
     stopPlaylistsOnKillAll,
     forgetOnKillAll,

@@ -1,8 +1,6 @@
-import type { ReactNode } from 'react'
-import { ExternalLink, FolderOpen, Loader2 } from 'lucide-react'
+import { ExternalLink, Loader2 } from 'lucide-react'
 import { ALL_RESOLUTION_TAGS } from '@shared/resolutions'
 import {
-  RATING_TAGS,
   percentOf,
   type PublishInspection,
   type PublishProblem,
@@ -12,6 +10,7 @@ import {
 } from '@shared/workshop-publish'
 import type { MessageKey } from '@shared/i18n'
 import { inputClass } from '../common/inputClass'
+import { ChooseFolderButton, Field, RatingSelect, Select, TitleDescriptionFields } from '../common/FormFields'
 import { ProgressBar } from '../common/GridCard'
 import { formatFileSize } from '../../utils/format'
 import { t } from '../../i18n'
@@ -50,23 +49,6 @@ const problemText = (code: string, params?: Record<string, string>): string =>
 
 const openExternal = (url: string): void => { void window.electronAPI.shell.openExternal(url) }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="block space-y-1">
-      <span className="text-xs text-gray-400">{label}</span>
-      {children}
-    </label>
-  )
-}
-
-function Select({ value, onChange, children }: { value: string; onChange: (value: string) => void; children: ReactNode }) {
-  return (
-    <select value={value} onChange={(e) => { onChange(e.target.value) }} className={`${inputClass} w-full`}>
-      {children}
-    </select>
-  )
-}
-
 export function FolderPicker({ folder, looking, disabled, onChoose }: { folder?: string; looking: boolean; disabled: boolean; onChoose: () => void }) {
   return (
     <div className="space-y-1">
@@ -75,13 +57,7 @@ export function FolderPicker({ folder, looking, disabled, onChoose }: { folder?:
         <span className="min-w-0 flex-1 truncate rounded-lg bg-fg/5 px-2 py-1.5 text-sm text-gray-300" title={folder}>
           {folder ?? t('publish.noFolder')}
         </span>
-        <button
-          onClick={onChoose}
-          disabled={disabled}
-          className="flex items-center gap-1.5 rounded-lg bg-fg/5 px-3 py-1.5 text-sm text-gray-200 hover:bg-fg/10"
-        >
-          <FolderOpen size={14} /> {t('publish.choose')}
-        </button>
+        <ChooseFolderButton onClick={onChoose} disabled={disabled} />
       </div>
       {looking && <Loader2 size={14} className="animate-spin text-gray-400" />}
     </div>
@@ -112,27 +88,13 @@ export function PublishFields({
 }) {
   return (
     <>
-      <Field label={t('publish.fieldTitle')}>
-        <input value={form.title} onChange={(e) => { onChange({ title: e.target.value }) }} className={`${inputClass} w-full`} />
-      </Field>
-      <Field label={t('publish.description')}>
-        <textarea
-          value={form.description}
-          rows={4}
-          onChange={(e) => { onChange({ description: e.target.value }) }}
-          className={`${inputClass} w-full resize-y`}
-        />
-      </Field>
+      <TitleDescriptionFields title={form.title} description={form.description} rows={4} onChange={onChange} />
       <Field label={t('publish.genres')}>
         <input value={form.genres} onChange={(e) => { onChange({ genres: e.target.value }) }} className={`${inputClass} w-full`} />
       </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label={t('publish.rating')}>
-          <Select value={form.rating} onChange={(rating) => { onChange({ rating }) }}>
-            {RATING_TAGS.map((tag) => (
-              <option key={tag} value={tag}>{t(`tag.${tag}` as MessageKey)}</option>
-            ))}
-          </Select>
+          <RatingSelect value={form.rating} onChange={(rating) => { onChange({ rating }) }} />
         </Field>
         {!isAsset && (
           <Field label={t('publish.resolution')}>

@@ -15,6 +15,7 @@ interface PlaylistItemRowProps {
   isPlaying: boolean
   isCurrent: boolean
   onDragStart: (index: number) => void
+  onDragEnd: () => void
   onDragOver: (index: number) => void
   onDrop: () => void
   onPlay: () => void
@@ -47,6 +48,7 @@ export default function PlaylistItemRow({
   isPlaying,
   isCurrent,
   onDragStart,
+  onDragEnd,
   onDragOver,
   onDrop,
   onPlay,
@@ -68,6 +70,7 @@ export default function PlaylistItemRow({
     <div
       draggable
       onDragStart={() => { onDragStart(index) }}
+      onDragEnd={onDragEnd}
       onDragOver={(e) => {
         e.preventDefault()
         onDragOver(index)

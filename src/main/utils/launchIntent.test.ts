@@ -16,6 +16,10 @@ describe('parseLaunchIntent', () => {
     expect(parseLaunchIntent(['app', '--minimized', '--publish', 'a'], '/work')).toEqual({ kind: 'publish', folder: '/work/a' })
   })
 
+  it('finds the folder after the switches Chromium moved in front of it on a restart', () => {
+    expect(parseLaunchIntent(['app', '--no-sandbox', '--apply', '--ozone-platform=x11', '/tmp/wall'], '/')).toEqual({ kind: 'apply', folder: '/tmp/wall' })
+  })
+
   it('ignores a missing or flag-like folder', () => {
     for (const flag of ['--apply', '--publish']) {
       expect(parseLaunchIntent(['app', flag], '/')).toBeNull()

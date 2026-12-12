@@ -55,13 +55,17 @@ export function useOptimizeSession(id: string, onClose: () => void) {
   const [finishing, setFinishing] = useState(false)
   const form = useOptimizeForm()
   const { encoder, crf, force, convert, scaleOn, target, customW, customH, mode, audioOff, fpsOn, fpsPick, fpsText, cutOn, cutParts, fastCut } = form
+  // the job's promise and the unmount cleanup read the phase outside a render, so it is kept beside the state
   const phaseRef = useRef<Phase>('loading')
   const jobRef = useRef<Promise<OptimizeResult> | null>(null)
-  phaseRef.current = phase
 
+  function enter(next: Phase) {
+    phaseRef.current = next
+    setPhase(next)
+  }
+
+  // the modal is keyed by the item, so a mount starts in 'loading' with no error
   async function load() {
-    setPhase('loading')
-    setError('')
     try {
       const [st, defaults, pr] = await Promise.all([
         // shown even when the probe fails: a missing ffmpeg is why it fails, and the download button needs the status
@@ -75,10 +79,10 @@ export function useOptimizeSession(id: string, onClose: () => void) {
       setProbe(pr)
       setTrimMode(defaults.trimMode)
       form.applyDefaults(defaults, st, pr)
-      setPhase('ready')
+      enter('ready')
     } catch (err) {
       setError((err as Error).message)
-      setPhase('error')
+      enter('error')
     }
   }
 
@@ -110,18 +114,18 @@ export function useOptimizeSession(id: string, onClose: () => void) {
     const options = buildOptimizeOptions({ ...plan, encoder, crf, force, scaleOn, mode, cutOn, cutParts, fastCut }, info.duration)
     setProgress(null)
     setError('')
-    setPhase('running')
+    enter('running')
     const job = window.electronAPI.videoTools.start(id, options)
     jobRef.current = job
     try {
       const res = await job
       if (phaseRef.current === 'background') return
       setResult(res)
-      setPhase('review')
+      enter('review')
     } catch (err) {
       if (phaseRef.current === 'background') return
       setError((err as Error).message)
-      setPhase('ready')
+      enter('ready')
     }
   }
 
@@ -141,8 +145,7 @@ export function useOptimizeSession(id: string, onClose: () => void) {
         showToast(t('optimize.applied'))
         void queryClient.invalidateQueries({ queryKey: ['library'] })
       }
-      phaseRef.current = 'ready'
-      setPhase('ready')
+      enter('ready')
       onClose()
     } catch (err) {
       setError((err as Error).message)
@@ -156,6 +159,8 @@ export function useOptimizeSession(id: string, onClose: () => void) {
     setProgress(null)
     try {
       await window.electronAPI.videoTools.download()
+      enter('loading')
+      setError('')
       await load()
     } catch (err) {
       setError((err as Error).message)

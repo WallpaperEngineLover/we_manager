@@ -1,5 +1,9 @@
 import { FolderOpen, Save, Archive, Shield } from 'lucide-react'
+import { DEFAULT_LOADER } from '@shared/loader'
+import Advanced from '../common/Advanced'
 import ToggleRow from '../common/ToggleRow'
+import { useConfig } from '../../hooks/queries'
+import { useWorkshopLock } from '../../hooks/useWorkshopLock'
 import { t } from '../../i18n'
 import LibraryFoldersSettings from './LibraryFoldersSettings'
 import FontSettings from './FontSettings'
@@ -34,6 +38,12 @@ export default function LibraryPanel({ library }: Props) {
     handleAutoUnsubscribeToggle,
     handleSteamIdentityChange
   } = library
+  const config = useConfig()
+  const workshopLock = useWorkshopLock()
+  // a failed unlock leaves the folder locked with the setting already off
+  const workshopLockInUse = workshopLock?.enabled || workshopLock?.locked
+  const loader = config?.loader
+  const loaderChanged = !!loader && Object.entries(DEFAULT_LOADER).some(([key, value]) => loader[key as keyof typeof DEFAULT_LOADER] !== value)
 
   return (
     <div className="settings-sections max-w-lg">
@@ -72,19 +82,29 @@ export default function LibraryPanel({ library }: Props) {
         </button>
       </div>
 
-      <WorkshopLockSettings />
+      <Advanced inUse={workshopLockInUse}>
+        <WorkshopLockSettings />
+      </Advanced>
 
-      <SubscribeFromListSettings />
+      <Advanced>
+        <SubscribeFromListSettings />
+      </Advanced>
 
       <LibraryFoldersSettings />
 
       <FontSettings />
 
-      <FullscreenPauseIgnoreSettings />
+      <Advanced inUse={!!config?.fullscreenPauseIgnore?.length}>
+        <FullscreenPauseIgnoreSettings />
+      </Advanced>
 
-      <LedSettings />
+      <Advanced inUse={config?.leds?.enabled}>
+        <LedSettings />
+      </Advanced>
 
-      <LoaderSettings />
+      <Advanced inUse={loaderChanged}>
+        <LoaderSettings />
+      </Advanced>
 
       <div>
         <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">
@@ -129,53 +149,55 @@ export default function LibraryPanel({ library }: Props) {
         </ToggleRow>
       </div>
 
-      <div>
-        <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">
-          {t('settings.steam')}
-        </label>
-        <p className="mt-1 text-xs text-gray-600">
-          {t('settings.steamHint')}
-        </p>
+      <Advanced inUse={steamIdentity !== 'wallpaper-engine'}>
+        <div>
+          <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">
+            {t('settings.steam')}
+          </label>
+          <p className="mt-1 text-xs text-gray-600">
+            {t('settings.steamHint')}
+          </p>
 
-        <div className="mt-3 flex rounded-lg overflow-hidden text-sm w-fit">
-          <button
-            onClick={() => void handleSteamIdentityChange('wallpaper-engine')}
-            className={`flex items-center gap-2 px-3 py-2 transition-colors ${
-              steamIdentity === 'wallpaper-engine'
-                ? 'bg-accent-600 text-white'
-                : 'bg-fg/5 text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            <Shield size={14} />
-            {t('settings.steamWe')}
-          </button>
-          <button
-            onClick={() => void handleSteamIdentityChange('standalone')}
-            className={`flex items-center gap-2 px-3 py-2 transition-colors ${
-              steamIdentity === 'standalone'
-                ? 'bg-accent-600 text-white'
-                : 'bg-fg/5 text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            <Shield size={14} />
-            {t('settings.steamOwn')}
-          </button>
-        </div>
-        {steamIdentitySaved && (
-          <p className="mt-2 text-xs text-green-400">{t('settings.steamSaved')}</p>
-        )}
-        <p className="mt-2 text-xs text-gray-600">
-          {steamIdentity === 'wallpaper-engine' ? (
-            <>
-              {t('settings.steamWeHint')}
-            </>
-          ) : (
-            <>
-              {t('settings.steamOwnHint')}
-            </>
+          <div className="mt-3 flex rounded-lg overflow-hidden text-sm w-fit">
+            <button
+              onClick={() => void handleSteamIdentityChange('wallpaper-engine')}
+              className={`flex items-center gap-2 px-3 py-2 transition-colors ${
+                steamIdentity === 'wallpaper-engine'
+                  ? 'bg-accent-600 text-white'
+                  : 'bg-fg/5 text-gray-400 hover:text-gray-200'
+              }`}
+            >
+              <Shield size={14} />
+              {t('settings.steamWe')}
+            </button>
+            <button
+              onClick={() => void handleSteamIdentityChange('standalone')}
+              className={`flex items-center gap-2 px-3 py-2 transition-colors ${
+                steamIdentity === 'standalone'
+                  ? 'bg-accent-600 text-white'
+                  : 'bg-fg/5 text-gray-400 hover:text-gray-200'
+              }`}
+            >
+              <Shield size={14} />
+              {t('settings.steamOwn')}
+            </button>
+          </div>
+          {steamIdentitySaved && (
+            <p className="mt-2 text-xs text-green-400">{t('settings.steamSaved')}</p>
           )}
-        </p>
-      </div>
+          <p className="mt-2 text-xs text-gray-600">
+            {steamIdentity === 'wallpaper-engine' ? (
+              <>
+                {t('settings.steamWeHint')}
+              </>
+            ) : (
+              <>
+                {t('settings.steamOwnHint')}
+              </>
+            )}
+          </p>
+        </div>
+      </Advanced>
     </div>
   )
 }

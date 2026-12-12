@@ -8,8 +8,11 @@ import { useSidebarPersist } from './sidebarPersist'
 let fake: FakeElectronApi
 
 type Input = Parameters<typeof useSidebarPersist>[0]
-function setup(extra: Partial<Input> = {}) {
-  return renderHookWithProviders(() => useSidebarPersist({ id: '1', localPath: '/lib/1', isActive: true, assignments: [{ screen: 'DP-1' }] as never, ...extra }))
+type Shown = { screen: string; split?: boolean; span?: string[]; wallpaperId?: string }
+function setup(extra: Partial<Input> & { assignments?: Shown[] } = {}) {
+  const { assignments = [{ screen: 'DP-1' }], ...input } = extra
+  fake.api.wallpaper.getAssignments.mockResolvedValue(assignments.map((a) => ({ wallpaperId: '1', split: false, span: null, ...a })))
+  return renderHookWithProviders(() => useSidebarPersist({ id: '1', localPath: '/lib/1', isActive: true, ...input }))
 }
 
 beforeEach(() => {
@@ -45,7 +48,7 @@ describe('persistAndMaybeRelaunch', () => {
 
   it('shows the wallpaper again when the engine could not take the change', async () => {
     fake.api.lwe.hotswapSettings.mockResolvedValue({ ok: false })
-    const { result } = setup({ assignments: [{ screen: 'DP-1' }, { screen: 'DP-2' }] as never })
+    const { result } = setup({ assignments: [{ screen: 'DP-1' }, { screen: 'DP-2' }] })
     await act(async () => { await result.current.persistAndMaybeRelaunch({ zoom: 2 }) })
     expect(fake.api.wallpaper.apply.mock.calls.map((c) => c[0])).toEqual([{ wallpaperId: '1', screen: 'DP-1' }, { wallpaperId: '1', screen: 'DP-2' }])
   })
@@ -58,22 +61,29 @@ describe('persistAndMaybeRelaunch', () => {
   })
 
   it('shows a span once, from its first screen', async () => {
-    const { result } = setup({ assignments: [{ screen: 'A', span: ['A', 'B'] }, { screen: 'B', span: ['A', 'B'] }] as never })
+    const { result } = setup({ assignments: [{ screen: 'A', span: ['A', 'B'] }, { screen: 'B', span: ['A', 'B'] }] })
     await act(async () => { await result.current.persistAndMaybeRelaunch({ customArgs: '--x' }) })
     expect(fake.api.wallpaper.showSpan).toHaveBeenCalledTimes(1)
     expect(fake.api.wallpaper.showSpan).toHaveBeenCalledWith('1', ['A', 'B'])
   })
 
   it('leaves a split screen alone unless the change reaches it', async () => {
-    const { result } = setup({ assignments: [{ screen: 'A', split: true }] as never })
+    const { result } = setup({ assignments: [{ screen: 'A', split: true }] })
     await act(async () => { await result.current.persistAndMaybeRelaunch({ customArgs: '--x' }) })
     expect(fake.api.wallpaper.showSplit).not.toHaveBeenCalled()
     expect(fake.api.wallpaper.apply).not.toHaveBeenCalled()
   })
 
+  it('leaves alone a screen that shows another wallpaper by the time the hotswap failed', async () => {
+    fake.api.lwe.hotswapSettings.mockResolvedValue({ ok: false })
+    const { result } = setup({ assignments: [{ screen: 'DP-1' }, { screen: 'DP-2', wallpaperId: '2' }] })
+    await act(async () => { await result.current.persistAndMaybeRelaunch({ zoom: 2 }) })
+    expect(fake.api.wallpaper.apply.mock.calls.map((c) => c[0])).toEqual([{ wallpaperId: '1', screen: 'DP-1' }])
+  })
+
   it('shows the error of a failed reapply as a warning and carries on', async () => {
     fake.api.wallpaper.apply.mockRejectedValueOnce(new Error('engine crashed'))
-    const { result } = setup({ assignments: [{ screen: 'DP-1' }, { screen: 'DP-2' }] as never })
+    const { result } = setup({ assignments: [{ screen: 'DP-1' }, { screen: 'DP-2' }] })
     await act(async () => { await result.current.persistAndMaybeRelaunch({ customArgs: '--x' }) })
     await waitFor(() => { expect(document.body.textContent).toContain('engine crashed') })
     expect(fake.api.wallpaper.apply).toHaveBeenCalledTimes(2)

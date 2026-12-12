@@ -1,0 +1,34 @@
+diff --git a/src/api/workshop_item.rs b/src/api/workshop_item.rs
+index 4a2dc73..8ba70c2 100644
+--- a/src/api/workshop_item.rs
++++ b/src/api/workshop_item.rs
+@@ -365,6 +365,10 @@ pub mod workshop {
+         pub excluded_tags: Option<Vec<String>>,
+         pub search_text: Option<String>,
+         pub ranked_by_trend_days: Option<u32>,
++        pub time_created_start: Option<u32>,
++        pub time_created_end: Option<u32>,
++        pub time_updated_start: Option<u32>,
++        pub time_updated_end: Option<u32>,
+     }
+ 
+     #[derive(Debug)]
+@@ -421,6 +425,18 @@ pub mod workshop {
+             if let Some(ranked_by_trend_days) = query_config.ranked_by_trend_days {
+                 query_handle = query_handle.set_ranked_by_trend_days(ranked_by_trend_days);
+             }
++            if query_config.time_created_start.is_some() || query_config.time_created_end.is_some() {
++                query_handle = query_handle.set_time_created_date_range(
++                    query_config.time_created_start.unwrap_or(0),
++                    query_config.time_created_end.unwrap_or(u32::MAX),
++                );
++            }
++            if query_config.time_updated_start.is_some() || query_config.time_updated_end.is_some() {
++                query_handle = query_handle.set_time_updated_date_range(
++                    query_config.time_updated_start.unwrap_or(0),
++                    query_config.time_updated_end.unwrap_or(u32::MAX),
++                );
++            }
+         }
+         query_handle
+     }

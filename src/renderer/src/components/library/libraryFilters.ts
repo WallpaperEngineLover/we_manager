@@ -51,7 +51,8 @@ export const TYPE_MAP: Record<string, string> = {
   Scene: 'scene',
   Video: 'video',
   Web: 'web',
-  Application: 'application'
+  Application: 'application',
+  Image: 'image'
 }
 export const RATING_MAP: Record<string, string> = {
   Everyone: 'everyone',
@@ -72,7 +73,8 @@ export const SOURCE_MAP: Record<string, string> = {
 
 const DEFAULT_SORT: SortState = { sortBy: 'updatedAt', sortDir: 'desc' }
 
-export const LIBRARY_TYPES = WE_TYPES.filter((type) => type.tag in TYPE_MAP)
+// the Workshop has no picture type, only the library does
+export const LIBRARY_TYPES = [...WE_TYPES, { tag: 'Image', label: 'Image' }].filter((type) => type.tag in TYPE_MAP)
 export const SOURCES = Object.keys(SOURCE_MAP).map((tag) => ({ tag, label: tag }))
 
 // Steam hands tags back in the case they were made in ("Audio Responsive" before, "Audio responsive" now)

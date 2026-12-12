@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { Plus } from 'lucide-react'
 import type { PlaylistMode, WallpaperMeta } from '@shared/types'
 import PlaylistItemRow from './PlaylistItemRow'
+import { SearchInput } from '../common/GridControls'
 import type { usePlaybackStates, usePlaylists } from '../../hooks/queries'
 import { t } from '../../i18n'
 
@@ -12,6 +14,7 @@ interface Props {
   currentItemIds: Set<ReturnType<typeof usePlaybackStates>[number]['currentItemId']>
   onOpenPicker: () => void
   onDragStart: (index: number) => void
+  onDragEnd: () => void
   onDragOver: (index: number) => void
   onDrop: () => Promise<void>
   onPlayItem: (wallpaperId: string) => Promise<void>
@@ -29,6 +32,7 @@ export default function PlaylistItemsList({
   currentItemIds,
   onOpenPicker,
   onDragStart: handleDragStart,
+  onDragEnd: handleDragEnd,
   onDragOver: handleDragOver,
   onDrop: handleDrop,
   onPlayItem: handlePlayItem,
@@ -37,12 +41,23 @@ export default function PlaylistItemsList({
   onItemMenu: openItemCtxMenu,
   onOpenDetail
 }: Props) {
+  const [search, setSearch] = useState('')
+  const needle = search.trim().toLowerCase()
+  const rows = []
+  let latestEnd = 0
+  for (const [index, item] of activePlaylist.items.entries()) {
+    const wallpaper = wallpaperById.get(item.wallpaperId)
+    if (!needle || (wallpaper?.title ?? item.wallpaperId).toLowerCase().includes(needle)) rows.push({ item, index, wallpaper, earlierEnd: latestEnd })
+    latestEnd = Math.max(latestEnd, item.endMinute ?? 0)
+  }
+
   return (
     <>
-      <div className="flex items-center justify-between px-4 pt-3">
+      <div className="flex items-center justify-between gap-3 px-4 pt-3">
         <span className="text-xs text-gray-600">
           {t('playlist.count', { count: activePlaylist.items.length })}
         </span>
+        <SearchInput value={search} placeholder={t('playlist.search')} onChange={setSearch} />
         <button
           onClick={() => { onOpenPicker() }}
           className="flex items-center gap-2 rounded-lg bg-fg/5 px-3 py-1.5 text-xs text-gray-300 hover:bg-fg/10"
@@ -58,17 +73,23 @@ export default function PlaylistItemsList({
             {t('playlist.empty')}
           </div>
         )}
-        {activePlaylist.items.map((item, index, items) => (
+        {activePlaylist.items.length > 0 && rows.length === 0 && (
+          <div className="flex h-32 items-center justify-center text-sm text-gray-600">
+            {t('picker.empty')}
+          </div>
+        )}
+        {rows.map(({ item, index, earlierEnd, wallpaper }) => (
           <PlaylistItemRow
             key={item.wallpaperId}
             item={item}
-            earlierEnd={items.slice(0, index).reduce((end, other) => Math.max(end, other.endMinute ?? 0), 0)}
-            isLast={index === items.length - 1}
-            wallpaper={wallpaperById.get(item.wallpaperId)}
+            earlierEnd={earlierEnd}
+            isLast={index === activePlaylist.items.length - 1}
+            wallpaper={wallpaper}
             index={index}
             isPlaying={isPlaying}
             isCurrent={currentItemIds.has(item.wallpaperId)}
             onDragStart={handleDragStart}
+            onDragEnd={handleDragEnd}
             onDragOver={handleDragOver}
             onDrop={() => void handleDrop()}
             onPlay={() => void handlePlayItem(item.wallpaperId)}

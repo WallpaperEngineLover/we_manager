@@ -11,8 +11,7 @@ const m = vi.hoisted(() => ({
   editor: undefined as string | undefined,
   listeners: [] as (() => void)[],
   quit: vi.fn<() => void>(),
-  pause: vi.fn<() => void>(),
-  resume: vi.fn<() => void>(),
+  toggle: vi.fn<() => void>(),
   next: vi.fn<() => Promise<void>>(() => Promise.resolve()),
   launch: vi.fn<() => Promise<{ ok: boolean; message?: string }>>(() => Promise.resolve({ ok: true }))
 }))
@@ -35,8 +34,7 @@ vi.mock('electron', () => {
 })
 vi.mock('./playlist-player.service', () => ({
   getPlaybackState: () => m.state,
-  pausePlaylist: m.pause,
-  resumePlaylist: m.resume,
+  togglePlayback: m.toggle,
   nextItem: m.next,
   onPlaybackStateChanged: (cb: () => void) => { m.listeners.push(cb); return () => { m.listeners.splice(m.listeners.indexOf(cb), 1) } }
 }))
@@ -102,14 +100,14 @@ describe('the tray', () => {
     expect(byLabel('tray.playing:Mix')).toBeTruthy()
     expect(byLabel('common.pause').enabled).toBe(true)
     byLabel('common.pause').click!()
-    expect(m.pause).toHaveBeenCalled()
+    expect(m.toggle).toHaveBeenCalled()
   })
 
   it('resumes a paused playlist and skips to the next item, then rebuilds the menu', async () => {
     m.state = { playlistId: 'p', isPlaying: false }
     createTray()
     byLabel('common.resume').click!()
-    expect(m.resume).toHaveBeenCalled()
+    expect(m.toggle).toHaveBeenCalled()
     const before = m.menus.length
     byLabel('tray.next').click!()
     await Promise.resolve()

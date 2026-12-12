@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type {
   OptimizeOptions,
   OptimizeProgress,
@@ -11,6 +11,8 @@ import type {
   VideoToolsStatus
 } from '@shared/video-tools'
 import { IpcChannels } from '../shared/ipc-channels'
+import type { NewWallpaperDraft, NewWallpaperRequest, NewWallpaperResult } from '../shared/newWallpaper'
+import type { HotkeyAction, HotkeyState, PlaybackHotkey } from '../shared/hotkeys'
 import type { Appearance } from '../shared/appearance'
 import type { Language, LanguagePreference } from '../shared/i18n'
 import type { CardBorders } from '../shared/cardBorders'
@@ -76,6 +78,7 @@ import type {
   UpdateTarget
 } from '../shared/types'
 import type { FolderPlaylist, FolderRestore, PlaylistExportResult, PlaylistFileKind, PlaylistImportResult } from '../shared/playlistFile'
+import type { LanServerInfo, LanSyncSettings, LanSyncStatus } from '../shared/lanSync'
 
 import type { EditorCommand, EditUploadResult } from '../shared/editorCommand'
 import type { PublishInspection, PublishProgress, PublishRequest, PublishResult } from '../shared/workshop-publish'
@@ -229,6 +232,8 @@ const api = {
       ipcRenderer.invoke(IpcChannels.CONFIG_SET_KILL_LWE_ON_QUIT, enabled),
     setSkipPlaylistResume: (enabled: boolean): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.CONFIG_SET_SKIP_PLAYLIST_RESUME, enabled),
+    setPauseWallpaperWithPlaylist: (enabled: boolean): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke(IpcChannels.CONFIG_SET_PAUSE_WALLPAPER_WITH_PLAYLIST, enabled),
     setFreshProcessOnPathChange: (enabled: boolean): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.CONFIG_SET_FRESH_PROCESS_ON_PATH_CHANGE, enabled),
     setStopPlaylistsOnKillAll: (enabled: boolean): Promise<{ ok: boolean }> =>
@@ -255,6 +260,8 @@ const api = {
       ipcRenderer.invoke(IpcChannels.CONFIG_SET_AUDIO_SCREEN, screen),
     setAmbientVolume: (volume: number | null): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.CONFIG_SET_AMBIENT_VOLUME, volume),
+    setDefaultWallpaperVolume: (volume: number): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke(IpcChannels.CONFIG_SET_DEFAULT_WALLPAPER_VOLUME, volume),
     setDefaultAudioSensitivity: (multiplier: number): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.CONFIG_SET_DEFAULT_AUDIO_SENSITIVITY, multiplier),
     setDisablePuppetAnimation: (disabled: boolean): Promise<{ ok: boolean }> =>
@@ -274,6 +281,11 @@ const api = {
       ipcRenderer.invoke(IpcChannels.CONFIG_UNIGNORE_CREATOR, steamId)
   },
 
+  lanSync: {
+    get: (): Promise<{ settings: LanSyncSettings; status: LanSyncStatus }> => ipcRenderer.invoke(IpcChannels.LAN_SYNC_GET),
+    set: (patch: Partial<LanSyncSettings>): Promise<{ settings: LanSyncSettings; status: LanSyncStatus }> => ipcRenderer.invoke(IpcChannels.LAN_SYNC_SET, patch),
+    discover: (port: number): Promise<LanServerInfo[]> => ipcRenderer.invoke(IpcChannels.LAN_SYNC_DISCOVER, port),
+  },
   playlist: {
     findFolderPlaylists: (): Promise<FolderPlaylist[]> => ipcRenderer.invoke(IpcChannels.PLAYLIST_FIND_FOLDERS),
     restoreFolderPlaylists: (removeFolders: boolean): Promise<FolderRestore> =>
@@ -322,6 +334,15 @@ const api = {
       ipcRenderer.invoke(IpcChannels.PLAYLIST_GET_STATE)
   },
 
+  hotkeys: {
+    get: (): Promise<HotkeyState> => ipcRenderer.invoke(IpcChannels.HOTKEYS_GET),
+    set: (action: HotkeyAction, combo: string): Promise<HotkeyState> => ipcRenderer.invoke(IpcChannels.HOTKEYS_SET, action, combo),
+    reset: (): Promise<HotkeyState> => ipcRenderer.invoke(IpcChannels.HOTKEYS_RESET),
+    setSystemWide: (enabled: boolean): Promise<HotkeyState> => ipcRenderer.invoke(IpcChannels.HOTKEYS_SET_SYSTEM_WIDE, enabled),
+    suspend: (suspended: boolean): Promise<HotkeyState> => ipcRenderer.invoke(IpcChannels.HOTKEYS_SUSPEND, suspended),
+    run: (action: PlaybackHotkey): Promise<void> => ipcRenderer.invoke(IpcChannels.HOTKEYS_RUN, action)
+  },
+
   folders: {
     getAll: (): Promise<WallpaperFolder[]> =>
       ipcRenderer.invoke(IpcChannels.FOLDERS_GET_ALL),
@@ -337,6 +358,22 @@ const api = {
       ipcRenderer.invoke(IpcChannels.FOLDERS_REMOVE_ITEMS, folderId, itemIds),
     cleanup: (): Promise<{ removed: number }> =>
       ipcRenderer.invoke(IpcChannels.FOLDERS_CLEANUP)
+  },
+
+  newWallpaper: {
+    pathForFile: (file: File): string => webUtils.getPathForFile(file),
+    pickFiles: (): Promise<string[]> =>
+      ipcRenderer.invoke(IpcChannels.NEW_WALLPAPER_PICK),
+    draft: (source: string): Promise<NewWallpaperDraft> =>
+      ipcRenderer.invoke(IpcChannels.NEW_WALLPAPER_DRAFT, source),
+    capturePreview: (token: string): Promise<string> =>
+      ipcRenderer.invoke(IpcChannels.NEW_WALLPAPER_CAPTURE, token),
+    choosePreview: (token: string, picture?: string): Promise<string | null> =>
+      ipcRenderer.invoke(IpcChannels.NEW_WALLPAPER_PREVIEW, token, picture),
+    create: (request: NewWallpaperRequest): Promise<NewWallpaperResult> =>
+      ipcRenderer.invoke(IpcChannels.NEW_WALLPAPER_CREATE, request),
+    discard: (token: string): Promise<void> =>
+      ipcRenderer.invoke(IpcChannels.NEW_WALLPAPER_DISCARD, token)
   },
 
   wallpaper: {
@@ -571,6 +608,21 @@ const api = {
   },
 
   on: {
+    lanSyncStatus: (cb: (status: LanSyncStatus) => void): (() => void) => {
+      const listener = (_: Electron.IpcRendererEvent, status: LanSyncStatus) => { cb(status) }
+      ipcRenderer.on(IpcChannels.EVENT_LAN_SYNC_STATUS, listener)
+      return () => ipcRenderer.off(IpcChannels.EVENT_LAN_SYNC_STATUS, listener)
+    },
+    playlistsSynced: (cb: () => void): (() => void) => {
+      const listener = () => { cb() }
+      ipcRenderer.on(IpcChannels.EVENT_PLAYLISTS_SYNCED, listener)
+      return () => ipcRenderer.off(IpcChannels.EVENT_PLAYLISTS_SYNCED, listener)
+    },
+    hotkeysChanged: (cb: (state: HotkeyState) => void): (() => void) => {
+      const listener = (_: Electron.IpcRendererEvent, state: HotkeyState) => { cb(state) }
+      ipcRenderer.on(IpcChannels.EVENT_HOTKEYS_CHANGED, listener)
+      return () => ipcRenderer.off(IpcChannels.EVENT_HOTKEYS_CHANGED, listener)
+    },
     downloadProgress: (cb: (info: DownloadProgressEvent) => void): (() => void) => {
       const listener = (_: Electron.IpcRendererEvent, info: DownloadProgressEvent) => { cb(info) }
       ipcRenderer.on(IpcChannels.EVENT_DOWNLOAD_PROGRESS, listener)

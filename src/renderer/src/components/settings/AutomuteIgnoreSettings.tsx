@@ -1,15 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { BellOff, X } from 'lucide-react'
-import { useAllWallpapers, useConfig } from '../../hooks/queries'
+import { useAutomuteIgnored, useConfig } from '../../hooks/queries'
 import { normalizeWallpaperFlags } from '@shared/engineFlags'
 import { t } from '../../i18n'
 
 export default function AutomuteIgnoreSettings() {
   const queryClient = useQueryClient()
   const config = useConfig()
-  const ignored = useAllWallpapers()
-    .filter((w) => w.engineFlags?.automute === false)
-    .sort((a, b) => a.title.localeCompare(b.title))
+  const ignored = useAutomuteIgnored()
 
   async function remove(id: string) {
     const wallpaper = ignored.find((w) => w.id === id)

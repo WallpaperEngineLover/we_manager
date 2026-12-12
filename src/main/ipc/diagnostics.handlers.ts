@@ -1,4 +1,5 @@
-import { ipcMain, dialog, shell, type BrowserWindow } from 'electron'
+import { ipcMain, shell, type BrowserWindow } from 'electron'
+import { pickSavePath } from '../utils/dialogs'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -35,15 +36,18 @@ export function registerDiagnosticsHandlers(win: BrowserWindow): void {
     }
 
     const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19)
-    const result = await dialog.showSaveDialog(win, {
-      title: t('diagnostics.saveTitle'),
-      defaultPath: path.join(os.homedir(), `we-manager-diagnostics-${stamp}.txt`),
-      filters: [{ name: 'Text', extensions: ['txt'] }]
-    })
-    if (result.canceled || !result.filePath) return { status: 'cancelled' as const }
+    const file = await pickSavePath(
+      {
+        title: t('diagnostics.saveTitle'),
+        defaultPath: path.join(os.homedir(), `we-manager-diagnostics-${stamp}.txt`),
+        filters: [{ name: 'Text', extensions: ['txt'] }]
+      },
+      win
+    )
+    if (!file) return { status: 'cancelled' as const }
 
-    fs.writeFileSync(result.filePath, report)
-    shell.showItemInFolder(result.filePath)
-    return { status: 'saved' as const, path: result.filePath }
+    fs.writeFileSync(file, report)
+    shell.showItemInFolder(file)
+    return { status: 'saved' as const, path: file }
   })
 }

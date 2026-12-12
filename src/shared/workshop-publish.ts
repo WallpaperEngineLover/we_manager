@@ -19,6 +19,8 @@ export const CHANGE_NOTE_MAX = 8000
 
 /** what WE's own editor refuses for a video file (validateVideoFile) */
 export const VIDEO_SIZE_LIMIT = 4 * 1024 ** 3
+/** ISteamUGC: preview pictures have to be under 1 MB */
+export const PREVIEW_LIMIT = 1024 * 1024
 
 export interface PublishFolderFacts {
   project: Record<string, unknown> | null
@@ -194,8 +196,7 @@ function previewProblem(facts: PublishFolderFacts, draft: PublishDraft): Publish
   if (!facts.files.includes(draft.preview)) {
     return error('preview-missing', `The preview "${draft.preview}" is not in the folder.`, { file: draft.preview })
   }
-  // ISteamUGC: preview pictures have to be under 1 MB
-  if ((facts.sizes[draft.preview] ?? 0) > 1024 * 1024) {
+  if ((facts.sizes[draft.preview] ?? 0) > PREVIEW_LIMIT) {
     return error('preview-large', 'The preview picture is larger than 1 MB, which Steam refuses.')
   }
 }

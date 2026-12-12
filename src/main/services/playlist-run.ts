@@ -1,9 +1,13 @@
-import type { Playlist, WallpaperMeta } from '@shared/types'
+import type { Playlist, ScreenTarget, WallpaperMeta } from '@shared/types'
 import type { ScheduledMode } from '@shared/playlistSchedule'
 import { trimmedVideoLength, videoSegmentsOf } from '@shared/videoTrim'
+import { needsFreshLaunch } from '@shared/compat'
 import { getPlaylist } from './playlist.service'
 import { getWallpaper, updateWallpaper } from './library.service'
 import { showWallpaper } from './display.service'
+import { ALL_SCREENS } from './lwe-args'
+import { isAnimatedWallpaper } from './wallpaper.service'
+import { prepareLweWallpaper } from './lwe-hotswap'
 import {
   anyPlayableIn,
   buildOrder,
@@ -22,6 +26,8 @@ import {
   players,
   assignedId,
   clearTimer,
+  emitUpcoming,
+  isFollowingServer,
   emitState,
   owns,
   savePlayers,
@@ -52,6 +58,13 @@ function markShown(player: Player, wallpaper: WallpaperMeta): void {
   player.lastShown = wallpaper.id
 }
 
+/** Which items of this order the player shows in turn: in rotation, and known to play when any one is */
+function eligibleItems(playlist: Playlist, order: string[]): (id: string) => boolean {
+  const inRotation = rotationFilter(playlist, order)
+  const anyPlayable = anyPlayableIn(order, inRotation)
+  return (id) => inRotation(id) && (!anyPlayable || known(id))
+}
+
 /**
  * Skips crashing items and non-favorites while something else is left. `picked` always plays.
  * `only` is an index to try on its own: when it fails nothing else is shown and the position stays
@@ -61,8 +74,7 @@ export async function applyCurrent(player: Player, playlist: Playlist, mine: num
   const count = state.order.length
   const from = state.currentIndex
   if (only !== undefined) state.currentIndex = only
-  const inRotation = rotationFilter(playlist, state.order)
-  const anyPlayable = anyPlayableIn(state.order, inRotation)
+  const eligible = eligibleItems(playlist, state.order)
 
   const stale = (): boolean => player.state !== state || players.get(state.screen) !== player || player.applyId !== mine
 
@@ -72,7 +84,7 @@ export async function applyCurrent(player: Player, playlist: Playlist, mine: num
       if (stale()) return false
       const wallpaper = getWallpaper(state.order[state.currentIndex])
       if (!wallpaper) continue
-      if (wallpaper.id !== picked && (!inRotation(wallpaper.id) || (anyPlayable && !known(wallpaper.id)))) continue
+      if (wallpaper.id !== picked && !eligible(wallpaper.id)) continue
 
       const shown = await showItem(player, playlist, wallpaper)
       // stepping on after a failure would move the position of whatever overtook this apply
@@ -120,9 +132,54 @@ async function getVideoLengthSec(wallpaperId: string): Promise<number | undefine
   return duration === undefined ? undefined : trimmedVideoLength(duration, videoSegmentsOf(wallpaper))
 }
 
+/** The order advance() starts the next round with: drawn once, so a look ahead and the round itself agree */
+function nextRound(player: Player, playlist: Playlist): string[] {
+  const kept = player.nextOrder
+  if (kept?.playlistId === playlist.id && kept.updatedAt === playlist.updatedAt) return kept.order
+  const order = buildOrder(playlist)
+  player.nextOrder = { playlistId: playlist.id, updatedAt: playlist.updatedAt, order }
+  return order
+}
+
+// what advance() shows next: the first item applyCurrent would not skip, past the end in the next round's order
+function upcomingItemId(player: Player, playlist: Playlist): string | undefined {
+  const { order, currentIndex } = player.state
+  const last = currentIndex + 1 >= order.length
+  const ahead = last ? nextRound(player, playlist) : order.slice(currentIndex + 1)
+  const eligible = eligibleItems(playlist, last ? ahead : order)
+  return ahead.find((id) => getWallpaper(id) !== null && eligible(id))
+}
+
+export function prepareItem(wallpaperId: string, screens?: ScreenTarget[]): void {
+  const wallpaper = getWallpaper(wallpaperId)
+  if (!wallpaper?.localPath || !isAnimatedWallpaper(wallpaper)) return
+  // these always get a fresh engine, a build made ahead in the current one would be thrown away
+  if (wallpaper.customArgs?.trim() || needsFreshLaunch(wallpaper.compat)) return
+  prepareLweWallpaper(wallpaper.localPath, screens).catch((error: unknown) => console.warn('[Playlist] could not prepare the next item:', error))
+}
+
+// only the screens this playlist still plays on, a screen the user put something else on keeps its engine idle
+export function prepareFollowedItem(playlistId: string, wallpaperId: string): void {
+  const screens = [...players.values()]
+    .filter((p) => p.state.playlistId === playlistId && p.state.isPlaying && p.hold !== 'released')
+    .map((p) => p.state.screen)
+  if (screens.length === 0) return
+  prepareItem(wallpaperId, screens.includes(ALL_SCREENS) ? undefined : screens)
+}
+
+// the next item is known as soon as this one shows: its engine build goes ahead of the switch (and LAN clients hear of it)
+function noteUpcoming(player: Player, playlist: Playlist): void {
+  const { order, screen } = player.state
+  if (order.length < 2) return
+  const itemId = upcomingItemId(player, playlist)
+  if (!itemId) return
+  emitUpcoming({ screen, itemId })
+  prepareItem(itemId, screen === ALL_SCREENS ? undefined : [screen])
+}
+
 export function scheduleNext(player: Player, stale: Playlist): void {
   clearTimer(player)
-  if (!player.state.isPlaying) return
+  if (!player.state.isPlaying || isFollowingServer()) return
   const playlist = getPlaylist(stale.id) ?? stale
   player.scheduledMode = playlist.settings.mode ?? 'timer'
 
@@ -146,6 +203,7 @@ export function scheduleNext(player: Player, stale: Playlist): void {
     player.timer = setTimeout(() => {
       void advance(player)
     }, Math.min(sec * 1000, MAX_TIMER_MS))
+    noteUpcoming(player, playlist)
   }
 
   if (!playlist.settings.finishVideos || !wallpaperId) {
@@ -249,8 +307,9 @@ export async function advance(player: Player): Promise<void> {
 
   player.state.currentIndex++
   if (player.state.currentIndex >= player.state.order.length) {
-    player.state.order = buildOrder(playlist)
+    player.state.order = nextRound(player, playlist)
     player.state.currentIndex = 0
+    player.nextOrder = null
   }
 
   await showCurrent(player, playlist, undefined, () => holdClock(player, playlist))

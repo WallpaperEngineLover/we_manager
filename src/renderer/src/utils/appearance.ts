@@ -1,4 +1,5 @@
 import { normalizeAppearance, type Appearance } from '@shared/appearance'
+import { readStored, writeStored } from './storage'
 
 const CACHE_KEY = 'appearance'
 
@@ -21,16 +22,13 @@ export function applyAppearance(appearance: Appearance, translucent: boolean): v
     delete root.dataset.translucent
     root.style.removeProperty('--surface-alpha')
   }
-  try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ appearance, translucent }))
-  } catch {
-  }
+  writeStored(CACHE_KEY, JSON.stringify({ appearance, translucent }))
 }
 
 // config arrives after first paint, the cached look avoids a theme flash
 export function applyCachedAppearance(): void {
   try {
-    const cached = JSON.parse(localStorage.getItem(CACHE_KEY) ?? 'null') as { appearance?: Parameters<typeof normalizeAppearance>[0]; translucent?: unknown } | null
+    const cached = JSON.parse(readStored(CACHE_KEY) ?? 'null') as { appearance?: Parameters<typeof normalizeAppearance>[0]; translucent?: unknown } | null
     if (cached) applyAppearance(normalizeAppearance(cached.appearance), cached.translucent === true)
   } catch {
   }

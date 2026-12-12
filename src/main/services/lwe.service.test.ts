@@ -27,6 +27,7 @@ vi.mock('./config.service', () => ({
   }),
   getFullscreenPauseIgnore: () => [],
   getDefaultAudioSensitivity: () => 1,
+  getDefaultWallpaperVolume: () => 15,
   getDisablePuppetAnimation: () => false,
   getScriptLimits: () => false,
   getFreshProcessOnPathChange: () => false,

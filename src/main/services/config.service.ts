@@ -3,13 +3,14 @@ import { writeFileAtomicSync } from '../utils/fsync'
 import * as fs from 'fs'
 import * as path from 'path'
 import { app } from 'electron'
-import { WE_APP_ID } from '@shared/constants'
+import { DEFAULT_ENGINE_VOLUME, WE_APP_ID } from '@shared/constants'
 import { newWeConfig } from '@shared/weConfig'
 import { normalizeAppearance, type Appearance } from '@shared/appearance'
 import { normalizeCardBorders, type CardBorders } from '@shared/cardBorders'
 import { normalizeCardBadges, type CardBadges } from '@shared/cardBadges'
 import { normalizeLanguagePreference, type LanguagePreference } from '@shared/i18n'
 import { normalizeUpdateChecks } from '@shared/updates'
+import { normalizeHotkeys, type HotkeySettings } from '@shared/hotkeys'
 import { DEFAULT_LEDS, normalizeLeds } from '@shared/leds'
 import { DEFAULT_LOADER, normalizeLoader } from '@shared/loader'
 import { DEFAULT_VIDEO_SETTINGS, normalizeVideoSettings, type VideoToolSettings } from '@shared/video-tools'
@@ -44,6 +45,7 @@ interface AppConfig {
   autostartPlaylistId: string | null
   killLweOnQuit: boolean
   skipPlaylistResume: boolean
+  pauseWallpaperWithPlaylist: boolean
   freshProcessOnPathChange: boolean
   stopPlaylistsOnKillAll: boolean
   forgetOnKillAll: boolean
@@ -56,6 +58,7 @@ interface AppConfig {
   recommendedWebFpsEnabled: boolean
   audioScreen: string | null
   ambientVolume: number | null
+  defaultWallpaperVolume: number
   defaultAudioSensitivity: number
   disablePuppetAnimation: boolean
   scriptLimits: boolean
@@ -75,6 +78,7 @@ interface AppConfig {
   language: LanguagePreference
   updateChecks: UpdateChecks | null
   dismissedUpdates: Partial<Record<UpdateTarget, string>>
+  hotkeys: HotkeySettings | null
 }
 
 export const DEFAULT_DISPLAY_MODE: DisplayMode = 'shared'
@@ -98,6 +102,7 @@ const store = openStore<AppConfig>({
     autostartMinimized: false,
     autostartPlaylistId: null,
     killLweOnQuit: false,
+    pauseWallpaperWithPlaylist: false,
     skipPlaylistResume: false,
     freshProcessOnPathChange: false,
     stopPlaylistsOnKillAll: false,
@@ -108,6 +113,7 @@ const store = openStore<AppConfig>({
     cardBadges: null,
     audioScreen: null,
     ambientVolume: null,
+    defaultWallpaperVolume: DEFAULT_ENGINE_VOLUME,
     defaultAudioSensitivity: 1,
     disablePuppetAnimation: false,
     scriptLimits: false,
@@ -126,7 +132,8 @@ const store = openStore<AppConfig>({
     appearance: normalizeAppearance(undefined),
     language: 'system',
     updateChecks: null,
-    dismissedUpdates: {}
+    dismissedUpdates: {},
+    hotkeys: null
   }
 })
 
@@ -228,6 +235,14 @@ export function setKillLweOnQuit(enabled: boolean): void {
   store.set('killLweOnQuit', enabled)
 }
 
+export function getPauseWallpaperWithPlaylist(): boolean {
+  return store.get('pauseWallpaperWithPlaylist')
+}
+
+export function setPauseWallpaperWithPlaylist(enabled: boolean): void {
+  store.set('pauseWallpaperWithPlaylist', enabled)
+}
+
 export function getSkipPlaylistResume(): boolean {
   return store.get('skipPlaylistResume')
 }
@@ -302,6 +317,14 @@ export function getDismissedUpdates(): Partial<Record<UpdateTarget, string>> {
 
 export function setDismissedUpdates(dismissed: Partial<Record<UpdateTarget, string>>): void {
   store.set('dismissedUpdates', dismissed)
+}
+
+export function getHotkeys(): HotkeySettings {
+  return normalizeHotkeys(store.get('hotkeys'))
+}
+
+export function setHotkeys(hotkeys: HotkeySettings): void {
+  store.set('hotkeys', normalizeHotkeys(hotkeys))
 }
 
 export function getCardBorders(): CardBorders {
@@ -388,6 +411,15 @@ export function setAmbientVolume(volume: number | null): void {
   store.set('ambientVolume', volume)
 }
 
+/** 0-128, used when neither the wallpaper nor a playlist sets one */
+export function getDefaultWallpaperVolume(): number {
+  return store.get('defaultWallpaperVolume')
+}
+
+export function setDefaultWallpaperVolume(volume: number): void {
+  store.set('defaultWallpaperVolume', volume)
+}
+
 export function getDisablePuppetAnimation(): boolean {
   return store.get('disablePuppetAnimation')
 }
@@ -466,6 +498,7 @@ const RESETS_WITH_ENGINE_SETTINGS: Record<keyof AppConfig, boolean> = {
   autostartPlaylistId: false,
   killLweOnQuit: false,
   skipPlaylistResume: false,
+  pauseWallpaperWithPlaylist: false,
   freshProcessOnPathChange: true,
   stopPlaylistsOnKillAll: false,
   forgetOnKillAll: false,
@@ -477,6 +510,7 @@ const RESETS_WITH_ENGINE_SETTINGS: Record<keyof AppConfig, boolean> = {
   recommendedWebFpsEnabled: true,
   audioScreen: true,
   ambientVolume: true,
+  defaultWallpaperVolume: true,
   defaultAudioSensitivity: true,
   disablePuppetAnimation: true,
   scriptLimits: true,
@@ -495,7 +529,8 @@ const RESETS_WITH_ENGINE_SETTINGS: Record<keyof AppConfig, boolean> = {
   appearance: false,
   language: false,
   updateChecks: false,
-  dismissedUpdates: false
+  dismissedUpdates: false,
+  hotkeys: false
 }
 
 export function resetEngineSettings(): void {

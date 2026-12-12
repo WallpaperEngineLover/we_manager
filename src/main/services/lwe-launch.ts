@@ -17,6 +17,7 @@ import {
   emitExit,
   inputFileFor,
   instances,
+  isListening,
   liveInstance,
   liveInstances,
   noteEngineRenderer,
@@ -51,15 +52,18 @@ async function hotswapRunningEngine(
   options: LweLaunchOptions,
   key: string
 ): Promise<boolean> {
+  const existing = liveInstance(screen)
   const canHotswap = canHotswapExisting(
-    liveInstance(screen),
+    existing,
     options,
     key,
     wallpaperPath,
     liveInstances().length,
     getFreshProcessOnPathChange()
   )
-  return canHotswap && (await hotswapLweSettings(hotswapOptionsFor(wallpaperPath, options), { screens: [screen] }))
+  // an engine still loading has nothing on screen to keep, it is replaced rather than waited for
+  if (!canHotswap || !isListening(existing!, 'SIGUSR1')) return false
+  return hotswapLweSettings(hotswapOptionsFor(wallpaperPath, options), { screens: [screen] })
 }
 
 function dropInstance(screen: ScreenTarget, inst: LweInstance): void {
@@ -98,7 +102,7 @@ function collectEngineOutput(inst: LweInstance, stream: 'stdout' | 'stderr') {
 
 function spawnEngine(
   spawnArgs: string[],
-  fields: Pick<LweInstance, 'screen' | 'wallpaperPath' | 'launchKey' | 'split' | 'span' | 'controlFile'>
+  fields: Pick<LweInstance, 'screen' | 'wallpaperPath' | 'launchKey' | 'split' | 'span' | 'controlFile' | 'pauseFile'>
 ): LweInstance {
   const child = spawn('env', spawnArgs, {
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -113,6 +117,7 @@ function spawnEngine(
     stopping: false,
     log: [],
     history: [],
+    paused: false,
     sandbox: flatpakInstanceId() ?? null,
     hostPid: null
   }
@@ -188,9 +193,13 @@ export async function launchLweAsync(wallpaperPath: string, options: LweLaunchOp
   const binaryPath = getLweBinaryPath()
   const controlFile = supports('controlFile') ? controlFileFor(screen) : null
   const inputFile = supportsInputFile() ? inputFileFor(screen) : null
+  const pauseFile = controlFile && supports('pauseFile') ? `${controlFile}.pause` : null
+  // the new engine must not start with its predecessor's state
+  if (pauseFile) fs.rmSync(pauseFile, { force: true })
   const lweArgs = [
     ...(controlFile ? ['--control-file', controlFile] : []),
     ...(inputFile ? ['--input-file', inputFile] : []),
+    ...(pauseFile ? ['--pause-file', pauseFile] : []),
     ...buildLweArgs(wallpaperPath, options)
   ]
   const envVars = buildLweEnvVars()
@@ -207,7 +216,8 @@ export async function launchLweAsync(wallpaperPath: string, options: LweLaunchOp
     launchKey: key,
     split: !!options.split,
     span: options.span && options.span.length > 1 ? options.span : null,
-    controlFile
+    controlFile,
+    pauseFile
   })
   return waitForEngineStart(inst, options)
 }

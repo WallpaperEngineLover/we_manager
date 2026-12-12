@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   CRF_MAX,
   CRF_MIN,
+  DEFAULT_VIDEO_SETTINGS,
   ENCODER_LABELS,
   ENCODER_RANKING,
   FPS_MAX,
@@ -16,6 +17,7 @@ import {
   type VideoToolSettings
 } from '@shared/video-tools'
 import SettingsCard from './SettingsCard'
+import Advanced from '../common/Advanced'
 import Toggle from '../common/Toggle'
 import { inputClass } from '../common/inputClass'
 import { t } from '../../i18n'
@@ -69,30 +71,34 @@ export default function VideoDefaultsSettings() {
         <p className="mt-1 pl-12 text-xs text-gray-600">{t('videoDefaults.backupHint')}</p>
       </div>
 
-      <div className="flex items-center gap-2 text-sm text-gray-300">
-        <span>{t('optimize.encoder')}</span>
-        <select value={settings.encoder} onChange={(e) => { change({ encoder: e.target.value as HevcEncoder | 'auto' }) }} className={inputClass}>
-          <option value="auto">{t('optimize.auto')}</option>
-          {ENCODER_RANKING.map((encoder) => <option key={encoder} value={encoder}>{ENCODER_LABELS[encoder]}</option>)}
-        </select>
-      </div>
-
-      <div>
+      <Advanced inUse={settings.encoder !== DEFAULT_VIDEO_SETTINGS.encoder}>
         <div className="flex items-center gap-2 text-sm text-gray-300">
-          <span>{t('optimize.quality')}</span>
-          <input
-            type="range"
-            min={CRF_MIN}
-            max={CRF_MAX}
-            step={1}
-            value={settings.crf}
-            onChange={(e) => { change({ crf: Number(e.target.value) }) }}
-            className="w-40"
-          />
-          <span className="w-6 text-right tabular-nums">{settings.crf}</span>
+          <span>{t('optimize.encoder')}</span>
+          <select value={settings.encoder} onChange={(e) => { change({ encoder: e.target.value as HevcEncoder | 'auto' }) }} className={inputClass}>
+            <option value="auto">{t('optimize.auto')}</option>
+            {ENCODER_RANKING.map((encoder) => <option key={encoder} value={encoder}>{ENCODER_LABELS[encoder]}</option>)}
+          </select>
         </div>
-        <p className="mt-1 text-xs text-gray-600">{t('optimize.qualityHint', { min: CRF_MIN, max: CRF_MAX })}</p>
-      </div>
+      </Advanced>
+
+      <Advanced inUse={settings.crf !== DEFAULT_VIDEO_SETTINGS.crf}>
+        <div>
+          <div className="flex items-center gap-2 text-sm text-gray-300">
+            <span>{t('optimize.quality')}</span>
+            <input
+              type="range"
+              min={CRF_MIN}
+              max={CRF_MAX}
+              step={1}
+              value={settings.crf}
+              onChange={(e) => { change({ crf: Number(e.target.value) }) }}
+              className="w-40"
+            />
+            <span className="w-6 text-right tabular-nums">{settings.crf}</span>
+          </div>
+          <p className="mt-1 text-xs text-gray-600">{t('optimize.qualityHint', { min: CRF_MIN, max: CRF_MAX })}</p>
+        </div>
+      </Advanced>
 
       <div>
         <div className="flex flex-wrap items-center gap-2 text-sm text-gray-300">
@@ -166,15 +172,17 @@ export default function VideoDefaultsSettings() {
         <p className="mt-1 text-xs text-gray-600">{t('videoDefaults.removeAudioHint')}</p>
       </div>
 
-      <div>
-        <div className="flex items-center gap-2 text-sm text-gray-300">
-          <span>{t('videoDefaults.trim')}</span>
-          <select value={settings.trimMode} onChange={(e) => { change({ trimMode: e.target.value as TrimMode }) }} className={inputClass}>
-            {TRIM_MODES.map((mode) => <option key={mode} value={mode}>{t(`videoDefaults.trim.${mode}`)}</option>)}
-          </select>
+      <Advanced inUse={settings.trimMode !== DEFAULT_VIDEO_SETTINGS.trimMode}>
+        <div>
+          <div className="flex items-center gap-2 text-sm text-gray-300">
+            <span>{t('videoDefaults.trim')}</span>
+            <select value={settings.trimMode} onChange={(e) => { change({ trimMode: e.target.value as TrimMode }) }} className={inputClass}>
+              {TRIM_MODES.map((mode) => <option key={mode} value={mode}>{t(`videoDefaults.trim.${mode}`)}</option>)}
+            </select>
+          </div>
+          <p className="mt-1 text-xs text-gray-600">{t('videoDefaults.trimHint')}</p>
         </div>
-        <p className="mt-1 text-xs text-gray-600">{t('videoDefaults.trimHint')}</p>
-      </div>
+      </Advanced>
     </SettingsCard>
   )
 }

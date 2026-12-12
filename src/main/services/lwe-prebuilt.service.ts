@@ -16,6 +16,7 @@ import { resetLweDetection } from './lwe-features'
 import { isOstreeSystem, needsSyncDatabase, readOsRelease } from './lwe-deps'
 import { t } from '../i18n'
 import { execFileAsync } from '../utils/exec'
+import { lddMissing } from '../utils/ldd'
 
 /** bundles all but desktop libraries, needs glibc 2.35+ */
 type PrebuiltDistro = 'ubuntu-26.04' | 'fedora-44' | 'portable'
@@ -44,7 +45,6 @@ const RUNTIME_DEPS_UBUNTU = [
   // the editor's Qt 6 (names checked against Ubuntu 26.04's archive)
   'libqt6core6t64', 'libqt6gui6', 'libqt6widgets6', 'libqt6openglwidgets6', 'libqt6opengl6',
   'libqt6dbus6', 'qt6-qpa-plugins', 'qt6-wayland', 'libxkbcommon-x11-0', 'libxcb-cursor0',
-  // V8 for scene scripts
   'libnode127'
 ]
 
@@ -71,6 +71,20 @@ const RUNTIME_DEPS_DEBIAN: string[][] = [
   // the editor's xcb platform plugin
   ['libxkbcommon-x11-0'], ['libxcb-glx0'], ['libxcb-randr0'], ['libxcb-xkb1'], ['libxcb-sync1']
 ]
+
+// split packages that must stay at one version but don't depend on each other's version: a database sync plus
+// libxkbcommon-x11 alone gave 1.13.3 next to an installed libxkbcommon 1.13.2, and the editor aborted in xkb_context_ref
+const ARCH_SAME_VERSION: Record<string, string> = { 'libxkbcommon-x11': 'libxkbcommon' }
+
+/** absent packages plus the installed ones they have to match, which pacman then brings to the same version */
+export function withSameVersionPackages(absent: string[]): string[] {
+  const packages = new Set(absent)
+  for (const name of absent) {
+    const base = ARCH_SAME_VERSION[name]
+    if (base) packages.add(base)
+  }
+  return [...packages]
+}
 
 /** pacman -T prints the requirements nothing installed satisfies and exits with 127 */
 async function absentPacmanPackages(packages: string[]): Promise<string[]> {
@@ -184,12 +198,7 @@ async function findMissingLibraries(binary: string): Promise<string[]> {
     encoding: 'utf8',
     maxBuffer: 5 * 1024 * 1024
   })
-  const missing = new Set<string>()
-  for (const line of stdout.split('\n')) {
-    const match = /^\s*(\S+) => not found/.exec(line)
-    if (match) missing.add(match[1])
-  }
-  return [...missing]
+  return lddMissing(stdout)
 }
 
 function manualInstallError(missing: string[]): Error {
@@ -216,7 +225,7 @@ async function installMissingLibraries(distro: PrebuiltDistro, missing: string[]
     let packages = bySoname
     if (system === 'arch') {
       // only what is absent: asking for installed ones would pull newer versions of core packages (a partial upgrade)
-      packages = await absentPacmanPackages(RUNTIME_DEPS_ARCH)
+      packages = withSameVersionPackages(await absentPacmanPackages(RUNTIME_DEPS_ARCH))
     } else if (system === 'debian') {
       packages = await absentDebianPackages(RUNTIME_DEPS_DEBIAN)
     }

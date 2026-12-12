@@ -81,7 +81,7 @@ export function requireVideo(id: string): {
   let wallpaper = getWallpaper(id)
   if (!wallpaper?.localPath) throw new OptimizeError('skip', t('optimize.errNotVideo'))
   const project = readProjectJson(wallpaper.localPath)
-  const type = project ? normalizeType(project.type) : wallpaper.type
+  const type = project ? normalizeType(project.type, project.file) : wallpaper.type
   const fileName = project?.file ?? wallpaper.file
   if (type !== 'video' || !fileName) throw new OptimizeError('skip', t('optimize.errNotVideo'))
   if (wallpaper.source === 'workshop' || isSteamManagedPath(wallpaper.localPath))

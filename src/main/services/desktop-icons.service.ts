@@ -3,8 +3,9 @@ import * as path from 'path'
 import * as fs from 'fs'
 import { openStore } from '../utils/safeStore'
 import { app } from 'electron'
-import { appImageFreeEnv, detectDesktopEnv, getWaylandDisplay, isCommandAvailable, isWaylandSession, sessionEnv } from '../utils/platform'
+import { detectDesktopEnv, getWaylandDisplay, isCommandAvailable, isWaylandSession, sessionEnv } from '../utils/platform'
 import { installCommand, type KnownDistro } from '../utils/packageManager'
+import { bundledScript, hostPythonSpawnEnv, hostScriptCopy } from '../utils/hostScript'
 import { hostCommand, isFlatpak, isHostCommandAvailable } from '../utils/flatpak'
 import { getActiveScreens } from './lwe-args'
 import { hostDistro, hostIsImmutable, hostOsReleaseIds } from './lwe-deps'
@@ -21,20 +22,6 @@ const store = openStore<DesktopIconsStoreSchema>({
 })
 
 let overlayProcesses: ChildProcess[] = []
-
-function getOverlayScriptPath(): string {
-  // In dev: __dirname is out/main, project root is two levels up
-  // In prod: script is copied to resources/
-  const candidates = [
-    path.join(__dirname, '..', '..', 'src', 'main', 'services', 'desktop-icons-overlay.py'),
-    path.join(process.resourcesPath ?? '', 'desktop-icons-overlay.py'),
-    path.join(__dirname, 'desktop-icons-overlay.py')
-  ]
-  for (const c of candidates) {
-    if (fs.existsSync(c)) return c
-  }
-  return candidates[0]
-}
 
 const LAYER_SHELL_DIRS = [
   '/usr/lib64',
@@ -139,8 +126,7 @@ function findLayerShellLib(): string | undefined {
 
 /** The overlay needs the host's Python, GTK4 and gtk4-layer-shell, so it runs on the host from a copy of the script */
 function flatpakOverlayCommand(scriptPath: string, envVars: string[], screen?: string): [string, string[]] {
-  const hostScript = path.join(app.getPath('userData'), 'desktop-icons-overlay.py')
-  fs.copyFileSync(scriptPath, hostScript)
+  const hostScript = hostScriptCopy(scriptPath)
   const linkDir = waylandClientLinkDir()
   const linkLib = `mkdir -p "${linkDir}"; for lib in ${LAYER_SHELL_DIRS.map((dir) => `${dir}/${WAYLAND_CLIENT}.so.0`).join(' ')}; do [ -e "$lib" ] && ln -sf "$lib" "${linkDir}/${WAYLAND_CLIENT}.so" && export LD_LIBRARY_PATH="${linkDir}\${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" && break; done`
   const findLib = `${linkLib}; for lib in ${LAYER_SHELL_LIBS.join(' ')} $(ldconfig -p 2>/dev/null | sed -n 's/.*libgtk4-layer-shell.so.* => //p'); do [ -e "$lib" ] && export LD_PRELOAD="$lib" && break; done`
@@ -150,11 +136,6 @@ function flatpakOverlayCommand(scriptPath: string, envVars: string[], screen?: s
   return ['flatpak-spawn', args]
 }
 
-/** AppRun's library path and preload point into the mount, the overlay's GTK is the host's */
-function overlayProcessEnv(): NodeJS.ProcessEnv {
-  return appImageFreeEnv(process.env, { dropVars: ['LD_PRELOAD'], pathLists: ['LD_LIBRARY_PATH'] })
-}
-
 /** Env vars for the overlay; Electron runs under XWayland so the Wayland env must be passed explicitly. */
 function buildOverlayEnvVars(layerShellLib: string | undefined): string[] {
   const vars: string[] = []
@@ -162,7 +143,7 @@ function buildOverlayEnvVars(layerShellLib: string | undefined): string[] {
 
   const linkDir = isFlatpak() ? undefined : ensureWaylandClientLink()
   // the Flatpak host has its own libraries, and an AppImage's mount must not reach the host's python
-  const inherited = isFlatpak() ? undefined : overlayProcessEnv().LD_LIBRARY_PATH
+  const inherited = hostPythonSpawnEnv()?.LD_LIBRARY_PATH
   const libraryPath = [linkDir, inherited].filter((part): part is string => !!part).join(':')
   if (libraryPath) vars.push(`LD_LIBRARY_PATH=${libraryPath}`)
 
@@ -241,10 +222,12 @@ function spawnOverlay(scriptPath: string, envVars: string[], screen: string | un
   const [command, commandArgs] = isFlatpak()
     ? flatpakOverlayCommand(scriptPath, envVars, screen)
     : ['env', [...envVars, 'python3', scriptPath, ...(screen ? [screen] : [])]]
-  const child = spawn(command, commandArgs, { stdio: ['ignore', 'ignore', 'pipe'], detached: true, env: isFlatpak() ? undefined : overlayProcessEnv() })
+  const child = spawn(command, commandArgs, { stdio: ['ignore', 'ignore', 'pipe'], detached: true, env: hostPythonSpawnEnv() })
   const errors: string[] = []
   child.stderr?.on('data', (chunk: Buffer) => {
-    errors.push(...chunk.toString('utf8').split('\n').filter(Boolean))
+    const lines = chunk.toString('utf8').split('\n').filter(Boolean)
+    if (process.env.WEM_OVERLAY_DEBUG === '1') for (const line of lines) console.error(`[DesktopIcons ${screen ?? 'default'}] ${line}`)
+    errors.push(...lines)
     if (errors.length > STDERR_LINES) errors.splice(0, errors.length - STDERR_LINES)
   })
   child.on('exit', (code, signal) => { handleOverlayExit(child, errors, screen, code, signal) })
@@ -261,7 +244,7 @@ function startDesktopIconsOverlay(): void {
 
   if (unsupportedReason()) return
 
-  const scriptPath = getOverlayScriptPath()
+  const scriptPath = bundledScript('desktop-icons-overlay.py')
   if (!fs.existsSync(scriptPath)) {
     console.error('[DesktopIcons] Overlay script not found:', scriptPath)
     startFailure = { problem: 'failed', detail: 'script not found' }

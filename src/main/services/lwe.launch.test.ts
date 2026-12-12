@@ -10,10 +10,12 @@ const h = vi.hoisted(() => ({
   spawned: [] as { file: string; args: string[]; options: Record<string, unknown>; child: unknown }[],
   nextPid: 91_000_000,
   signals: [] as { pid: number; signal: string | number }[],
-  dead: new Set<number>()
+  dead: new Set<number>(),
+  listening: true
 }))
 
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp' } }))
+vi.mock('../utils/signalHandlers', () => ({ catchesSignal: () => h.listening }))
 vi.mock('child_process', async (importOriginal) => {
   const { EventEmitter: Emitter } = await import('events')
   class FakeChild extends Emitter {
@@ -60,6 +62,7 @@ vi.mock('./config.service', () => ({
   getLeds: () => ({ enabled: false, server: '127.0.0.1:6742', brightness: 100, boost: true, reduceFps: false, scene: true, video: true, sourceMonitor: '' }),
   getFullscreenPauseIgnore: () => [],
   getDefaultAudioSensitivity: () => 1,
+  getDefaultWallpaperVolume: () => 15,
   getDisablePuppetAnimation: () => false,
   getScriptLimits: () => false,
   getFreshProcessOnPathChange: () => false,
@@ -112,6 +115,7 @@ beforeEach(() => {
   h.spawned = []
   h.signals = []
   h.dead = new Set()
+  h.listening = true
   vi.spyOn(console, 'log').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.spyOn(process, 'kill').mockImplementation(((pid: number, signal?: string | number) => {
@@ -311,5 +315,79 @@ describe('launchLweAsync', () => {
     h.dead.add(pid)
     const again = await boot()
     expect(again.getRunningInstances()).toEqual([])
+  })
+})
+
+async function booted(help = '--control-file --screen-root --pause-file') {
+  h.help = help
+  return { ...(await boot()), ...(await import('./lwe-hotswap')) }
+}
+
+const inRuntime = (name: string): string => path.join(h.runtime, name)
+
+describe('the pause file', () => {
+  it('is handed to an engine that knows it, without the state of the engine before', async () => {
+    const service = await booted()
+    fs.writeFileSync(inRuntime('lwe-control-DP-1.pause'), 'on\n')
+    await startFor(service, '/w/a', { screen: 'DP-1' })
+
+    const { args } = h.spawned.at(-1)!
+    expect(args[args.indexOf('--pause-file') + 1]).toBe(inRuntime('lwe-control-DP-1.pause'))
+    expect(fs.existsSync(inRuntime('lwe-control-DP-1.pause'))).toBe(false)
+    const saved = JSON.parse(fs.readFileSync(inRuntime('lwe-instances.json'), 'utf8'))
+    expect(saved[0].pauseFile).toBe(inRuntime('lwe-control-DP-1.pause'))
+
+    fs.writeFileSync(inRuntime('lwe-control-DP-1.pause'), 'on\n')
+    await service.stopLwe('DP-1')
+    expect(fs.existsSync(inRuntime('lwe-control-DP-1.pause'))).toBe(false)
+  })
+
+  it('is left out for an engine that only knows lock-pause', async () => {
+    const service = await booted('--control-file --screen-root lock-pause=on|off')
+    await startFor(service, '/w/a', { screen: 'DP-1' })
+    expect(h.spawned.at(-1)!.args).not.toContain('--pause-file')
+  })
+})
+
+describe('an engine that is still loading', () => {
+  it('gets a setting only once it listens, in the order asked', async () => {
+    const service = await booted()
+    await startFor(service, '/w/a', { screen: 'DP-1' })
+    h.listening = false
+
+    const sent = service.hotswapLweSettings({ volume: 7 })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.signals).toEqual([])
+
+    h.listening = true
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(await sent).toBe(true)
+    expect(fs.readFileSync(inRuntime('lwe-control-DP-1'), 'utf8')).toBe('volume=7\n')
+    expect(h.signals.map((s) => s.signal)).toEqual(['SIGUSR1'])
+  })
+
+  it('gets only the last values of what was changed again meanwhile', async () => {
+    const service = await booted()
+    await startFor(service, '/w/a', { screen: 'DP-1' })
+    h.listening = false
+
+    const sent = [1, 2, 3].map((volume) => service.hotswapLweSettings({ volume }))
+    h.listening = true
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(await Promise.all(sent)).toEqual([true, true, true])
+    expect(h.signals).toHaveLength(1)
+    expect(fs.readFileSync(inRuntime('lwe-control-DP-1'), 'utf8')).toBe('volume=3\n')
+  })
+
+  it('is replaced by a new wallpaper rather than signalled', async () => {
+    const service = await booted()
+    await startFor(service, '/w/a', { screen: 'DP-1' })
+    h.listening = false
+
+    await startFor(service, '/w/b', { screen: 'DP-1' })
+
+    expect(h.spawned).toHaveLength(2)
+    expect(h.signals.map((s) => s.signal)).not.toContain('SIGUSR1')
   })
 })

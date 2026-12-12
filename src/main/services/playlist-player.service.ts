@@ -10,13 +10,15 @@ import {
   setBusyWallpaperSource,
   registerDisplayCollaborators
 } from './display.service'
-import { savedPlayers, store } from './playlist-store'
+import { savedPlayers, store, type SavedPlayer } from './playlist-store'
 import { buildOrder, clockIndex, clockMode, findItem, itemVolume, logonItem, rotationFilter } from './playlist-order'
 import {
   controls,
+  playerCovering,
   players,
   assignedId,
   clearTimer,
+  setFollowingServer,
   emitState,
   engineLost,
   getPlaybackStates,
@@ -27,13 +29,16 @@ import {
   playerFor,
   savedScreens,
   selectPlayers,
+  onUpcomingItem,
   type Player
 } from './playlist-player-state'
 import { advance, holdClock, noteClockApply, scheduleNext, showCurrent } from './playlist-run'
 
-export { onPlaybackStateChanged, getPlaybackStates }
+export { onPlaybackStateChanged, onUpcomingItem, getPlaybackStates }
 
-function startOn(screen: ScreenTarget, playlist: Playlist, paused = false, shownId?: string | null): PlaylistPlaybackState {
+function startOn(screen: ScreenTarget, playlist: Playlist, resume?: SavedPlayer): PlaylistPlaybackState {
+  const paused = !!resume && !resume.isPlaying
+  const shownId = resume?.shownId
   const player = playerFor(screen)
   clearTimer(player)
   const order = buildOrder(playlist)
@@ -41,7 +46,7 @@ function startOn(screen: ScreenTarget, playlist: Playlist, paused = false, shown
   const mode = clockMode(playlist)
   const clock = mode ? clockIndex(playlist, mode) : null
   player.lastShown = at >= 0 ? order[at] : null
-  player.suspended = false
+  player.hold = paused && resume?.released ? 'released' : null
   player.applying = false
   player.applyId++
   player.clockItem = null
@@ -98,7 +103,6 @@ export async function playItem(playlistId: string, wallpaperId: string, screen?:
     if (player.state.playlistId !== playlistId) {
       player.state = { ...idleState(target), playlistId: playlist.id, isPlaying: true, order: buildOrder(playlist) }
       player.lastShown = null
-      player.suspended = false
       player.applying = false
       player.applyId++
     }
@@ -110,11 +114,20 @@ export async function playItem(playlistId: string, wallpaperId: string, screen?:
     }
     player.state.currentIndex = index
     player.state.isPlaying = true
-    player.suspended = false
+    player.hold = null
 
     await showCurrent(player, playlist, wallpaperId)
   }
   return getPlaybackStates()
+}
+
+/** A LAN client takes its item changes from the server, its own timers stay off */
+export function setServerFollowed(on: boolean): void {
+  setFollowingServer(on)
+  for (const player of players.values()) {
+    if (on) clearTimer(player)
+    else if (player.state.playlistId) playlistEdited(player.state.playlistId)
+  }
 }
 
 export function playlistEdited(id: string): void {
@@ -142,12 +155,13 @@ export function stopPlaylist(screen?: ScreenTarget): PlaylistPlaybackState[] {
   return getPlaybackStates()
 }
 
-function pause(screen: ScreenTarget | undefined, forget: readonly ScreenTarget[]): void {
+function pause(screen: ScreenTarget | undefined, forget: readonly ScreenTarget[], release = false): void {
   for (const player of selectPlayers(screen)) {
     if (!player.state.playlistId) continue
     clearTimer(player)
     player.state.isPlaying = false
-    player.suspended = false
+    // pausing everything does not give back a screen something else took
+    player.hold = release || player.hold === 'released' ? 'released' : null
   }
   persist(forget)
   emitState()
@@ -159,7 +173,7 @@ export function pausePlaylist(screen?: ScreenTarget): PlaylistPlaybackState[] {
 }
 
 export function releasePlaylistScreen(screen: ScreenTarget): void {
-  pause(screen, savedScreens(screen))
+  pause(screen, savedScreens(screen), true)
 }
 
 export function suspendPlaylist(screen: ScreenTarget): () => void {
@@ -168,19 +182,19 @@ export function suspendPlaylist(screen: ScreenTarget): () => void {
 
   clearTimer(player)
   player.state.isPlaying = false
-  player.suspended = true
+  player.hold = 'suspended'
   emitState()
 
   return () => {
     const playlist = player.state.playlistId ? getPlaylist(player.state.playlistId) : null
-    if (!player.suspended || players.get(screen) !== player || !playlist) return
+    if (player.hold !== 'suspended' || players.get(screen) !== player || !playlist) return
     resumePlayer(player, playlist)
     emitState()
   }
 }
 
 function resumePlayer(player: Player, playlist: Playlist): void {
-  player.suspended = false
+  player.hold = null
   player.state.isPlaying = true
 
   if ((!owns(player) || engineLost(player)) && !player.applying) {
@@ -199,8 +213,8 @@ function resumePlayer(player: Player, playlist: Playlist): void {
   }
 }
 
-export function resumePlaylist(screen?: ScreenTarget): PlaylistPlaybackState[] {
-  for (const player of selectPlayers(screen)) {
+function resumeAll(selected: Player[]): PlaylistPlaybackState[] {
+  for (const player of selected) {
     const playlist = player.state.playlistId ? getPlaylist(player.state.playlistId) : null
     if (playlist) resumePlayer(player, playlist)
   }
@@ -209,11 +223,34 @@ export function resumePlaylist(screen?: ScreenTarget): PlaylistPlaybackState[] {
   return getPlaybackStates()
 }
 
+export function resumePlaylist(screen?: ScreenTarget): PlaylistPlaybackState[] {
+  return resumeAll(selectPlayers(screen))
+}
+
+export function togglePlayback(): PlaylistPlaybackState[] {
+  if (getPlaybackState().isPlaying) return pausePlaylist()
+  return resumeAll(keptPlayers())
+}
+
+// without a screen, a screen something else took keeps it, unless that leaves nothing to act on
+function keptPlayers(screen?: ScreenTarget): Player[] {
+  const all = selectPlayers(screen)
+  if (screen !== undefined) return all
+  const kept = all.filter((player) => player.hold !== 'released' && player.state.playlistId)
+  return kept.length > 0 ? kept : all
+}
+
+// showing one of its items gives a released screen back to the playlist
+function takeBack(player: Player): void {
+  if (player.hold === 'released') player.hold = null
+}
+
 export async function nextItem(screen?: ScreenTarget): Promise<PlaylistPlaybackState[]> {
-  for (const player of selectPlayers(screen)) {
+  for (const player of keptPlayers(screen)) {
     if (!player.state.playlistId || player.applying) continue
 
     const playlist = getPlaylist(player.state.playlistId)
+    takeBack(player)
     if (playlist && player.lastShown === null) await showCurrent(player, playlist)
     else await advance(player)
   }
@@ -221,10 +258,11 @@ export async function nextItem(screen?: ScreenTarget): Promise<PlaylistPlaybackS
 }
 
 export async function previousItem(screen?: ScreenTarget): Promise<PlaylistPlaybackState[]> {
-  for (const player of selectPlayers(screen)) {
+  for (const player of keptPlayers(screen)) {
     if (!player.state.playlistId || player.applying) continue
     const playlist = getPlaylist(player.state.playlistId)
     if (!playlist || playlist.items.length === 0) continue
+    takeBack(player)
 
     const { order } = player.state
     const inRotation = rotationFilter(playlist, order)
@@ -248,7 +286,7 @@ function activePlaylistScreens(): ScreenTarget[] {
 }
 
 export function restoreVolume(screen: ScreenTarget, wallpaperId: string): number | undefined {
-  const player = players.get(screen) ?? players.get(ALL_SCREENS)
+  const player = playerCovering(screen)
   const playlist = player?.state.playlistId ? getPlaylist(player.state.playlistId) : null
   const item = playlist && player && owns(player) && player.lastShown === wallpaperId ? findItem(playlist, wallpaperId) : undefined
 
@@ -291,7 +329,7 @@ export function initPlaylistPlayer(): boolean {
     if (!playlist || playlist.items.length === 0 || !targets.includes(screen)) continue
 
     const isConfiguredAutostart = saved.playlistId === getAutostartPlaylistId()
-    startOn(screen, playlist, !saved.isPlaying && !isConfiguredAutostart, saved.shownId)
+    startOn(screen, playlist, { ...saved, isPlaying: saved.isPlaying || isConfiguredAutostart })
     resumed = true
   }
   persist()

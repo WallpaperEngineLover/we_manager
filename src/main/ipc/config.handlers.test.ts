@@ -29,6 +29,7 @@ vi.mock('../services/appearance.service', () => auto())
 vi.mock('../services/config.service', () => auto())
 vi.mock('../services/display.service', () => auto())
 vi.mock('../services/lwe-hotswap', () => auto())
+vi.mock('../services/playlist-pause.service', () => auto())
 vi.mock('../services/playlist-player.service', () => auto())
 vi.mock('../services/watcher.service', () => auto())
 vi.mock('../services/playlist-transfer.service', () => auto())
@@ -79,6 +80,7 @@ describe('simple setters', () => {
   it.each([
     [IpcChannels.CONFIG_SET_KILL_LWE_ON_QUIT, 'setKillLweOnQuit', true],
     [IpcChannels.CONFIG_SET_SKIP_PLAYLIST_RESUME, 'setSkipPlaylistResume', true],
+    [IpcChannels.CONFIG_SET_PAUSE_WALLPAPER_WITH_PLAYLIST, 'setPauseWallpaperWithPlaylist', true],
     [IpcChannels.CONFIG_SET_FRESH_PROCESS_ON_PATH_CHANGE, 'setFreshProcessOnPathChange', false],
     [IpcChannels.CONFIG_SET_STOP_PLAYLISTS_ON_KILL_ALL, 'setStopPlaylistsOnKillAll', true],
     [IpcChannels.CONFIG_SET_FORGET_ON_KILL_ALL, 'setForgetOnKillAll', true],
@@ -184,6 +186,15 @@ describe('display mode and engine flags', () => {
     await call(IpcChannels.CONFIG_SET_ENGINE_FLAGS, { automute: true })
     expect(cfg.setGlobalEngineFlags).toHaveBeenCalledWith({ automute: true })
     expect(display.pushGlobalEngineFlags).toHaveBeenCalledWith({ automute: false }, { automute: true })
+  })
+
+  it('clamps the default volume and pushes it to wallpapers without their own', async () => {
+    spy(display.pushDefaultVolume).mockResolvedValue(undefined)
+    expect(await call(IpcChannels.CONFIG_SET_DEFAULT_WALLPAPER_VOLUME, 200.4)).toEqual({ ok: true })
+    expect(cfg.setDefaultWallpaperVolume).toHaveBeenCalledWith(128)
+    expect(display.pushDefaultVolume).toHaveBeenCalledWith(128, playlist.restoreVolume)
+    expect(await call(IpcChannels.CONFIG_SET_DEFAULT_WALLPAPER_VOLUME, 'loud')).toEqual({ ok: false })
+    expect(cfg.setDefaultWallpaperVolume).toHaveBeenCalledTimes(1)
   })
 
   it('resets the engine settings and the audio hotswap', async () => {

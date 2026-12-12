@@ -1,14 +1,12 @@
-import type { WallpaperMeta } from '@shared/types'
+import { playsInEngine, type WallpaperMeta } from '@shared/types'
 import { canBrowseCreator, hasBackup, isOptimizableVideo, isPlayable, videoPath } from '../../utils/wallpaper'
-
-const SPLIT_TYPES = ['scene', 'video', 'web']
 
 const onlyOne = (wallpapers: WallpaperMeta[]) => (wallpapers.length === 1 ? wallpapers[0] : undefined)
 
 export function menuTargets(wallpapers: WallpaperMeta[], workshopLocked: boolean) {
   const single = onlyOne(wallpapers)
   const transferable = wallpapers.filter(isPlayable)
-  const splittable = wallpapers.filter((w) => isPlayable(w) && SPLIT_TYPES.includes(w.type))
+  const splittable = wallpapers.filter((w) => isPlayable(w) && playsInEngine(w.type))
   return {
     backupable: wallpapers.filter((w) => w.source === 'workshop'),
     freedBytes: wallpapers.reduce((sum, w) => (w.source === 'workshop' ? sum + (w.fileSize ?? 0) : sum), 0),

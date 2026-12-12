@@ -1,6 +1,6 @@
 {
   "name": "we-manager",
-  "version": "0.9.12",
+  "version": "0.9.13",
   "type": "module",
   "description": "Wallpaper Engine workshop manager",
   "desktopName": "we-manager.desktop",
@@ -29,7 +29,7 @@
     "lucide-react": "^1.86.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "steamworks.js": "^0.4.0"
+    "steamworks.js": "file:patches/steamworks-vote/steamworks.js-0.4.0.tgz"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
@@ -97,7 +97,8 @@
         "libsecret-1-0"
       ],
       "recommends": [
-        "libappindicator3-1"
+        "libappindicator3-1",
+        "python3-gi"
       ]
     },
     "appImage": {
@@ -119,11 +120,19 @@
       {
         "from": "src/main/services/desktop-icons-overlay.py",
         "to": "desktop-icons-overlay.py"
+      },
+      {
+        "from": "src/main/services/portal-shortcuts.py",
+        "to": "portal-shortcuts.py"
       }
     ],
     "asarUnpack": [
       "resources/icon.png"
     ]
   },
-  "homepage": "https://github.com/WallpaperEngineLover/we_manager"
+  "homepage": "https://github.com/WallpaperEngineLover/we_manager",
+  "allowScripts": {
+    "koffi": true,
+    "electron-winstaller": true
+  }
 }

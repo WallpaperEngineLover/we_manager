@@ -11,7 +11,8 @@ import { useBusy } from '../../../hooks/useBusy'
 import { useDraftCommit } from './useDraftCommit'
 
 export default function BasicsSection({ meta, localPath, lweInstalled, live, persist, preview }: SceneSectionProps) {
-  const globalAutomute = !!useConfig()?.engineFlags?.automute
+  const config = useConfig()
+  const globalAutomute = !!config?.engineFlags?.automute
   const automuteIgnored = meta?.engineFlags?.automute === false
   const [togglingAutomute, runAutomute] = useBusy()
 
@@ -23,7 +24,7 @@ export default function BasicsSection({ meta, localPath, lweInstalled, live, per
     void runAutomute(() => persist({ engineFlags: normalizeWallpaperFlags(next) }))
   }
 
-  const volumeEdit = useDraftCommit(meta?.volumeOverride ?? DEFAULT_ENGINE_VOLUME, (v) => persist({ volumeOverride: v }))
+  const volumeEdit = useDraftCommit(meta?.volumeOverride ?? config?.defaultWallpaperVolume ?? DEFAULT_ENGINE_VOLUME, (v) => persist({ volumeOverride: v }))
 
   const [isCommittingScaling, runScaling] = useBusy()
   const scalingMode = meta?.scalingMode ?? 'default'

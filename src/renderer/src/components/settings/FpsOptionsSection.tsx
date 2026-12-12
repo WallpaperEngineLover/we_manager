@@ -1,4 +1,5 @@
 import { Save, RotateCcw, Film, Globe } from 'lucide-react'
+import Advanced from '../common/Advanced'
 import ToggleRow from '../common/ToggleRow'
 import { t } from '../../i18n'
 import type { FpsSettings } from './useFpsSettings'
@@ -80,40 +81,42 @@ export default function FpsOptionsSection({ fpsSettings }: Props) {
             {t('settings.recommendedWebHint')}
           </p>
         </div>
-        <div>
-          <label className="block text-xs text-gray-400 mb-1">{t('settings.resetFps')}</label>
-          <p className="text-xs text-gray-600 mb-2">
-            {t('settings.resetFpsHint')}
-          </p>
-          {resetFpsConfirm ? (
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-gray-400">{t('settings.areYouSure')}</span>
+        <Advanced>
+          <div>
+            <label className="block text-xs text-gray-400 mb-1">{t('settings.resetFps')}</label>
+            <p className="text-xs text-gray-600 mb-2">
+              {t('settings.resetFpsHint')}
+            </p>
+            {resetFpsConfirm ? (
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-gray-400">{t('settings.areYouSure')}</span>
+                <button
+                  onClick={() => void handleResetFpsOverrides()}
+                  className="rounded-lg bg-red-600/80 px-3 py-1.5 text-xs text-white hover:bg-red-600"
+                >
+                  {t('settings.resetAllConfirm')}
+                </button>
+                <button
+                  onClick={() => { setResetFpsConfirm(false) }}
+                  className="rounded-lg bg-fg/5 px-3 py-1.5 text-xs text-gray-400 hover:bg-fg/10"
+                >
+                  {t('common.cancel')}
+                </button>
+              </div>
+            ) : (
               <button
                 onClick={() => void handleResetFpsOverrides()}
-                className="rounded-lg bg-red-600/80 px-3 py-1.5 text-xs text-white hover:bg-red-600"
+                className="flex items-center gap-2 rounded-lg bg-fg/5 px-4 py-2 text-sm text-gray-300 hover:bg-fg/10"
               >
-                {t('settings.resetAllConfirm')}
+                <RotateCcw size={14} />
+                {t('settings.resetAllFps')}
               </button>
-              <button
-                onClick={() => { setResetFpsConfirm(false) }}
-                className="rounded-lg bg-fg/5 px-3 py-1.5 text-xs text-gray-400 hover:bg-fg/10"
-              >
-                {t('common.cancel')}
-              </button>
-            </div>
-          ) : (
-            <button
-              onClick={() => void handleResetFpsOverrides()}
-              className="flex items-center gap-2 rounded-lg bg-fg/5 px-4 py-2 text-sm text-gray-300 hover:bg-fg/10"
-            >
-              <RotateCcw size={14} />
-              {t('settings.resetAllFps')}
-            </button>
-          )}
-          {resetFpsMsg && (
-            <p className="mt-2 text-xs text-gray-400">{resetFpsMsg}</p>
-          )}
-        </div>
+            )}
+            {resetFpsMsg && (
+              <p className="mt-2 text-xs text-gray-400">{resetFpsMsg}</p>
+            )}
+          </div>
+        </Advanced>
       </div>
     </div>
   )

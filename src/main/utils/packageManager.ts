@@ -35,8 +35,9 @@ export const PACKAGE_MANAGERS = {
   }
 } satisfies Record<KnownDistro, PackageManager>
 
+/** no --needed: a package rebuilt against a new soname keeps its version and must still replace the installed one */
 export function pacmanFileArgs(file: string): string[] {
-  return ['-U', '--noconfirm', '--needed', file]
+  return ['-U', '--noconfirm', file]
 }
 
 export function installCommand(distro: LinuxDistro, packages: string[], options: InstallOptions = {}): string[] | undefined {

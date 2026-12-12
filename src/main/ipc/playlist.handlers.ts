@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { ipcMain } from 'electron'
 import * as os from 'os'
 import * as path from 'path'
 import { IpcChannels } from '@shared/ipc-channels'
@@ -9,6 +9,7 @@ import * as player from '../services/playlist-player.service'
 import * as transfer from '../services/playlist-transfer.service'
 import { getWeConfigPath } from '../services/config.service'
 import { t } from '../i18n'
+import { pickOne, pickSavePath } from '../utils/dialogs'
 
 const JSON_FILES = [{ name: 'JSON', extensions: ['json'] }]
 
@@ -19,26 +20,26 @@ function exportPath(title: string, format: PlaylistFileKind): string {
 }
 
 async function importFromDialog() {
-  const result = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow()!, {
+  const file = await pickOne({
     title: t('dialog.pickPlaylist'),
     defaultPath: transfer.installedWeConfig(),
     properties: ['openFile'],
     filters: JSON_FILES
   })
-  if (result.canceled || result.filePaths.length === 0) return null
-  return transfer.importPlaylistFile(result.filePaths[0])
+  if (!file) return null
+  return transfer.importPlaylistFile(file)
 }
 
 async function exportFromDialog(id: string, format: PlaylistFileKind) {
   const playlist = playlists.getPlaylist(id)
   if (!playlist) return null
-  const result = await dialog.showSaveDialog(BrowserWindow.getFocusedWindow()!, {
+  const file = await pickSavePath({
     title: t(format === 'wallpaper-engine' ? 'dialog.saveWePlaylist' : 'dialog.savePlaylist'),
     defaultPath: exportPath(playlist.title, format),
     filters: JSON_FILES
   })
-  if (result.canceled || !result.filePath) return null
-  return transfer.exportPlaylist(id, format, result.filePath)
+  if (!file) return null
+  return transfer.exportPlaylist(id, format, file)
 }
 
 export function registerPlaylistHandlers(): void {

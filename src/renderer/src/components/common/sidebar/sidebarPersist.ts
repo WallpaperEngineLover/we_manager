@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { ImageAdjustments, ScreenAssignment, WallpaperAlignment, WallpaperMeta } from '@shared/types'
+import type { ImageAdjustments, WallpaperAlignment, WallpaperMeta } from '@shared/types'
 import type { VideoSegment } from '@shared/videoTrim'
 import { useToast } from '../Toast'
 import { hotswapFromPatch, needsRestart, reachesSplit } from './sidebarPatch'
@@ -35,10 +35,9 @@ interface PersistInput {
   id: string
   localPath: string | undefined
   isActive: boolean
-  assignments: ScreenAssignment[]
 }
 
-export function useSidebarPersist({ id, localPath, isActive, assignments }: PersistInput): {
+export function useSidebarPersist({ id, localPath, isActive }: PersistInput): {
   persistAndMaybeRelaunch: PersistSettings
   persistOnly: PersistSettings
   previewLive: PreviewLive
@@ -54,7 +53,9 @@ export function useSidebarPersist({ id, localPath, isActive, assignments }: Pers
   }
 
   async function reapply(patch: Partial<WallpaperMeta>) {
-    for (const { screen, split, span } of assignments) {
+    // a hotswap held for a loading engine can fail a minute later: only screens still showing this wallpaper get it again
+    const current = await window.electronAPI.wallpaper.getAssignments()
+    for (const { screen, split, span } of current.filter((a) => a.wallpaperId === id)) {
       try {
         if (span) {
           if (span[0] === screen) await window.electronAPI.wallpaper.showSpan(id, span)

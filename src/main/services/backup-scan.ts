@@ -23,7 +23,7 @@ async function buildBackupMeta(id: string, localPath: string, existing?: Wallpap
   return {
     id,
     title: pj?.title ?? existing?.title ?? `Wallpaper ${id}`,
-    type: normalizeType(pj?.type),
+    type: normalizeType(pj?.type, pj?.file),
     contentRating: normalizeRating(pj?.contentrating),
     description: pj?.description ?? existing?.description,
     previewLocal: containedPath(localPath, pj?.preview),
@@ -99,7 +99,6 @@ interface ScanChanges {
 
 type ProblemOf = (dir: string) => Promise<string | null>
 
-// each folder is checked once, however many entries point at it
 function cachedProblems(): ProblemOf {
   const problems = new Map<string, Promise<string | null>>()
   return (dir) => {
@@ -109,7 +108,6 @@ function cachedProblems(): ProblemOf {
   }
 }
 
-// entries whose backup folder is broken: a backup-only entry goes, a workshop item just loses its link
 async function dropBrokenBackups(wallpapers: Map<string, WallpaperMeta>, problemOf: ProblemOf, changes: ScanChanges, result: ScanResult) {
   const referenced = [...wallpapers.values()].filter((w) => (w.source === 'backup' || w.backedUp) && !w.downloading)
   await forEachLimit(referenced, SCAN_CONCURRENCY, async (w) => {
@@ -137,7 +135,6 @@ function isCurrentBackupEntry(existing: WallpaperMeta | undefined, dir: string):
   )
 }
 
-// one folder of the backup drive: counted as known, linked to its workshop item or taken in as a backup entry
 async function takeInBackupFolder(id: string, dir: string, existing: WallpaperMeta | undefined, dropped: Set<string>, changes: ScanChanges, result: ScanResult) {
   if (existing?.source === 'workshop' || existing?.source === 'local') {
     if ((existing.backedUp && !dropped.has(id)) || existing.downloading) {
@@ -218,7 +215,6 @@ export async function scanBackupFolder(): Promise<ScanResult> {
   return result
 }
 
-// only changed workshop folders get re-walked
 
 const outdatedCheckedAt = new Map<string, string>()
 

@@ -12,6 +12,7 @@ import { LWE_INSTALL_PROGRESS_KEY, UPDATE_STATUS_KEY } from './queries'
 import { FAVORITE_IDS_KEY, FAVORITE_STATUS_KEY } from './useFavorites'
 import { DISLIKED_IDS_KEY, VOTED_IDS_KEY } from './useVotes'
 import { FAILED_VOTES_KEY } from './useCardBorders'
+import { HOTKEYS_KEY } from './useHotkeys'
 import { useStableCallback } from './useStableCallback'
 
 function useQueryCacheEvents(): void {
@@ -24,7 +25,9 @@ function useQueryCacheEvents(): void {
       on.dislikedIdsChanged((ids) => { queryClient.setQueryData(DISLIKED_IDS_KEY, ids) }),
       on.favoriteIdsChanged((ids) => { queryClient.setQueryData(FAVORITE_IDS_KEY, ids) }),
       on.failedVotesChanged((failed) => { queryClient.setQueryData(FAILED_VOTES_KEY, failed) }),
-      on.updateStatus((status) => { queryClient.setQueryData(UPDATE_STATUS_KEY, status) })
+      on.updateStatus((status) => { queryClient.setQueryData(UPDATE_STATUS_KEY, status) }),
+      on.hotkeysChanged((state) => { queryClient.setQueryData(HOTKEYS_KEY, state) }),
+      on.playlistsSynced(() => { void queryClient.invalidateQueries({ queryKey: ['playlists'] }) })
     ]
     return () => { for (const off of offs) off() }
   }, [queryClient])

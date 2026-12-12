@@ -8,11 +8,13 @@ import { getLweStatus, setDiagnosticStats } from './lwe-binary'
 import { getEngineHistory, getRunningInstances, onLweExit, type EngineHistory } from './lwe-instances'
 import { stopDisplay } from './display.service'
 import { getPlaybackStates, restoreVolume, suspendPlaylist } from './playlist-player.service'
+import { keepPlaying } from './playlist-pause.service'
 import { detectDesktopEnv, detectDisplayServer, getConnectedScreens, runningAppImage } from '../utils/platform'
 import { hostCommand, hostAppPath, isFlatpak } from '../utils/flatpak'
 import { setTimeout as sleep } from 'timers/promises'
 import { execFileAsync } from '../utils/exec'
 import { instanceDrawingOn } from '../utils/instanceCover'
+import { ALL_SCREENS } from './lwe-args'
 
 const DEFAULT_SECONDS = 20
 const SOFTWARE_RENDERER = /llvmpipe|softpipe|swrast/i
@@ -244,27 +246,25 @@ async function runTarget(target: DiagnosticsTarget, seconds: number, notes: stri
   return { histories: histories.length > 0 ? histories : exits, snapshot }
 }
 
+async function runPlaying(seconds: number, notes: string[]): Promise<{ histories: EngineHistory[]; snapshot: string }> {
+  setDiagnosticStats(true)
+  try {
+    notes.push(...(await restartPlaying()))
+    await sleep(seconds * 1000)
+    return { histories: getEngineHistory(), snapshot: await snapshotInstances() }
+  } finally {
+    setDiagnosticStats(false)
+    notes.push(...(await restartPlaying().catch(() => ['could not restart the wallpapers after the run'])))
+  }
+}
+
 export async function collectDiagnostics(seconds = DEFAULT_SECONDS, target?: DiagnosticsTarget): Promise<string> {
   if (!target && getRunningInstances().length === 0) throw new NoEngineRunningError()
 
-  let histories: EngineHistory[]
-  let snapshot: string
   const notes: string[] = []
-
-  if (target) {
-    ;({ histories, snapshot } = await runTarget(target, seconds, notes))
-  } else {
-    setDiagnosticStats(true)
-    try {
-      notes.push(...(await restartPlaying()))
-      await sleep(seconds * 1000)
-      histories = getEngineHistory()
-      snapshot = await snapshotInstances()
-    } finally {
-      setDiagnosticStats(false)
-      notes.push(...(await restartPlaying().catch(() => ['could not restart the wallpapers after the run'])))
-    }
-  }
+  // a wallpaper paused with its playlist would be measured standing still
+  const releasePause = keepPlaying(target?.screen ?? ALL_SCREENS)
+  const { histories, snapshot } = await (target ? runTarget(target, seconds, notes) : runPlaying(seconds, notes)).finally(releasePause)
 
   const graphics = await graphicsInfo()
   const summary = summarize(histories)

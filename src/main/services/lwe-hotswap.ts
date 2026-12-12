@@ -10,7 +10,6 @@ import type {
   BatteryFps,
   IdlePause
 } from '@shared/types'
-import { runtimeDir } from '../utils/xdg'
 import {
   getLeds,
   getFullscreenPauseIgnore,
@@ -19,9 +18,11 @@ import {
   getDisablePuppetAnimation,
   getScriptLimits,
   getDisabledScreens,
-  getDisplayMode
+  getDisplayMode,
+  getFreshProcessOnPathChange,
+  getDefaultWallpaperVolume
 } from './config.service'
-import { DEFAULT_ENGINE_VOLUME, DEFAULT_LWE_FPS } from '@shared/constants'
+import { DEFAULT_LWE_FPS } from '@shared/constants'
 import { DEFAULT_ALIGNMENT, alignmentValue } from '@shared/alignment'
 import { engineFlagArgs } from '@shared/engineFlags'
 import { imageAdjustmentLines } from '@shared/imageAdjustments'
@@ -31,16 +32,16 @@ import { ALL_SCREENS, type LweLaunchOptions } from './lwe-args'
 import { flagsForEngine, supports, supportsPowerHotswap } from './lwe-features'
 import {
   type LweInstance,
+  controlFileReachable,
   coveredScreens,
   getControlFilePath,
-  inOtherSandbox,
   liveInstances,
   persistInstances,
-  persistentRuntimeDir,
-  signalEngine
+  signalEngine,
+  stillRuns,
+  untilListening
 } from './lwe-instances'
 import { serialQueue } from '../utils/concurrency'
-import { isInsideDir } from '../utils/contained'
 
 // what a hotswap can't change, a differing engine is restarted
 export function launchKey(options: LweLaunchOptions): string {
@@ -78,7 +79,6 @@ export function launchKey(options: LweLaunchOptions): string {
 export interface HotswapOptions extends HotswapSettings {
   path?: string
   fps?: number
-  /** Either being present replaces the engine's effect lists */
   disabledEffects?: string[]
   enabledEffects?: string[]
   disableAnimations?: boolean
@@ -168,36 +168,64 @@ export function buildHotswapLines(options: HotswapOptions): string[] {
 // engines sharing the control file must read a request before the next overwrites it
 const HOTSWAP_SETTLE_MS = 1000
 
-let lastSignal: { pid: number; at: number; file: string } | null = null
+const lastSignals = new Map<string, { pid: number; at: number; keys: string }>()
+
+const PREPARE_KEYS = 'prepare'
 
 const inSignalQueue = serialQueue()
 
-function controlFileReachable(inst: LweInstance): boolean {
-  if (!inOtherSandbox(inst)) return true
-  const shared = persistentRuntimeDir()
-  return !!inst.controlFile && shared !== runtimeDir() && isInsideDir(shared, inst.controlFile)
+interface SignalRequest {
+  keys: string
+  lines: string[]
+  sent?: Promise<boolean>
 }
+
+const heldBack = new WeakMap<LweInstance, SignalRequest>()
 
 function signalInstance(inst: LweInstance, lines: string[]): Promise<boolean> {
   if (!controlFileReachable(inst)) return Promise.resolve(false)
   const file = inst.controlFile ?? getControlFilePath()
+  const loading = untilListening(inst)
+  const keys = lines.map((line) => line.slice(0, line.lastIndexOf('='))).join()
+  const waiting = heldBack.get(inst)
+  // a slider dragged meanwhile: only its last values are worth sending
+  if (loading && waiting?.keys === keys) {
+    waiting.lines = lines
+    return waiting.sent!
+  }
+
+  const request: SignalRequest = { keys, lines }
+  const seen = lastSignals.get(file)
   const send = async (): Promise<boolean> => {
-    if (lastSignal && lastSignal.pid !== inst.pid && lastSignal.file === file) {
-      const wait = lastSignal.at + HOTSWAP_SETTLE_MS - Date.now()
+    const last = lastSignals.get(file)
+    // one that was sent while this one waited, or other keys to the same engine, may not have been read yet;
+    // an unread prepare may be replaced, it only saves time
+    if (last && (last.pid !== inst.pid || last !== seen || (last.keys !== keys && last.keys !== PREPARE_KEYS))) {
+      const wait = last.at + HOTSWAP_SETTLE_MS - Date.now()
       if (wait > 0) await sleep(wait)
     }
+    if (heldBack.get(inst) === request) heldBack.delete(inst)
+    // the wait can outlast the engine, and its control file may be its replacement's by now
+    if (!stillRuns(inst)) return false
     try {
-      fs.writeFileSync(file, lines.join('\n') + '\n')
+      fs.writeFileSync(file, request.lines.join('\n') + '\n')
       signalEngine(inst, 'SIGUSR1')
-      lastSignal = { pid: inst.pid, at: Date.now(), file }
-      console.log(`[LWE] Hotswap sent to ${inst.screen}:`, lines.join(' '))
+      lastSignals.set(file, { pid: inst.pid, at: Date.now(), keys })
+      console.log(`[LWE] Hotswap sent to ${inst.screen}:`, request.lines.join(' '))
       return true
     } catch (err) {
       console.error('[LWE] Hotswap failed:', err)
       return false
     }
   }
-  return inSignalQueue(send)
+  if (!loading) return inSignalQueue(send)
+  request.sent = loading.then((listening) => {
+    // a wait that timed out must not hand its failure to the next request for the same keys
+    if (!listening && heldBack.get(inst) === request) heldBack.delete(inst)
+    return listening && inSignalQueue(send)
+  })
+  heldBack.set(inst, request)
+  return request.sent
 }
 
 /**
@@ -216,18 +244,44 @@ export async function hotswapLweSettings(
   else if (target.wallpaperPath) targets = targets.filter((i) => i.wallpaperPath === target.wallpaperPath)
   if (targets.length === 0) return false
 
-  let sent = false
-  for (const inst of targets) {
-    // a split screen's engine runs its first slot's wallpaper, settings for it go only there
-    if (!(await signalInstance(inst, inst.split ? [`screen=${inst.screen}#1`, ...lines] : lines))) continue
-    sent = true
-    if (options.path !== undefined) {
-      inst.wallpaperPath = options.path
-      inst.swappedAt = Date.now()
-    }
-  }
+  const delivered = await Promise.all(
+    targets.map(async (inst) => {
+      // a split screen's engine runs its first slot's wallpaper, settings for it go only there
+      if (!(await signalInstance(inst, inst.split ? [`screen=${inst.screen}#1`, ...lines] : lines))) return false
+      if (options.path !== undefined) {
+        inst.wallpaperPath = options.path
+        inst.swappedAt = Date.now()
+      }
+      return true
+    })
+  )
+  const sent = delivered.includes(true)
   if (sent && options.path !== undefined) persistInstances()
   return sent
+}
+
+// the build last sent to each engine; a swap since then has used it up (a new engine is a new key)
+const prepared = new WeakMap<LweInstance, { path: string; wallpaperPath: string; swappedAt: number | null }>()
+
+function alreadyPrepared(inst: LweInstance, path: string): boolean {
+  const last = prepared.get(inst)
+  return last?.path === path && last.wallpaperPath === inst.wallpaperPath && last.swappedAt === inst.swappedAt
+}
+
+export async function prepareLweWallpaper(wallpaperPath: string, screens?: ScreenTarget[]): Promise<boolean> {
+  // released engines log every unknown key
+  if (!supports('prepareHotswap') || getFreshProcessOnPathChange()) return false
+  let targets = liveInstances().filter((i) => !alreadyPrepared(i, wallpaperPath))
+  if (screens) targets = targets.filter((i) => coveredScreens(i).some((s) => screens.includes(s)))
+  const sent = await Promise.all(
+    targets.map(async (inst) => {
+      const state = { wallpaperPath: inst.wallpaperPath, swappedAt: inst.swappedAt }
+      const ok = await signalInstance(inst, [`prepare=${wallpaperPath}`])
+      if (ok) prepared.set(inst, { path: wallpaperPath, ...state })
+      return ok
+    })
+  )
+  return sent.includes(true)
 }
 
 export function liveEngineFlagOptions(
@@ -294,7 +348,7 @@ export function hotswapOptionsFor(wallpaperPath: string, options: LweLaunchOptio
     },
     soundVolume: options.soundVolume ?? {},
     // a swap that sends no volume keeps the previous wallpaper's level, muted included
-    volume: options.volume ?? DEFAULT_ENGINE_VOLUME,
+    volume: options.volume ?? getDefaultWallpaperVolume(),
     ...(supports('effectHotswap')
       ? { disabledEffects: options.disabledEffects ?? [], enabledEffects: options.enabledEffects ?? [] }
       : {}),

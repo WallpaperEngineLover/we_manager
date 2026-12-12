@@ -7,6 +7,7 @@ export interface SavedPlayer {
   playlistId: string
   isPlaying: boolean
   shownId?: string | null
+  released?: boolean
 }
 
  interface PlaybackStore {

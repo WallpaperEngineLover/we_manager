@@ -58,7 +58,7 @@ function DeleteUploadsModal({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className="flex max-h-full w-full max-w-3xl flex-col rounded-2xl bg-card shadow-xl">
+      <div role="dialog" aria-modal="true" className="flex max-h-full w-full max-w-3xl flex-col rounded-2xl bg-card shadow-xl">
         <div className="flex items-center justify-between border-b border-fg/5 px-4 py-3">
           <h2 className="text-base font-medium text-gray-100">{t('uploads.title')}</h2>
           <button onClick={onClose} disabled={busy} className="rounded p-1 text-gray-400 hover:bg-fg/10">

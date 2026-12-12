@@ -1,4 +1,5 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
+import { readStored, writeStored } from '../utils/storage'
 
 const sessionValues = new Map<string, unknown>()
 
@@ -8,19 +9,17 @@ export function usePersistentState<T>(
   load: (stored: unknown) => T = (stored) => ({ ...fallback, ...(stored as object) })
 ): [T, Dispatch<SetStateAction<T>>] {
   const [value, setValue] = useState<T>(() => {
+    const raw = readStored(key)
+    if (!raw) return fallback
     try {
-      const raw = localStorage.getItem(key)
-      return raw ? load(JSON.parse(raw)) : fallback
+      return load(JSON.parse(raw))
     } catch {
       return fallback
     }
   })
 
   useEffect(() => {
-    try {
-      localStorage.setItem(key, JSON.stringify(value))
-    } catch {
-    }
+    writeStored(key, JSON.stringify(value))
   }, [key, value])
 
   return [value, setValue]

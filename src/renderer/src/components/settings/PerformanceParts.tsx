@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, Plus, Save, Trash2, TriangleAlert } from 'lucide-react'
 import type { EngineFlagPreset, EngineFlags } from '@shared/types'
-import { BOOLEAN_FLAGS, CHOICE_FLAGS, FULLSCREEN_PAUSE_OPTIONS, optionLabel, presetName } from '../../constants/engineFlags'
+import { BOOLEAN_FLAGS, CHOICE_FLAGS, FULLSCREEN_PAUSE_OPTIONS, optionLabel, presetName, isChanged } from '../../constants/engineFlags'
 import { useTransientValue } from '../../hooks/useTransientFlag'
 import { t, inSentence } from '../../i18n'
 import Toggle from '../common/Toggle'
@@ -14,7 +14,7 @@ function describePreset(preset: EngineFlagPreset): string {
   for (const { key, label, fallback, options } of CHOICE_FLAGS) {
     const value = preset.flags[key]
     const option = options.find((o) => o.value === value)
-    if (value && value !== fallback && option) {
+    if (isChanged(value, fallback) && option) {
       parts.push(`${inSentence(t(label))} ${inSentence(optionLabel(option.label))}`)
     }
   }

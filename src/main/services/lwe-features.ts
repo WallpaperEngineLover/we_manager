@@ -36,7 +36,9 @@ const CAPS = {
   audioInputHotswap: 'audio-input=<source>',
   transitionHotswap: 'transition=<kind>',
   batteryFpsHotswap: 'fps-battery=<fps|off>',
-  idlePauseHotswap: 'idle-pause=<minutes>'
+  idlePauseHotswap: 'idle-pause=<minutes>',
+  pauseFile: '--pause-file',
+  prepareHotswap: 'prepare=<path>'
 } as const
 
 type Capability = keyof typeof CAPS

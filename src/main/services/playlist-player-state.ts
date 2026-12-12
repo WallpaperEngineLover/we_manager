@@ -1,5 +1,5 @@
 import { IpcChannels } from '@shared/ipc-channels'
-import type { Playlist, PlaylistPlaybackState, ScreenTarget } from '@shared/types'
+import { playsInEngine, type Playlist, type PlaylistPlaybackState, type ScreenTarget } from '@shared/types'
 import { getAllPlaylists } from './playlist.service'
 import { getWallpaper } from './library.service'
 import { getLweStatus } from './lwe-binary'
@@ -18,17 +18,25 @@ export interface Player {
   applyId: number
   /** The item the playlist itself put on the screen last, the playlist goes on from there after a restart */
   lastShown: string | null
-  suspended: boolean
+  hold: 'suspended' | 'released' | null
   /** clock modes: the item the clock chose last, so a manual pick holds until the clock moves on */
   clockItem: number | null
   clockWallpaper: string | null
   clockRetryAt: number
   clockFellBack: string | null
   scheduledMode: string | null
+  /** The order of the round after this one, made early when the next item was looked up (a shuffle is drawn once) */
+  nextOrder: { playlistId: string; updatedAt: number; order: string[] } | null
 }
 
 export const players = new Map<ScreenTarget, Player>()
 const listeners = new Set<() => void>()
+
+export interface UpcomingItem {
+  screen: ScreenTarget
+  itemId: string
+}
+const upcomingListeners = new Set<(item: UpcomingItem) => void>()
 
 export const controls: {
   stop: (screen: ScreenTarget) => unknown
@@ -40,6 +48,15 @@ export function onPlaybackStateChanged(cb: () => void): () => void {
   return () => listeners.delete(cb)
 }
 
+export function onUpcomingItem(cb: (item: UpcomingItem) => void): () => void {
+  upcomingListeners.add(cb)
+  return () => upcomingListeners.delete(cb)
+}
+
+export function emitUpcoming(item: UpcomingItem): void {
+  for (const cb of upcomingListeners) cb(item)
+}
+
 export function idleState(screen: ScreenTarget): PlaylistPlaybackState {
   return { screen, playlistId: null, currentItemId: null, currentIndex: -1, isPlaying: false, order: [] }
 }
@@ -48,7 +65,8 @@ export function persist(stopped: readonly ScreenTarget[] = [], prune = true): vo
   const live: Record<ScreenTarget, SavedPlayer> = {}
   for (const [screen, p] of players) {
     if (p.state.playlistId) {
-      live[screen] = { playlistId: p.state.playlistId, isPlaying: p.state.isPlaying || p.suspended, shownId: p.lastShown }
+      live[screen] = { playlistId: p.state.playlistId, isPlaying: p.state.isPlaying || p.hold === 'suspended', shownId: p.lastShown }
+      if (p.hold === 'released') live[screen].released = true
     }
   }
   const existing = prune ? new Set(getAllPlaylists().map((playlist) => playlist.id)) : null
@@ -62,6 +80,16 @@ export function savePlayers(): void {
   } catch (err) {
     console.error('[PlaylistPlayer] Could not save the playlist state:', err)
   }
+}
+
+let followingServer = false
+
+export function setFollowingServer(on: boolean): void {
+  followingServer = on
+}
+
+export function isFollowingServer(): boolean {
+  return followingServer
 }
 
 export function clearTimer(player: Player): void {
@@ -87,16 +115,21 @@ export function playerFor(screen: ScreenTarget): Player {
       applying: false,
       applyId: 0,
       lastShown: null,
-      suspended: false,
+      hold: null,
       clockItem: null,
       clockWallpaper: null,
       clockRetryAt: 0,
       clockFellBack: null,
-      scheduledMode: null
+      scheduledMode: null,
+      nextOrder: null
     }
     players.set(screen, player)
   }
   return player
+}
+
+export function playerCovering(screen: ScreenTarget): Player | undefined {
+  return players.get(screen) ?? players.get(ALL_SCREENS)
 }
 
 export function selectPlayers(screen?: ScreenTarget): Player[] {
@@ -117,7 +150,7 @@ export function owns(player: Player): boolean {
 
 export function engineLost(player: Player): boolean {
   const shown = player.lastShown ? getWallpaper(player.lastShown) : null
-  if (!shown || !['scene', 'video', 'web'].includes(shown.type) || !getLweStatus().installed) return false
+  if (!shown || !playsInEngine(shown.type) || !getLweStatus().installed) return false
   return !isLweRunning(player.state.screen) && !isLweRunning(ALL_SCREENS)
 }
 

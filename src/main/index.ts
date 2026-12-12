@@ -19,7 +19,10 @@ import { initDesktopIcons, cleanupDesktopIcons } from './services/desktop-icons.
 import { getTrayEnabled, getAutostartEnabled, getAutostartMinimized, getAutostartPlaylistId, getKillLweOnQuit, getConfiguredBackupPath, getWeConfigPath } from './services/config.service'
 import { refreshAutostartExec } from './services/autostart.service'
 import { createTray } from './services/tray.service'
+import { initHotkeys } from './services/hotkeys.service'
 import { initPlaylistPlayer, playlistRestoreSkipScreens, restoreVolume, startPlaylist } from './services/playlist-player.service'
+import { initPlaylistPause } from './services/playlist-pause.service'
+import { initLanSync, noteLanRole } from './services/lan-sync.service'
 import { checkEarlierRunEngines, killAllLweProcesses } from './services/lwe-instances'
 import { blockLaunches } from './services/lwe-launch'
 import { getLweStatus } from './services/lwe-binary'
@@ -85,7 +88,6 @@ function runLaunchIntent(intent: LaunchIntent): void {
 const BACKGROUND_SYNC_INTERVAL_MS = 3 * 60 * 1000
 const TRAY_HOST_WAIT_MS = 10_000
 
-// votes, dislikes and favorites made outside the app, and the failures of the ones made in it
 function forwardSteamListEvents(): void {
   startUserListSync({
     onLikedChange: (ids) => { sendToRenderer(IpcChannels.EVENT_VOTED_IDS_CHANGED, ids) },
@@ -120,7 +122,6 @@ function libraryBackgroundSync() {
   }
 }
 
-// picks up votes/favorites made outside the app and items taken down from the Workshop
 function startBackgroundSync(win: BrowserWindow): void {
   forwardSteamListEvents()
   const { notifyLibraryChanged, syncResolutions, syncOutdatedBackups } = libraryBackgroundSync()
@@ -208,7 +209,6 @@ function createWindow(): BrowserWindow {
   win.webContents.on('will-navigate', (event) => { keepOnApp(event, true) })
   win.webContents.on('will-redirect', (event) => { keepOnApp(event, false) })
 
-  // closing hides to the tray, or quits without a StatusNotifier host
   win.on('close', (event) => {
     if (getTrayEnabled() && !isQuitting && hasStatusNotifierHost()) {
       event.preventDefault()
@@ -245,7 +245,6 @@ function restrictPermissions(): void {
   session.defaultSession.setPermissionCheckHandler((_webContents, permission) => allowedPermission(permission))
 }
 
-// wallpaper:// serves previews of files inside the known folders
 function registerPreviewProtocol(): void {
   protocol.handle('wallpaper', async (request) => {
     let filePath: string
@@ -322,10 +321,13 @@ app.whenReady().then(async () => {
   await checkEarlierRunEngines()
   initDesktopIcons()
   initDisplay()
+  initPlaylistPause()
+  noteLanRole()
   const resumed = initPlaylistPlayer()
   const targets = getDisplayTargets()
 
   if (getTrayEnabled()) createTray()
+  initHotkeys()
 
   if (getAutostartEnabled()) refreshAutostartExec(getAutostartMinimized())
 
@@ -335,6 +337,7 @@ app.whenReady().then(async () => {
   initSchedule(catchUp)
   initAppRules()
   initUpdates()
+  initLanSync()
 
   restoreScreensOnStart(targets, [autostartScreens, scheduleScreens])
 }).catch((err: unknown) => { console.error('[Main] startup failed:', err) })

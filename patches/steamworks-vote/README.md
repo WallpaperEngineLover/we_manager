@@ -24,6 +24,29 @@ button) have the same problem and are in the same patches: `addFavorite(appId, i
 koffi and reports success once the call is enqueued, like votes. `build.sh` upgrades a clone that
 only has the older vote-only patch.
 
+Workshop queries also get Steam's publish and update date filters
+(`ISteamUGC::SetTimeCreatedDateRange`/`SetTimeUpdatedDateRange`), which steamworks.js never exposed:
+`timeCreatedStart`/`timeCreatedEnd` and `timeUpdatedStart`/`timeUpdatedEnd` (unix seconds) in the
+query options. They work with every sort, unlike `rankedByTrendDays`, which only the trend sort reads.
+A missing end is sent as `u32::MAX`, not 0, since what Steam does with 0 is not documented.
+
+## The vendored build
+
+`steamworks.js-0.4.0.tgz` in this folder is the patched module the app ships: `package.json`
+depends on it (`file:patches/steamworks-vote/steamworks.js-0.4.0.tgz`), so every `npm install`/
+`npm ci` gets it. Linux x64 only. It is built with zig against glibc 2.31, so it loads on the same
+distros as the upstream 0.4.0 (that one needs glibc 2.34):
+
+```bash
+STEAMWORKSJS_BUILD=build STEAMWORKSJS_GLIBC=2.31 ./build.sh /tmp/swjs
+cd /tmp/swjs/steamworksjs && npm pack --pack-destination /path/to/we_manager/patches/steamworks-vote
+cd /path/to/we_manager && npm install
+```
+
+That needs zig (0.13 works, `pip install ziglang`), `cargo install cargo-zigbuild` and `patchelf`.
+After a change to the patches, rebuild and commit the tgz with them: the CI job `steamworks-vote`
+builds the patches from source and fails when their `client.d.ts` differs from the vendored one.
+
 ## What's in this directory
 
 - `steamworks-rs-ugc.patch` - adds `UGC::vote_up_item`/`UGC::user_item_vote` and
@@ -32,11 +55,13 @@ only has the older vote-only patch.
 - `steamworks-js-workshop.patch` - adds the corresponding `voteItem`/`getUserVote`/`addFavorite`/`removeFavorite` napi-exposed
   async functions to `steamworks.js`'s own `src/api/workshop.rs`, mirroring its existing
   `subscribe`/`unsubscribe`.
+- `steamworks-js-query.patch` - adds the date range options to the query options in
+  `src/api/workshop_item.rs`.
 - `steamworks-js-client-d-ts.patch` - adds the matching TypeScript declarations to `client.d.ts`.
   Not strictly required to apply by hand: `npm run build` regenerates this file from the Rust
   `#[napi]` annotations automatically. Kept here for reference/as a fallback.
 
-All three were generated against and verified (`git apply --check`) to apply cleanly to:
+All four were generated against and verified (`git apply --check`) to apply cleanly to:
 - `ceifa/steamworks.js` at commit `80c5fd7c4958ba90cf87403c3f967b8a6d748473`, the one `build.sh` checks
   out (the version this project's `package.json` pins, `0.4.0`, predates these files slightly - a
   couple of unrelated functions were added upstream since - but the patch targets are unaffected).
@@ -62,7 +87,8 @@ cd steamworks-rs && git checkout fbb79635b06b4feea8261e5ca3e8ea3ef42facf9 && cd 
 
 # 2. Apply the patches
 cd steamworks-rs && git apply /path/to/we_manager/patches/steamworks-vote/steamworks-rs-ugc.patch && cd ..
-cd steamworksjs && git apply /path/to/we_manager/patches/steamworks-vote/steamworks-js-workshop.patch && cd ..
+cd steamworksjs && git apply /path/to/we_manager/patches/steamworks-vote/steamworks-js-workshop.patch \
+  /path/to/we_manager/patches/steamworks-vote/steamworks-js-query.patch && cd ..
 
 # 3. Point steamworks.js's build at your patched local steamworks-rs checkout instead of the
 #    pinned git rev - add this to the END of steamworksjs/Cargo.toml:
@@ -84,30 +110,11 @@ npm run build:debug   # or `npm run build` for a release build - both work, rele
 If it builds cleanly, `steamworksjs/dist/linux64/steamworksjs.linux-x64-gnu.node` and
 `steamworksjs/client.d.ts` are the freshly built, patched artifacts.
 
-## Wiring it into we_manager
+## Trying a local change
 
-Easiest: point `we_manager`'s own `package.json` dependency at your local patched checkout instead
-of the npm-published package, so it survives future `npm install`s:
-
-```jsonc
-// we_manager/package.json
-"dependencies": {
-  "steamworks.js": "file:../steamworksjs"
-}
-```
-
-Then from `we_manager`:
-
-```bash
-npm install
-npm run build
-```
-
-(A quicker, non-persistent way to try it first: just copy the freshly built
-`steamworksjs/dist/linux64/steamworksjs.linux-x64-gnu.node` over
-`we_manager/node_modules/steamworks.js/dist/linux64/steamworksjs.linux-x64-gnu.node` directly -
-gets wiped out by the next `npm install` though, so switch to the `file:` dependency once you've
-confirmed it works.)
+The app already uses the vendored tgz (see above). To try a patched checkout before packing it,
+point the dependency at the checkout for a while (`"steamworks.js": "file:../steamworksjs"`) and run
+`npm install`, then pack it into this folder and switch the dependency back.
 
 ## Verifying it actually took effect
 

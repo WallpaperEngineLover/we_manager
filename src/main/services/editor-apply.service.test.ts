@@ -13,7 +13,7 @@ const h = vi.hoisted(() => ({
 
 const setExtraLibraries = vi.fn<(list: { path: string; name: string }[]) => void>((list) => { h.libraries = list })
 const restartWatcher = vi.fn<() => void>()
-const importLocalWallpaper = vi.fn<(folder: string) => Promise<typeof h.meta>>(async () => h.meta)
+const importLocalWallpaper = vi.fn<(folder: string, options?: { besideWorkshop?: boolean }) => Promise<typeof h.meta>>(async () => h.meta)
 const updateWallpaper = vi.fn<(id: string, patch: { appliedCount: number; lastAppliedAt: number }) => void>()
 const releasePlaylistScreen = vi.fn<(screen: string) => void>()
 const showWallpaper = vi.fn<(meta: unknown, screen: undefined) => Promise<void>>(async () => undefined)
@@ -76,6 +76,7 @@ describe('Apply Wallpaper from the editor', () => {
     expect(releasePlaylistScreen.mock.calls.map((c) => c[0])).toEqual(['DP-1', 'DP-2'])
     expect(showWallpaper).toHaveBeenCalledTimes(1)
     expect(updateWallpaper).toHaveBeenCalledWith('local-1', expect.objectContaining({ appliedCount: 3 }))
+    expect(importLocalWallpaper).toHaveBeenCalledWith(folder, { besideWorkshop: true })
   })
 
   it('applies twice in a row without listing the library again', async () => {

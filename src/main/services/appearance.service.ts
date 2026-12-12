@@ -1,7 +1,8 @@
-import { app, nativeTheme, type BrowserWindow, type BrowserWindowConstructorOptions } from 'electron'
+import { nativeTheme, type BrowserWindow, type BrowserWindowConstructorOptions } from 'electron'
 import { isTranslucent, launchAppearanceKey, wantsBlur, type Appearance } from '@shared/appearance'
 import { getAppearance } from './config.service'
 import { detectDesktopEnv, sessionEnv } from '../utils/platform'
+import { onX11 } from '../utils/ozone'
 import { relaunchApp } from '../utils/relaunch'
 import { getMainWindow } from '../utils/notifyWindow'
 
@@ -10,14 +11,7 @@ type Koffi = typeof import('koffi')
 // transparency and X11/Wayland are fixed at window creation
 let launchAppearance: Appearance | null = null
 
-function onX11(): boolean {
-  const ozone = app.commandLine.getSwitchValue('ozone-platform')
-  if (ozone) return ozone === 'x11'
-  return !sessionEnv().waylandDisplay || process.env.ELECTRON_OZONE_PLATFORM_HINT === 'x11'
-}
-
 /** Not in a Flatpak on Wayland, fallback-x11 hides the X socket */
-
 function xwaylandReachable(): boolean {
   return !!sessionEnv().display
 }

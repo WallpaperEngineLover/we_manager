@@ -1,3 +1,4 @@
+import Advanced from '../common/Advanced'
 import ToggleRow from '../common/ToggleRow'
 import { t } from '../../i18n'
 import DiagnosticsSettings from './DiagnosticsSettings'
@@ -25,15 +26,19 @@ export default function TroubleshootingPanel({ troubleshooting }: Props) {
         <ToggleRow on={disablePuppetAnimation} onToggle={() => void handleDisablePuppetAnimationToggle()} margin="">
           <span className="text-sm text-gray-300">{t('settings.puppet')}</span>
         </ToggleRow>
-        <ToggleRow on={scriptLimits} onToggle={() => void handleScriptLimitsToggle()} margin="">
-          <span className="text-sm text-gray-300">{t('settings.scriptLimits')}</span>
-        </ToggleRow>
-        <p className="text-xs text-gray-600">{t('settings.scriptLimitsHint')}</p>
+        <Advanced inUse={scriptLimits}>
+          <ToggleRow on={scriptLimits} onToggle={() => void handleScriptLimitsToggle()} margin="">
+            <span className="text-sm text-gray-300">{t('settings.scriptLimits')}</span>
+          </ToggleRow>
+          <p className="text-xs text-gray-600">{t('settings.scriptLimitsHint')}</p>
+        </Advanced>
       </SettingsCard>
 
       <VideoToolsSettings />
 
-      <WorkshopAcfSettings />
+      <Advanced>
+        <WorkshopAcfSettings />
+      </Advanced>
 
       <DiagnosticsSettings />
 

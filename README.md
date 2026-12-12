@@ -48,6 +48,10 @@ voting. Without Steam the app still works as a local library manager.
   unlock. Subscribing or unsubscribing while it is locked shows a notice with an unlock button, dismissing it keeps the
   folder locked. It is locked again whenever the app starts and stays locked after it quits, until you unlock it in
   Settings.
+- **Add your own wallpapers**: drop videos or pictures on the window (or *Add wallpaper* in the library), fill in title,
+  description, tags, age rating and color, and take the preview from the file, from an engine screenshot or from your
+  own picture. A picture is made into a scene wallpaper. The result lands in a library folder you choose and can be
+  published right away.
 - **Publish to the Workshop**: *Publish a wallpaper...* in the Workshop view (or *Publish to the Workshop...* on one of
   your own wallpapers in the library) takes a wallpaper folder with a `project.json`, the wallpaper (scene package, video
   or web page) and a preview picture, for example one exported by the linux-wallpaperengine editor. It checks the folder,
@@ -56,6 +60,7 @@ voting. Without Steam the app still works as a local library manager.
   `we-manager --publish <folder>` opens the dialog on a folder.
 - Import the folders and playlists of a Wallpaper Engine `config.json`, also during first setup.
 - Export a playlist to a file or into a Wallpaper Engine `config.json`, and import either one again.
+- Optionally pause the wallpaper while its playlist is paused (Settings, with a linux-wallpaperengine-kde that can pause live).
 - Unreadable settings files are moved aside and the app starts with defaults instead of failing.
 
 **Playback**
@@ -76,6 +81,8 @@ voting. Without Steam the app still works as a local library manager.
   item.
 - **Schedules** switch wallpapers by time of day or by the system's dark and light theme.
 - Tray menu with next wallpaper.
+- **Keyboard shortcuts** for playlists, changed in Settings -> System or with the keyboard button in the Playlists tab.
+  Pause/resume, next, previous and stop can also work system-wide.
 
 **Settings**
 - Performance: built-in presets (Battery saver, Full quality, Never pause, Steam Deck) and your own, FPS limits (also on battery), pause when another window is fullscreen, maximized or focused, pause on
@@ -146,6 +153,9 @@ npm run lint
   (`src/main/services/desktop-icons-overlay.py`) draws KDE Folder View icons
   on a transparent layer-shell surface above the wallpaper. It needs python3,
   GTK4, gtk4-layer-shell and pycairo, and only works on Wayland.
+- System-wide shortcuts on Wayland go through the desktop's global shortcuts portal; a desktop without it cannot offer
+  them. They need python3 with PyGObject and an installed menu entry `we-manager.desktop`, which the packages bring and
+  the AppImage does not. The desktop may ask you to confirm new keys.
 - On GNOME Wayland the engine needs its Shell extension, WE Manager offers to install and update it (a first install needs
   one log out and back in).
 - KDE blur needs X11: with blur on in a Plasma Wayland session the app restarts itself through XWayland.

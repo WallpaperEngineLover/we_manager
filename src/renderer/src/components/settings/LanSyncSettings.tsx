@@ -1,0 +1,231 @@
+import { useEffect, useState } from 'react'
+import { Loader2, Lock, Radar, RefreshCw } from 'lucide-react'
+import { LAN_NAME_MAX, LAN_SYNC_ROLES, LAN_MIN_PORT, isPort, type LanServerInfo, type LanSyncSettings as Settings, type LanSyncStatus } from '@shared/lanSync'
+import { ipcMessage } from '@shared/ipcError'
+import { inputClass } from '../common/inputClass'
+import Advanced from '../common/Advanced'
+import SettingsCard from './SettingsCard'
+import { t } from '../../i18n'
+import { blurOnEnter } from '../../utils/dom'
+import { useBusy } from '../../hooks/useBusy'
+import { useToast } from '../common/Toast'
+
+const ERROR_KEYS = {
+  timeout: 'lanSync.err.timeout',
+  noServer: 'lanSync.err.noServer',
+  secret: 'lanSync.err.secret',
+  protocol: 'lanSync.err.protocol',
+  closed: 'lanSync.err.closed',
+  invalidPort: 'lanSync.err.invalidPort'
+} as const
+
+function lanErrorText(error: string): string {
+  return error in ERROR_KEYS ? t(ERROR_KEYS[error as keyof typeof ERROR_KEYS]) : error
+}
+
+function statusText(status: LanSyncStatus): string | null {
+  if (status.state === 'serving') return t('lanSync.serving', { count: status.clients })
+  if (status.state === 'connected') return t('lanSync.connectedTo', { server: status.server ?? '' })
+  if (status.state === 'connecting') return t('lanSync.connecting', { server: status.server ?? '' })
+  if (status.state === 'error') return lanErrorText(status.error ?? 'closed')
+  return null
+}
+
+function ServerRow({ server, selected, onPick }: { server: LanServerInfo; selected: boolean; onPick: () => void }) {
+  return (
+    <button
+      onClick={onPick}
+      className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm ${
+        selected ? 'bg-accent-500/20 text-fg' : 'bg-fg/5 text-gray-300 hover:bg-fg/10'
+      }`}
+    >
+      <span className="flex-1 truncate">{t('lanSync.serverRow', { name: server.name, address: server.address, port: server.port })}</span>
+      {server.needsSecret && <Lock size={13} className="shrink-0 text-gray-500" aria-label={t('lanSync.needsSecret')} />}
+    </button>
+  )
+}
+
+export default function LanSyncSettings() {
+  const { showToast } = useToast()
+  const [settings, setSettings] = useState<Settings | null>(null)
+  const [status, setStatus] = useState<LanSyncStatus | null>(null)
+  const [servers, setServers] = useState<LanServerInfo[] | null>(null)
+  const [searching, runSearch] = useBusy()
+  const [searchError, setSearchError] = useState<string | null>(null)
+  const [manualAddress, setManualAddress] = useState('')
+  const [manualPort, setManualPort] = useState(LAN_MIN_PORT)
+
+  useEffect(() => {
+    const api = window.electronAPI.lanSync
+    void api.get().then((loaded) => {
+      setSettings(loaded.settings)
+      setManualAddress(loaded.settings.serverAddress)
+      setManualPort(loaded.settings.serverPort)
+      setStatus(loaded.status)
+    })
+    return window.electronAPI.on.lanSyncStatus(setStatus)
+  }, [])
+
+  if (!settings || !status) return null
+
+  async function save(patch: Partial<Settings>) {
+    try {
+      const saved = await window.electronAPI.lanSync.set(patch)
+      setSettings(saved.settings)
+      setStatus(saved.status)
+    } catch (error) {
+      showToast(lanErrorText(ipcMessage(error)), { warning: true })
+    }
+  }
+
+  async function search() {
+    setSearchError(null)
+    try {
+      setServers(await window.electronAPI.lanSync.discover(settings!.port))
+    } catch (error) {
+      setServers(null)
+      setSearchError(lanErrorText(ipcMessage(error)))
+    }
+  }
+
+  function pick(server: LanServerInfo) {
+    setManualAddress(server.address)
+    setManualPort(server.port)
+    void save({ serverAddress: server.address, serverPort: server.port, role: 'client' })
+  }
+
+  const line = statusText(status)
+  const portValid = isPort(settings.port)
+
+  return (
+    <Advanced inUse={settings.role !== 'off'}>
+    <SettingsCard title={t('lanSync.title')} hint={t('lanSync.hint')}>
+      <div className="flex flex-wrap gap-2">
+        {LAN_SYNC_ROLES.map((role) => (
+          <button
+            key={role}
+            onClick={() => void save({ role })}
+            className={`rounded-lg px-3 py-1.5 text-sm ${
+              settings.role === role ? 'bg-accent-500 text-white' : 'bg-fg/5 text-gray-300 hover:bg-fg/10'
+            }`}
+          >
+            {t(`lanSync.role.${role}`)}
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-3 grid max-w-md grid-cols-2 gap-3 text-sm">
+        <label className="flex flex-col gap-1 text-xs text-gray-500">
+          {t('lanSync.port')}
+          <input
+            type="number"
+            min={LAN_MIN_PORT}
+            max={65535}
+            defaultValue={settings.port}
+            onKeyDown={blurOnEnter}
+            onBlur={(e) => {
+              const port = Number(e.target.value)
+              if (port !== settings.port && isPort(port)) void save({ port })
+              else e.target.value = String(settings.port)
+            }}
+            className={inputClass}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-gray-500">
+          {t('lanSync.name')}
+          <input
+            defaultValue={settings.name}
+            maxLength={LAN_NAME_MAX}
+            onKeyDown={blurOnEnter}
+            onBlur={(e) => {
+              const name = e.target.value.trim()
+              if (name && name !== settings.name) void save({ name })
+            }}
+            className={inputClass}
+          />
+        </label>
+        <label className="col-span-2 flex flex-col gap-1 text-xs text-gray-500">
+          {t('lanSync.secret')}
+          <input
+            type="password"
+            defaultValue={settings.secret}
+            onKeyDown={blurOnEnter}
+            onBlur={(e) => {
+              if (e.target.value !== settings.secret) void save({ secret: e.target.value })
+            }}
+            className={inputClass}
+          />
+          <span className="text-gray-600">{t('lanSync.secretHint')}</span>
+        </label>
+      </div>
+      {!portValid && <p className="mt-2 text-xs text-red-400">{t('lanSync.err.invalidPort')}</p>}
+
+      {settings.role === 'server' && (
+        <p className="mt-3 text-xs text-gray-500">{t('lanSync.serverHint')}</p>
+      )}
+
+      {settings.role === 'client' && (
+        <div className="mt-3 max-w-md space-y-3">
+          <p className="text-xs text-gray-500">{t('lanSync.clientHint')}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => void runSearch(search)}
+              disabled={searching || !portValid}
+              className="flex items-center gap-2 rounded-lg bg-fg/5 px-3 py-1.5 text-sm text-gray-300 hover:bg-fg/10 disabled:opacity-50"
+            >
+              {searching ? <Loader2 size={14} className="animate-spin" /> : <Radar size={14} />}
+              {searching ? t('lanSync.searching') : t('lanSync.search')}
+            </button>
+            <input
+              value={manualAddress}
+              onChange={(e) => setManualAddress(e.target.value)}
+              placeholder={t('lanSync.manualAddress')}
+              className={`min-w-0 flex-1 ${inputClass}`}
+            />
+            <input
+              type="number"
+              min={LAN_MIN_PORT}
+              max={65535}
+              value={manualPort}
+              onChange={(e) => setManualPort(Number(e.target.value))}
+              aria-label={t('lanSync.port')}
+              className={`w-20 ${inputClass}`}
+            />
+            <button
+              disabled={!isPort(manualPort)}
+              onClick={() => void save({ serverAddress: manualAddress.trim(), serverPort: manualPort, role: 'client' })}
+              className="flex items-center gap-2 rounded-lg bg-fg/5 px-3 py-1.5 text-sm text-gray-300 hover:bg-fg/10 disabled:opacity-40"
+            >
+              <RefreshCw size={14} />
+              {t('lanSync.connect')}
+            </button>
+          </div>
+
+          {searchError && <p className="text-xs text-red-400">{searchError}</p>}
+          {servers && servers.length === 0 && (
+            <p className="text-xs text-gray-500">{t('lanSync.noneFound', { port: settings.port })}</p>
+          )}
+          {servers && servers.length > 0 && (
+            <div className="space-y-1">
+              <p className="text-xs text-gray-500">{t('lanSync.serversFound')}</p>
+              {servers.map((server) => (
+                <ServerRow
+                  key={`${server.address}:${server.port}`}
+                  server={server}
+                  selected={server.address === settings.serverAddress && server.port === settings.serverPort}
+                  onPick={() => pick(server)}
+                />
+              ))}
+            </div>
+          )}
+          <p className="text-xs text-gray-600">{t('lanSync.clientNote')}</p>
+        </div>
+      )}
+
+      {line && (
+        <p className={`mt-3 text-xs ${status.state === 'error' ? 'text-red-400' : 'text-gray-400'}`}>{line}</p>
+      )}
+    </SettingsCard>
+    </Advanced>
+  )
+}

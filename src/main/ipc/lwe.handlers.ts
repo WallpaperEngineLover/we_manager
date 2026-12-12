@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { BrowserWindow, ipcMain } from 'electron'
 import { IpcChannels } from '@shared/ipc-channels'
 import { getLweStatus } from '../services/lwe-binary'
 import { detectDistro, installLweDeps } from '../services/lwe-deps'
@@ -20,6 +20,7 @@ import { refreshEngineUpdate } from '../services/update.service'
 import { getConnectedScreens, getMirroredScreens } from '../utils/platform'
 import { listDesktopApplications } from '../services/shortcuts.service'
 import { findWallpaperVideoFile, getVideoDurationSec } from '../utils/video'
+import { pickFiles, pickOne } from '../utils/dialogs'
 import { t } from '../i18n'
 
 export function registerLweHandlers(win: BrowserWindow): void {
@@ -56,13 +57,16 @@ export function registerLweHandlers(win: BrowserWindow): void {
   ipcMain.handle(IpcChannels.FONTS_LIST, () => listUserFonts())
 
   ipcMain.handle(IpcChannels.FONTS_ADD, async () => {
-    const result = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow() ?? win, {
-      properties: ['openFile', 'multiSelections'],
-      title: t('dialog.pickFonts'),
-      filters: [{ name: t('dialog.fontFiles'), extensions: ['ttf', 'otf', 'ttc', 'otc'] }]
-    })
-    if (result.canceled || result.filePaths.length === 0) return { added: [], rejected: [], fonts: listUserFonts() }
-    return { ...addUserFonts(result.filePaths), fonts: listUserFonts() }
+    const filePaths = await pickFiles(
+      {
+        properties: ['openFile', 'multiSelections'],
+        title: t('dialog.pickFonts'),
+        filters: [{ name: t('dialog.fontFiles'), extensions: ['ttf', 'otf', 'ttc', 'otc'] }]
+      },
+      win
+    )
+    if (filePaths.length === 0) return { added: [], rejected: [], fonts: listUserFonts() }
+    return { ...addUserFonts(filePaths), fonts: listUserFonts() }
   })
 
   ipcMain.handle(IpcChannels.FONTS_REMOVE, (_e, name: string) => {
@@ -122,7 +126,6 @@ export function registerLweHandlers(win: BrowserWindow): void {
     }
   })
 
-  // live edits go to whichever engines show the wallpaper being edited
   ipcMain.handle(IpcChannels.LWE_HOTSWAP_SETTINGS, async (_e, options: HotswapOptions, wallpaperPath?: string) => {
     return { ok: await hotswapLweSettings(options, { wallpaperPath }) }
   })
@@ -146,11 +149,13 @@ export function registerLweHandlers(win: BrowserWindow): void {
   })
 
   ipcMain.handle(IpcChannels.LWE_PICK_SHORTCUT_PATH, async (_e, kind: 'file' | 'directory') => {
-    const result = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow() ?? win, {
-      properties: [kind === 'directory' ? 'openDirectory' : 'openFile'],
-      title: kind === 'directory' ? t('dialog.pickShortcutFolder') : t('dialog.pickShortcutFile')
-    })
-    return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0]
+    return pickOne(
+      {
+        properties: [kind === 'directory' ? 'openDirectory' : 'openFile'],
+        title: kind === 'directory' ? t('dialog.pickShortcutFolder') : t('dialog.pickShortcutFile')
+      },
+      win
+    )
   })
 
   ipcMain.handle(IpcChannels.LWE_LIST_PROPERTIES, async (_e, wallpaperPath: string) => {

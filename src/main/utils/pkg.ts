@@ -49,14 +49,22 @@ export function parsePkgIndex(head: Buffer): PkgIndex | null {
 const FIRST_HEAD = 64 * 1024
 const MAX_HEAD = 4 * 1024 * 1024
 
-async function readIndex(handle: fs.promises.FileHandle, fileSize: number): Promise<PkgIndex | null> {
+export async function readGrowingHead<T>(
+  handle: fs.promises.FileHandle,
+  fileSize: number,
+  parse: (head: Buffer) => T | null,
+  maxHead = MAX_HEAD
+): Promise<T | null> {
   for (let chunk = FIRST_HEAD; ; chunk *= 4) {
     const head = Buffer.alloc(Math.min(chunk, fileSize))
     const { bytesRead } = await handle.read(head, 0, head.length, 0)
-    const index = parsePkgIndex(head.subarray(0, bytesRead))
-    if (index || chunk >= MAX_HEAD || head.length >= fileSize) return index
+    const found = parse(head.subarray(0, bytesRead))
+    if (found || chunk >= maxHead || head.length >= fileSize) return found
   }
 }
+
+const readIndex = (handle: fs.promises.FileHandle, fileSize: number): Promise<PkgIndex | null> =>
+  readGrowingHead(handle, fileSize, parsePkgIndex)
 
 async function withPackage<T>(
   file: string,
@@ -109,4 +117,25 @@ export function readPkgEntries(file: string, wanted: Iterable<string>, maxSize =
 
 export function listPkgEntries(file: string): Promise<string[]> {
   return withPackage<string[]>(file, [], async (_handle, _fileSize, index) => index.entries.map((entry) => entry.name))
+}
+
+export function u32(value: number): Buffer {
+  const out = Buffer.alloc(4)
+  out.writeUInt32LE(value >>> 0)
+  return out
+}
+
+/** A PKGV0024 package of these files, in this order (what parsePkgIndex reads back) */
+export function writePkg(files: [string, Buffer][]): Buffer {
+  const sized = (value: string): Buffer => {
+    const body = Buffer.from(value)
+    return Buffer.concat([u32(body.length), body])
+  }
+  let offset = 0
+  const index = files.map(([name, data]) => {
+    const entry = Buffer.concat([sized(name), u32(offset), u32(data.length)])
+    offset += data.length
+    return entry
+  })
+  return Buffer.concat([sized('PKGV0024'), u32(files.length), ...index, ...files.map(([, data]) => data)])
 }

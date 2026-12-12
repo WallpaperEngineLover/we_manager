@@ -2,8 +2,7 @@ import { Tray, Menu, nativeImage } from 'electron'
 import { app } from 'electron'
 import {
   getPlaybackState,
-  pausePlaylist,
-  resumePlaylist,
+  togglePlayback,
   nextItem,
   onPlaybackStateChanged
 } from './playlist-player.service'
@@ -42,8 +41,7 @@ function buildMenu(): Menu {
       label: state.isPlaying ? t('common.pause') : t('common.resume'),
       enabled: state.playlistId !== null,
       click: () => {
-        if (state.isPlaying) pausePlaylist()
-        else resumePlaylist()
+        togglePlayback()
         refreshTray()
       }
     },

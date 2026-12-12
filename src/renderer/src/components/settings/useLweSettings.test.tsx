@@ -9,7 +9,7 @@ let fake: FakeElectronApi
 
 const config = {
   lweRepoUrl: 'https://repo', lweRepoBranch: 'dev', lweCmakeArgs: '-DX=1', defaultLweRepoUrl: 'https://default',
-  killLweOnQuit: true, skipPlaylistResume: false, freshProcessOnPathChange: true, stopPlaylistsOnKillAll: false, forgetOnKillAll: true
+  killLweOnQuit: true, skipPlaylistResume: false, pauseWallpaperWithPlaylist: false, freshProcessOnPathChange: true, stopPlaylistsOnKillAll: false, forgetOnKillAll: true
 } as never
 
 beforeEach(() => {
@@ -147,6 +147,7 @@ describe('useLweSettings', () => {
     ['stopPlaylistsOnKillAll', 'setStopPlaylistsOnKillAll'],
     ['forgetOnKillAll', 'setForgetOnKillAll'],
     ['skipPlaylistResume', 'setSkipPlaylistResume'],
+    ['pauseWallpaperWithPlaylist', 'setPauseWallpaperWithPlaylist'],
     ['freshProcessOnPathChange', 'setFreshProcessOnPathChange']
   ] as const)('%s flips the setting and saves it', async (setting, save) => {
     const { result } = await setup()

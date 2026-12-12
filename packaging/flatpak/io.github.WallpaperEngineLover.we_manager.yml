@@ -32,7 +32,6 @@ finish-args:
   - --talk-name=org.freedesktop.Flatpak
   # KDE integration: KWin scripts for the cursor and fullscreen detection, which call back into the engine
   - --talk-name=org.kde.KWin
-  - --talk-name=org.kde.plasmashell
   - --own-name=org.linuxwallpaperengine.*
   # Hyprland IPC for the cursor position
   - --filesystem=xdg-run/hypr:ro
@@ -115,3 +114,5 @@ modules:
       - for size in 16 22 24 32 48 64 128 256 512; do install -Dm644 usr/share/icons/hicolor/${size}x${size}/apps/we-manager.png
         /app/share/icons/hicolor/${size}x${size}/apps/${FLATPAK_ID}.png; done
       - install -Dm644 ${FLATPAK_ID}.metainfo.xml /app/share/metainfo/${FLATPAK_ID}.metainfo.xml
+      # the editor's launcher is only in the Flathub build
+      - '[ -e /app/share/applications/${FLATPAK_ID}.Editor.desktop ] || sed -i "/\.Editor\.desktop<\/launchable>/d" /app/share/metainfo/${FLATPAK_ID}.metainfo.xml'

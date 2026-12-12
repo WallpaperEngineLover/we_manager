@@ -10,7 +10,8 @@ url="https://github.com/WallpaperEngineLover/we_manager"
 license=('MIT')
 # Electron's runtime, as the .deb lists it
 depends=('gtk3' 'libnotify' 'nss' 'libxss' 'libxtst' 'xdg-utils' 'at-spi2-core' 'util-linux-libs' 'libsecret')
-optdepends=('linux-wallpaperengine-kde-bin: the wallpaper engine, prebuilt'
+optdepends=('python-gobject: system-wide shortcuts on Wayland'
+    'linux-wallpaperengine-kde-bin: the wallpaper engine, prebuilt'
     'linux-wallpaperengine-kde-git: the wallpaper engine, built from git')
 provides=('we-manager')
 conflicts=('we-manager')

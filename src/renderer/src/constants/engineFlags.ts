@@ -13,6 +13,7 @@ type ChoiceFlag =
   | 'hwdec'
   | 'webFrames'
   | 'frameLimiter'
+  | 'jpegDecoder'
   | 'hrtf'
   | 'transition'
   | 'transitionDuration'
@@ -22,10 +23,10 @@ type ChoiceFlag =
   | 'idlePause'
 type BooleanFlag = Exclude<keyof EngineFlags, 'fullscreenPause' | GlobalOnlyFlag | ChoiceFlag>
 
-export const BOOLEAN_FLAGS: { key: BooleanFlag; label: MessageKey; hint?: MessageKey; recommended?: boolean }[] = [
+export const BOOLEAN_FLAGS: { key: BooleanFlag; label: MessageKey; hint?: MessageKey; recommended?: boolean; advanced?: boolean }[] = [
   { key: 'disableParticles', label: 'flags.disableParticles.label', hint: 'flags.disableParticles.hint' },
   { key: 'disableAnimations', label: 'flags.disableAnimations.label', hint: 'flags.disableAnimations.hint' },
-  { key: 'noDesktopIcons', label: 'flags.noDesktopIcons.label', hint: 'flags.noDesktopIcons.hint' },
+  { key: 'noDesktopIcons', advanced: true, label: 'flags.noDesktopIcons.label', hint: 'flags.noDesktopIcons.hint' },
   { key: 'disableMouse', label: 'flags.disableMouse.label', hint: 'flags.disableMouse.hint' },
   {
     key: 'pauseOnFocus',
@@ -45,10 +46,10 @@ export const BOOLEAN_FLAGS: { key: BooleanFlag; label: MessageKey; hint?: Messag
     label: 'flags.hdr.label',
     hint: 'flags.hdr.hint'
   },
-  { key: 'noLockPause', label: 'flags.noLockPause.label', hint: 'flags.noLockPause.hint' },
+  { key: 'noLockPause', advanced: true, label: 'flags.noLockPause.label', hint: 'flags.noLockPause.hint' },
   { key: 'effectBounds', label: 'flags.effectBounds.label', hint: 'flags.effectBounds.hint', recommended: true },
-  { key: 'allowParallaxOverflow', label: 'flags.allowParallaxOverflow.label', hint: 'flags.allowParallaxOverflow.hint' },
-  { key: 'noShaderCache', label: 'flags.noShaderCache.label', hint: 'flags.noShaderCache.hint' }
+  { key: 'allowParallaxOverflow', advanced: true, label: 'flags.allowParallaxOverflow.label', hint: 'flags.allowParallaxOverflow.hint' },
+  { key: 'noShaderCache', advanced: true, label: 'flags.noShaderCache.label', hint: 'flags.noShaderCache.hint' }
 ]
 
 export const FULLSCREEN_PAUSE_OPTIONS: { value: FullscreenPauseMode; label: MessageKey }[] = [
@@ -72,6 +73,7 @@ export const CHOICE_FLAGS: {
   note?: MessageKey
   warning?: MessageKey
   wallpaperNote?: MessageKey
+  advanced?: boolean
   fallback: string
   options: { value: string; label: string }[]
 }[] = [
@@ -87,6 +89,7 @@ export const CHOICE_FLAGS: {
   },
   {
     key: 'volumetrics',
+    advanced: true,
     label: 'flags.volumetrics.label',
     hint: 'flags.volumetrics.hint',
     fallback: 'medium',
@@ -94,6 +97,7 @@ export const CHOICE_FLAGS: {
   },
   {
     key: 'shadows',
+    advanced: true,
     label: 'flags.shadows.label',
     hint: 'flags.shadows.hint',
     fallback: 'medium',
@@ -113,6 +117,7 @@ export const CHOICE_FLAGS: {
   },
   {
     key: 'ssaa',
+    advanced: true,
     label: 'flags.ssaa.label',
     hint: 'flags.ssaa.hint',
     warning: 'flags.ssaa.warning',
@@ -127,6 +132,7 @@ export const CHOICE_FLAGS: {
   },
   {
     key: 'hwdec',
+    advanced: true,
     label: 'flags.hwdec.label',
     hint: 'flags.hwdec.hint',
     note: 'flags.hwdec.note',
@@ -143,6 +149,7 @@ export const CHOICE_FLAGS: {
   },
   {
     key: 'webFrames',
+    advanced: true,
     label: 'flags.webFrames.label',
     hint: 'flags.webFrames.hint',
     note: 'flags.webFrames.note',
@@ -155,6 +162,7 @@ export const CHOICE_FLAGS: {
   },
   {
     key: 'frameLimiter',
+    advanced: true,
     label: 'flags.frameLimiter.label',
     hint: 'flags.frameLimiter.hint',
     fallback: 'budget',
@@ -164,7 +172,19 @@ export const CHOICE_FLAGS: {
     ]
   },
   {
+    key: 'jpegDecoder',
+    advanced: true,
+    label: 'flags.jpegDecoder.label',
+    hint: 'flags.jpegDecoder.hint',
+    fallback: 'original',
+    options: [
+      { value: 'original', label: 'flags.opt.jpegDecoderOriginal' },
+      { value: 'fast', label: 'flags.opt.jpegDecoderFast' }
+    ]
+  },
+  {
     key: 'hrtf',
+    advanced: true,
     label: 'flags.hrtf.label',
     hint: 'flags.hrtf.hint',
     note: 'flags.hrtf.note',
@@ -219,6 +239,7 @@ export const CHOICE_FLAGS: {
   },
   {
     key: 'renderScale',
+    advanced: true,
     label: 'flags.renderScale.label',
     hint: 'flags.renderScale.hint',
     fallback: '1',
@@ -259,6 +280,10 @@ export const CHOICE_FLAGS: {
     ]
   }
 ]
+
+export function isChanged(value: string | undefined, fallback: string): boolean {
+  return value !== undefined && value !== fallback
+}
 
 export function optionLabel(label: string): string {
   return label.startsWith('flags.') ? t(label as MessageKey) : label

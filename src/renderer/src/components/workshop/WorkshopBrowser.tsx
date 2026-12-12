@@ -51,6 +51,10 @@ export default function WorkshopBrowser({
     setSearchText,
     queryType,
     setQueryType,
+    trendWindow,
+    setTrendWindow,
+    publishedRange,
+    setPublishedRange,
     source,
     setSource,
     activeSource,
@@ -134,6 +138,10 @@ export default function WorkshopBrowser({
         activeSource={activeSource}
         queryType={queryType}
         setQueryType={setQueryType}
+        trendWindow={trendWindow}
+        setTrendWindow={setTrendWindow}
+        publishedRange={publishedRange}
+        setPublishedRange={setPublishedRange}
         previewSize={previewSize}
         setPreviewSize={setPreviewSize}
         clearAll={clearAll}

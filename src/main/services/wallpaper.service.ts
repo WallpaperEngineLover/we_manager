@@ -4,13 +4,14 @@ import * as path from 'path'
 import { detectDisplayServer, detectDesktopEnv } from '../utils/platform'
 import { hostCommand, isHostCommandAvailable } from '../utils/flatpak'
 import { fileUri, finderWallpaperArgs, plasmaWallpaperScript } from '../utils/wallpaperScripts'
-import type {
-  ScreenTarget,
-  TransitionDuration,
-  TransitionMode,
-  WallpaperBackend,
-  WallpaperEnvironment,
-  WallpaperMeta
+import {
+  playsInEngine,
+  type ScreenTarget,
+  type TransitionDuration,
+  type TransitionMode,
+  type WallpaperBackend,
+  type WallpaperEnvironment,
+  type WallpaperMeta
 } from '@shared/types'
 import { getLweStatus } from './lwe-binary'
 import { launchLweAsync } from './lwe-launch'
@@ -20,10 +21,11 @@ import {
   getDefaultFps,
   getGlobalEngineFlags,
   getRecommendedFpsEnabled,
-  getRecommendedWebFpsEnabled
+  getRecommendedWebFpsEnabled,
+  getDefaultWallpaperVolume
 } from './config.service'
 import { findWallpaperVideoFile, getVideoFps } from '../utils/video'
-import { RECOMMENDED_WEB_FPS } from '@shared/constants'
+import { DEFAULT_ENGINE_VOLUME, IMAGE_EXTENSIONS, RECOMMENDED_WEB_FPS } from '@shared/constants'
 import { resolveEngineFlags } from '@shared/engineFlags'
 import { needsFreshLaunch } from '@shared/compat'
 import { videoSegmentsOf } from '@shared/videoTrim'
@@ -183,22 +185,29 @@ function findWallpaperImage(dirPath: string): string {
     return dirPath
   }
 
-  const imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp']
   const files = fs.readdirSync(dirPath)
 
   const preview = files.find((f) => f.toLowerCase().startsWith('preview'))
-  if (preview && imageExtensions.includes(path.extname(preview).toLowerCase())) {
+  if (preview && IMAGE_EXTENSIONS.includes(path.extname(preview).toLowerCase())) {
     return path.join(dirPath, preview)
   }
 
-  const image = files.find((f) => imageExtensions.includes(path.extname(f).toLowerCase()))
+  const image = files.find((f) => IMAGE_EXTENSIONS.includes(path.extname(f).toLowerCase()))
   if (image) return path.join(dirPath, image)
 
   throw new Error(`No image found in ${dirPath}`)
 }
 
+// the engine's own default needs no flag
+function defaultVolumeArg(): number | undefined {
+  const volume = getDefaultWallpaperVolume()
+  return volume === DEFAULT_ENGINE_VOLUME ? undefined : volume
+}
+
+export type LaunchSettings = Pick<WallpaperMeta, 'type'> & Partial<WallpaperMeta>
+
 export async function lweOptionsFor(
-  wallpaper: WallpaperMeta,
+  wallpaper: LaunchSettings,
   options: { fps?: number; volume?: number; transition?: TransitionMode; transitionDuration?: TransitionDuration } = {}
 ): Promise<LweLaunchOptions> {
   let fps = options.fps ?? wallpaper.fpsOverride
@@ -221,7 +230,7 @@ export async function lweOptionsFor(
       wallpaper.engineFlags
     ),
     fps,
-    volume: options.volume ?? wallpaper.volumeOverride,
+    volume: options.volume ?? wallpaper.volumeOverride ?? defaultVolumeArg(),
     disabledObjects: wallpaper.disabledObjects,
     enabledObjects: wallpaper.enabledObjects,
     disabledEffects: wallpaper.disabledEffects,
@@ -249,7 +258,7 @@ export async function lweOptionsFor(
 }
 
 export function isAnimatedWallpaper(wallpaper: WallpaperMeta): boolean {
-  return wallpaper.type === 'scene' || wallpaper.type === 'web' || wallpaper.type === 'video'
+  return playsInEngine(wallpaper.type)
 }
 
 export function usesEngine(wallpaper: WallpaperMeta): boolean {

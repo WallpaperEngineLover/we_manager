@@ -1,6 +1,9 @@
 import { useSyncExternalStore } from 'react'
 import { Cpu, Library, Monitor, Palette, Settings, Gauge, Clapperboard, Wrench, type LucideIcon } from 'lucide-react'
 import ResizableWidth from '../common/ResizableWidth'
+import Toggle from '../common/Toggle'
+import { setShowAdvanced, useShowAdvanced } from '../../hooks/useAdvancedSettings'
+import { readStored, writeStored } from '../../utils/storage'
 import { t } from '../../i18n'
 
 const wideQuery = window.matchMedia('(min-width: 768px)')
@@ -30,28 +33,32 @@ const TABS: { id: SettingsTab; icon: LucideIcon }[] = [
 const STORAGE_KEY = 'settingsTab'
 
 export function loadSettingsTab(): SettingsTab {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY)
-    if (TABS.some((tab) => tab.id === stored)) return stored as SettingsTab
-  } catch {
-  }
+  const stored = readStored(STORAGE_KEY)
+  if (TABS.some((tab) => tab.id === stored)) return stored as SettingsTab
   return 'appearance'
 }
 
 export function saveSettingsTab(tab: SettingsTab): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, tab)
-  } catch {
-  }
+  writeStored(STORAGE_KEY, tab)
 }
 
 export default function SettingsTabs({ active, onChange }: { active: SettingsTab; onChange: (tab: SettingsTab) => void }) {
   const wide = useWideLayout()
-  const nav = (
+  const showAdvanced = useShowAdvanced()
+  const advanced = (
+    <label
+      className="order-first flex shrink-0 cursor-pointer items-center gap-3 px-7 pt-3 text-sm text-gray-400 md:order-none md:border-t md:border-fg/5 md:px-6 md:py-4"
+      title={t('settings.advancedHint')}
+    >
+      <Toggle on={showAdvanced} onClick={() => { setShowAdvanced(!showAdvanced) }} />
+      <span>{t('settings.advanced')}</span>
+    </label>
+  )
+  const tabs = (
     <nav
       role="tablist"
       aria-orientation="vertical"
-      className="flex shrink-0 gap-1 overflow-x-auto px-4 pb-2 pt-4 md:w-full md:flex-col md:overflow-x-visible md:border-r md:border-fg/5 md:px-3 md:pb-4"
+      className="flex shrink-0 gap-1 overflow-x-auto px-4 pb-2 pt-4 md:flex-col md:overflow-x-visible md:px-3 md:pb-4"
     >
       <h2 className="hidden px-3 pb-3 text-lg font-semibold text-gray-100 md:block">{t('nav.settings')}</h2>
       {TABS.map(({ id, icon: Icon }) => {
@@ -75,6 +82,12 @@ export default function SettingsTabs({ active, onChange }: { active: SettingsTab
         )
       })}
     </nav>
+  )
+  const nav = (
+    <div className="flex shrink-0 flex-col md:w-full md:overflow-y-auto md:border-r md:border-fg/5">
+      {tabs}
+      {advanced}
+    </div>
   )
   if (!wide) return nav
   return (

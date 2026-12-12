@@ -4,6 +4,8 @@ import ToggleRow from '../common/ToggleRow'
 import CopyField from '../common/CopyField'
 import { t } from '../../i18n'
 import UpdateSettings from './UpdateSettings'
+import LanSyncSettings from './LanSyncSettings'
+import HotkeySettings from './HotkeySettings'
 import type { SystemSettings } from './useSystemSettings'
 
 interface Props {
@@ -91,9 +93,10 @@ export default function SystemPanel({ system }: Props) {
         </div>
       </div>
 
+      <HotkeySettings />
+
       <UpdateSettings />
-
-
+      <LanSyncSettings />
     </div>
   )
 }

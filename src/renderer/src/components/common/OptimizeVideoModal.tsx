@@ -23,7 +23,7 @@ function OptimizeVideoModal({ id, onClose }: { id: string; onClose: () => void }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-8">
-      <div className="flex max-h-full w-full max-w-xl flex-col rounded-xl border border-fg/10 bg-popup shadow-2xl">
+      <div role="dialog" aria-modal="true" className="flex max-h-full w-full max-w-xl flex-col rounded-xl border border-fg/10 bg-popup shadow-2xl">
         <div className="flex items-center justify-between border-b border-fg/5 px-4 py-3">
           <h3 className="text-sm font-semibold text-gray-100">{t('optimize.title')}</h3>
           <button onClick={session.close} className="rounded p-1 text-gray-500 hover:bg-fg/5 hover:text-gray-300">

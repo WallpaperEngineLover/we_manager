@@ -7,6 +7,7 @@ import { RuleDraftArea, RuleRow, reportActionProblem } from './RuleParts'
 import { inputClass } from '../common/inputClass'
 import { useToast } from '../common/Toast'
 import Toggle from '../common/Toggle'
+import { useAppRules } from '../../hooks/queries'
 import { t } from '../../i18n'
 
 type Draft = Omit<AppRule, 'id'> & { id?: string }
@@ -37,10 +38,7 @@ export default function AppRuleSettings() {
     staleTime: Infinity
   })
 
-  const { data: rules = [] } = useQuery({
-    queryKey: ['app-rules'],
-    queryFn: () => window.electronAPI.appRules.getAll()
-  })
+  const rules = useAppRules()
   const { data: active = [] } = useQuery({
     queryKey: ['app-rules-active'],
     queryFn: () => window.electronAPI.appRules.active(),

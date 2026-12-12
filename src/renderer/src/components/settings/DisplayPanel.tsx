@@ -1,5 +1,8 @@
 import { Save } from 'lucide-react'
 import { t } from '../../i18n'
+import Advanced from '../common/Advanced'
+import { useConfig } from '../../hooks/queries'
+import DefaultVolumeSetting from './DefaultVolumeSetting'
 import DisplaySettings from './DisplaySettings'
 import SplitScreenSettings from './SplitScreenSettings'
 import type { DisplaySettingsState } from './useDisplaySettings'
@@ -26,12 +29,15 @@ export default function DisplayPanel({ display }: Props) {
     handleSaveAmbientVolume,
     handleSaveDefaultAudioSensitivity
   } = display
+  const hasSplitScreen = Object.keys(useConfig()?.splitScreens ?? {}).length > 0
 
   return (
     <div className="settings-sections max-w-lg">
       <DisplaySettings screens={screens} />
 
-      <SplitScreenSettings />
+      <Advanced inUse={hasSplitScreen}>
+        <SplitScreenSettings />
+      </Advanced>
 
       <div>
         <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">
@@ -70,6 +76,7 @@ export default function DisplayPanel({ display }: Props) {
               </button>
             </div>
           </div>
+          <DefaultVolumeSetting />
           <div>
             <label className="block text-xs text-gray-400 mb-1">{t('settings.ambientVolume')}</label>
             <p className="text-xs text-gray-600 mb-2">

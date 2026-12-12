@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react'
+import { readStored, writeStored } from '../utils/storage'
 
 export type PreviewSize = 'small' | 'normal' | 'big' | 'list'
 
@@ -22,22 +23,15 @@ function isPreviewSize(value: unknown): value is PreviewSize {
 }
 
 function loadPreviewSize(): PreviewSize {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    return isPreviewSize(raw) ? raw : 'normal'
-  } catch {
-    return 'normal'
-  }
+  const raw = readStored(STORAGE_KEY)
+  return isPreviewSize(raw) ? raw : 'normal'
 }
 
 export function usePreviewSize(): [PreviewSize, (size: PreviewSize) => void] {
   const [size, setSize] = useState<PreviewSize>(loadPreviewSize)
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, size)
-    } catch {
-    }
+    writeStored(STORAGE_KEY, size)
   }, [size])
 
   return [size, setSize]

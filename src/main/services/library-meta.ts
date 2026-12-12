@@ -1,4 +1,5 @@
 import * as fs from 'fs'
+import * as path from 'path'
 import type { WallpaperMeta, WallpaperType, ContentRating } from '@shared/types'
 import { resolutionsFromTags } from '@shared/resolutions'
 import { containedPath } from '../utils/contained'
@@ -9,11 +10,20 @@ import { isSteamRunning, getItemDownloadStatus } from './steam.service'
 
 export const readProjectJson = readProjectJsonSync
 
-export function normalizeType(raw?: string): WallpaperType {
+// like the engine and Wallpaper Engine, a picture as the main file makes a still image wallpaper whatever the type says
+const STILL_IMAGE_EXTENSIONS = new Set(['.png', '.bmp', '.jpeg', '.jpg', '.jfif'])
+
+function isStillImageFile(file?: string): boolean {
+  return !!file && STILL_IMAGE_EXTENSIONS.has(path.extname(file).toLowerCase())
+}
+
+export function normalizeType(raw?: string, file?: string): WallpaperType {
+  if (isStillImageFile(file)) return 'image'
   switch (raw?.toLowerCase()) {
     case 'video': return 'video'
     case 'web': return 'web'
     case 'application': return 'application'
+    case 'image': return 'image'
     default: return 'scene'
   }
 }
@@ -81,7 +91,7 @@ export function buildMeta(
     ...existingRest,
     id: workshopId,
     title: pj?.title ?? `Wallpaper ${workshopId}`,
-    type: normalizeType(pj?.type),
+    type: normalizeType(pj?.type, pj?.file),
     contentRating,
     description: pj?.description,
     previewLocal: previewPath && fs.existsSync(previewPath) ? previewPath : undefined,

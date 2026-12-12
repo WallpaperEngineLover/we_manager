@@ -69,11 +69,10 @@ export function useLweInstalled(): boolean {
   return data?.installed ?? false
 }
 
+const allWallpapers = { queryKey: ['library'], queryFn: () => window.electronAPI.library.getAll() }
+
 export function useAllWallpapers() {
-  const { data = [] } = useQuery({
-    queryKey: ['library'],
-    queryFn: () => window.electronAPI.library.getAll()
-  })
+  const { data = [] } = useQuery(allWallpapers)
   return data
 }
 
@@ -102,6 +101,22 @@ export function useProfiles() {
     queryKey: ['profiles'],
     queryFn: () => window.electronAPI.profiles.getAll()
   })
+  return data
+}
+
+export function useAppRules() {
+  const { data = [] } = useQuery({
+    queryKey: ['app-rules'],
+    queryFn: () => window.electronAPI.appRules.getAll()
+  })
+  return data
+}
+
+const ignoringAutomute = (all: WallpaperMeta[]) =>
+  all.filter((w) => w.engineFlags?.automute === false).sort((a, b) => a.title.localeCompare(b.title))
+
+export function useAutomuteIgnored() {
+  const { data = [] } = useQuery({ ...allWallpapers, select: ignoringAutomute })
   return data
 }
 

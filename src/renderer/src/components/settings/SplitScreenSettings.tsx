@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Loader2, Play, Plus, Trash2, X } from 'lucide-react'
 import type { MessageKey } from '@shared/i18n'
-import type { ScalingMode, SplitLayout, SplitScreen, WallpaperMeta } from '@shared/types'
+import { playsInEngine, type ScalingMode, type SplitLayout, type SplitScreen, type WallpaperMeta } from '@shared/types'
 import { aspectFromResolutions, splitSlotRects } from '@shared/splitScreen'
 import { useAllWallpapers, useConfig } from '../../hooks/queries'
 import { useDisplayTargets } from '../../hooks/useDisplayTargets'
@@ -27,8 +27,6 @@ const SCALING: { value: ScalingMode | ''; label: MessageKey }[] = [
   { value: 'center', label: 'detail.scalingCenter' }
 ]
 
-const SPLITTABLE = new Set(['scene', 'video', 'web'])
-
 /** web pages take any size */
 function aspectOf(wallpaper: WallpaperMeta | undefined): number {
   if (!wallpaper || wallpaper.type === 'web') return 0
@@ -50,7 +48,7 @@ export default function SplitScreenSettings() {
   const split: SplitScreen = (screen && config?.splitScreens?.[screen]) || { layout: 'aspect', slots: [] }
   const byId = useMemo(() => new Map(wallpapers.map((w) => [w.id, w])), [wallpapers])
   const notSplittable = useMemo(
-    () => new Set(wallpapers.filter((w) => !SPLITTABLE.has(w.type) || !w.localPath).map((w) => w.id)),
+    () => new Set(wallpapers.filter((w) => !playsInEngine(w.type) || !w.localPath).map((w) => w.id)),
     [wallpapers]
   )
 

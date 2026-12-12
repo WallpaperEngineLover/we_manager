@@ -56,7 +56,12 @@ export async function queryWorkshop(params: WorkshopQueryParams): Promise<Worksh
     13,
     appId,
     appId,
-    queryConfig(params)
+    {
+      ...queryConfig(params),
+      rankedByTrendDays: queryType === QUERY_TYPE_MAP.RankedByTrend ? params.trendDays : undefined,
+      timeCreatedStart: params.createdStart,
+      timeCreatedEnd: params.createdEnd
+    }
   )
 
   return toQueryResult(result, page)

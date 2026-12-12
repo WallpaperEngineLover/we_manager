@@ -85,6 +85,21 @@ describe('queryWorkshop source', () => {
     await queryWorkshop({ source: 'all', queryType: 'RankedByVote' })
     expect(workshopCall.mock.calls[0][2]).toBe(0)
   })
+  it('passes the trend window only to the trend sort', async () => {
+    workshopCall.mockResolvedValue({ items: [], totalResults: 0 })
+    await queryWorkshop({ source: 'all', queryType: 'RankedByTrend', trendDays: 30 })
+    await queryWorkshop({ source: 'all', queryType: 'RankedByVote', trendDays: 30 })
+    expect(workshopCall.mock.calls[0][2]).toBe(3)
+    const days = workshopCall.mock.calls.map((call) => (call[6] as { rankedByTrendDays?: number }).rankedByTrendDays)
+    expect(days).toEqual([30, undefined])
+  })
+
+  it('passes the published range on any sort', async () => {
+    workshopCall.mockResolvedValue({ items: [], totalResults: 0 })
+    await queryWorkshop({ source: 'all', queryType: 'RankedByVote', createdStart: 100, createdEnd: 200 })
+    const config = workshopCall.mock.calls[0][6] as { timeCreatedStart?: number; timeCreatedEnd?: number }
+    expect([config.timeCreatedStart, config.timeCreatedEnd]).toEqual([100, 200])
+  })
 })
 
 function answer(body: unknown, status = 200, headers: Record<string, string> = {}) {

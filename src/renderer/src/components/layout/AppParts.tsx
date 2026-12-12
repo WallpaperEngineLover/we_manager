@@ -10,12 +10,14 @@ import ConfigImportReport from '../playlist/ConfigImportReport'
 import WorkshopLockNotice from './WorkshopLockNotice'
 import UpdateNotice from '../updates/UpdateNotice'
 import UpdatePrompt from '../updates/UpdatePrompt'
+import PlaybackHotkeys from '../common/PlaybackHotkeys'
 import QuickOptimizeNotice from '../common/QuickOptimizeNotice'
 import BackgroundOptimizeNotice from '../common/BackgroundOptimizeNotice'
 import PlayScreenPrompt from '../common/PlayScreenPrompt'
 import SpanScreensPrompt from '../common/SpanScreensPrompt'
 import { OptimizeVideoHost } from '../common/OptimizeVideoModal'
 import { PublishHost } from '../workshop/PublishModal'
+import { NewWallpaperHost } from '../create/NewWallpaperHost'
 import { DeleteUploadsHost } from '../workshop/DeleteUploadsModal'
 import { ChooseUploadHost } from '../workshop/ChooseUploadModal'
 import WorkshopBrowser from '../workshop/WorkshopBrowser'
@@ -69,10 +71,12 @@ export function Overlays() {
       <PlayScreenPrompt />
       <SpanScreensPrompt />
       <OptimizeVideoHost />
+      <NewWallpaperHost />
       <PublishHost />
       <DeleteUploadsHost />
       <ChooseUploadHost />
       <ConfigImportReport />
+      <PlaybackHotkeys />
     </>
   )
 }

@@ -7,13 +7,17 @@ import { useFavoriteIds } from '../../hooks/useFavorites'
 import { useAllWallpapers } from '../../hooks/queries'
 import { steamQueryOptions } from '../../utils/steam'
 import { isPlayable } from '../../utils/wallpaper'
-import { WORKSHOP_STALE_MS } from './workshopFilters'
+import { WORKSHOP_STALE_MS, publishedRangeSeconds, trendWindowDays } from './workshopFilters'
 import { useIgnoredCreators } from './useIgnoredCreators'
 import { filterWorkshopItems, pageOf } from './workshopMatch'
 import type { WorkshopFilterControls } from './useWorkshopFilters'
 
 export function useWorkshopResults(creatorFilter: string | null, controls: WorkshopFilterControls) {
   const { searchText, searchQuery, steamSearchText, queryType, activeSource, filters, effective, steamTags } = controls
+  const trendDays = controls.trendWindow !== null ? trendWindowDays(controls.trendWindow) : undefined
+  const created = controls.publishedRange !== null ? publishedRangeSeconds(controls.publishedRange) : null
+  const createdStart = created?.start
+  const createdEnd = created?.end
   const [page, setPage] = useSessionState(`we-workshop-page:${creatorFilter ?? ''}`, 1)
   const [pageSize, setPageSize] = usePersistentState('we-workshop-page-size', 50, loadPageSize)
   const [showIgnored, setShowIgnored] = usePersistentState('we-workshop-show-ignored', false, (v) => v === true)
@@ -22,14 +26,17 @@ export function useWorkshopResults(creatorFilter: string | null, controls: Works
   const dislikedSet = useDislikedIds()
   const favoriteSet = useFavoriteIds()
 
-  useResetPageOnChange([searchText, queryType, filters, pageSize, creatorFilter, activeSource], setPage)
+  useResetPageOnChange([searchText, queryType, trendDays, createdStart, createdEnd, filters, pageSize, creatorFilter, activeSource], setPage)
 
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading, error } = useInfiniteQuery({
-    queryKey: ['workshop', creatorFilter, activeSource, steamSearchText, queryType, steamTags],
+    queryKey: ['workshop', creatorFilter, activeSource, steamSearchText, queryType, trendDays, createdStart, createdEnd, steamTags],
     queryFn: ({ pageParam = 1 }) => {
       const params = {
         searchText: steamSearchText || undefined,
         queryType,
+        trendDays,
+        createdStart,
+        createdEnd,
         source: activeSource,
         tags: steamTags.length > 0 ? steamTags : undefined,
         page: pageParam

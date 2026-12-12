@@ -1,34 +1,17 @@
 import * as fs from 'fs'
-import * as os from 'os'
 import * as path from 'path'
-import { getExtraLibraries, setExtraLibraries, getConfiguredBackupPath } from './config.service'
 import { importLocalWallpaper, getWallpaper, updateWallpaper } from './library.service'
 import { expandScreen, isShownOn, showWallpaper } from './display.service'
 import { releasePlaylistScreen } from './playlist-player.service'
-import { restartWatcher } from './watcher.service'
+import { addExtraLibrary, isTooBroad } from './library-roots'
 import { isInsideDir } from '../utils/contained'
 import { isDir } from '../utils/fsutil'
 import { getWorkshopPath } from '../utils/paths'
 
 const EDITOR_LIBRARY_NAME = 'Wallpaper Editor'
 
-function isTooBroad(dir: string): boolean {
-  const resolved = path.resolve(dir)
-  return resolved === path.parse(resolved).root || resolved === path.resolve(os.homedir())
-}
-
 function insideWorkshop(folder: string): boolean {
   return isInsideDir(getWorkshopPath(), folder, true)
-}
-
-function registerLibrary(dir: string): boolean {
-  const libraries = getExtraLibraries()
-  if (libraries.some((l) => path.resolve(l.path) === dir)) return false
-  const backup = getConfiguredBackupPath()
-  if (backup && path.resolve(backup) === dir) return false
-  setExtraLibraries([...libraries, { path: dir, name: EDITOR_LIBRARY_NAME }])
-  restartWatcher()
-  return true
 }
 
 export async function applyEditorWallpaper(folderArg: string): Promise<{ id: string; title: string }> {
@@ -40,9 +23,9 @@ export async function applyEditorWallpaper(folderArg: string): Promise<{ id: str
 
   const parent = path.dirname(folder)
   if (isTooBroad(parent)) throw new Error(`${parent} is too broad to list as a library`)
-  registerLibrary(parent)
+  addExtraLibrary(parent, EDITOR_LIBRARY_NAME)
 
-  const meta = await importLocalWallpaper(folder)
+  const meta = await importLocalWallpaper(folder, { besideWorkshop: true })
   if (!meta) throw new Error(`${folder} could not be added to the library (another entry already has its id)`)
 
   for (const target of expandScreen(undefined)) releasePlaylistScreen(target)

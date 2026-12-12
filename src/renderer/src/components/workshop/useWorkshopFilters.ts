@@ -9,6 +9,10 @@ import {
   SOURCES,
   STORAGE_KEY,
   TAG_CATEGORIES,
+  loadPublishedRange,
+  loadTrendWindow,
+  type PublishedRange,
+  type TrendWindow,
   effectiveTags,
   loadFilters,
   type WorkshopFilterState
@@ -25,12 +29,20 @@ export function useWorkshopFilters(creatorFilter: string | null, assetRequest: A
     'RankedByPublicationDate',
     (v) => (typeof v === 'string' && QUERY_TYPES.includes(v as WorkshopQueryType) ? (v as WorkshopQueryType) : 'RankedByPublicationDate')
   )
+  const [trendWindow, setTrendWindow] = usePersistentState<TrendWindow>('we-workshop-trend-window', 7, loadTrendWindow)
   const [source, setSource] = usePersistentState<WorkshopSource>(
     'we-workshop-source',
     'all',
     (v) => (typeof v === 'string' && SOURCES.includes(v as WorkshopSource) ? (v as WorkshopSource) : 'all')
   )
   const activeSource = creatorFilter ? 'all' : source
+  const usesTrendDays = !creatorFilter && activeSource === 'all' && queryType === 'RankedByTrend'
+  const [publishedRange, setPublishedRange] = usePersistentState<PublishedRange>(
+    'we-workshop-published-range',
+    'any',
+    loadPublishedRange
+  )
+  const usesPublishedRange = !creatorFilter && activeSource !== 'subscribed' && !usesTrendDays
   const [filters, setFilters] = usePersistentState(STORAGE_KEY, DEFAULT_STATE, loadFilters)
 
   function setFilter<K extends keyof WorkshopFilterState>(key: K, value: WorkshopFilterState[K]) {
@@ -87,6 +99,11 @@ export function useWorkshopFilters(creatorFilter: string | null, assetRequest: A
     steamSearchText,
     queryType,
     setQueryType,
+    // null where the query takes none
+    trendWindow: usesTrendDays ? trendWindow : null,
+    setTrendWindow,
+    publishedRange: usesPublishedRange ? publishedRange : null,
+    setPublishedRange,
     source,
     setSource,
     activeSource,

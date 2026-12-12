@@ -122,6 +122,16 @@ describe('getPrebuiltTarget', () => {
   })
 })
 
+describe('withSameVersionPackages', () => {
+  it('installs libxkbcommon again with libxkbcommon-x11 so both end at one version', () => {
+    const { withSameVersionPackages } = svc
+    expect(withSameVersionPackages(['libxkbcommon-x11'])).toEqual(['libxkbcommon-x11', 'libxkbcommon'])
+    expect(withSameVersionPackages(['libxkbcommon-x11', 'libxkbcommon'])).toEqual(['libxkbcommon-x11', 'libxkbcommon'])
+    expect(withSameVersionPackages(['nss', 'libdrm'])).toEqual(['nss', 'libdrm'])
+    expect(withSameVersionPackages([])).toEqual([])
+  })
+})
+
 describe('hasPrebuiltAsset', () => {
   const release = (...names: string[]) => ({ tag_name: 'v1', assets: names.map((name) => ({ name })) }) as never
 

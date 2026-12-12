@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Loader2, RefreshCw } from 'lucide-react'
 import type { UpdateChecks, UpdateStatus } from '@shared/types'
 import { UPDATE_STATUS_KEY, useUpdateStatus } from '../../hooks/queries'
+import Advanced from '../common/Advanced'
 import ToggleRow from '../common/ToggleRow'
 import { AppAction, EngineAction } from '../updates/UpdateNotice'
 import VersionPicker from '../updates/VersionPicker'
@@ -73,8 +74,10 @@ export default function UpdateSettings() {
         {status.error && <p className="text-red-400">{t('update.failed', { error: status.error })}</p>}
       </div>
 
-      <VersionPicker target="app" status={status} />
-      {engineCheckable && <VersionPicker target="engine" status={status} />}
+      <Advanced>
+        <VersionPicker target="app" status={status} />
+        {engineCheckable && <VersionPicker target="engine" status={status} />}
+      </Advanced>
 
       <button
         onClick={() => void checkNow()}

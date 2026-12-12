@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { installElectronApi, type FakeElectronApi } from '../../test-utils/electronApi'
 import { renderWithProviders } from '../../test-utils/render'
 import { t } from '../../i18n'
+import { setShowAdvanced } from '../../hooks/useAdvancedSettings'
 import PerformanceSettings from './PerformanceSettings'
 
 let fake: FakeElectronApi
@@ -19,7 +20,10 @@ function arrange(config: Record<string, unknown> = {}, environment: Record<strin
 const render = (onFps = vi.fn<(fps: number | null) => void>(), fps: number | null = 30) =>
   renderWithProviders(<PerformanceSettings defaultFps={fps} onDefaultFpsChanged={onFps} />)
 
-beforeEach(() => { arrange() })
+beforeEach(() => {
+  setShowAdvanced(true)
+  arrange()
+})
 
 const switchFor = (label: string) => screen.getByText(label).closest('label')!.querySelector('button') as HTMLButtonElement
 
@@ -83,6 +87,33 @@ describe('flag switches', () => {
     const pause = screen.getByText(t('perf.fullscreenApps')).closest('label')!.querySelector('select') as HTMLSelectElement
     fireEvent.change(pause, { target: { value: pause.options[1].value } })
     await waitFor(() => { expect(fake.api.config.setEngineFlags).toHaveBeenCalledWith({ fullscreenPause: pause.options[1].value }) })
+  })
+})
+
+describe('advanced settings', () => {
+  beforeEach(() => { setShowAdvanced(false) })
+
+  it('hides the rare ones until asked for', async () => {
+    render()
+    await screen.findByText(t('flags.disableParticles.label'))
+    await new Promise((r) => setTimeout(r, 20))
+    for (const key of ['flags.noShaderCache.label', 'flags.webFrames.label', 'perf.windowed', 'perf.backgroundLayer', 'perf.clickForwarding'] as const) {
+      expect(screen.queryByText(t(key))).toBeNull()
+    }
+    act(() => { setShowAdvanced(true) })
+    expect(screen.getByText(t('flags.webFrames.label'))).toBeTruthy()
+    expect(screen.getByText(t('perf.windowed'))).toBeTruthy()
+    expect(localStorage.getItem('showAdvancedSettings')).toBe('true')
+  })
+
+  it('keeps the ones in use visible', async () => {
+    arrange({ engineFlags: { noShaderCache: true, webFrames: 'shm', hwdec: 'auto', windowed: true } })
+    render()
+    await screen.findByText(t('flags.noShaderCache.label'))
+    expect(screen.getByText(t('flags.webFrames.label'))).toBeTruthy()
+    expect(screen.getByText(t('perf.windowed'))).toBeTruthy()
+    expect(screen.queryByText(t('flags.hwdec.label'))).toBeNull()
+    expect(screen.queryByText(t('perf.windowBackground'))).toBeNull()
   })
 })
 

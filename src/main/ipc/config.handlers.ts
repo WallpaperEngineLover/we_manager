@@ -1,4 +1,4 @@
-import { ipcMain, dialog, BrowserWindow } from 'electron'
+import { ipcMain } from 'electron'
 import { IpcChannels } from '@shared/ipc-channels'
 import * as path from 'path'
 import type { DisplayMode, EngineFlagPreset, EngineFlags, ExtraLibrary, LedSettings, LoaderSettings, SteamIdentity } from '@shared/types'
@@ -41,6 +41,8 @@ import {
   setKillLweOnQuit,
   getSkipPlaylistResume,
   setSkipPlaylistResume,
+  getPauseWallpaperWithPlaylist,
+  setPauseWallpaperWithPlaylist,
   getFreshProcessOnPathChange,
   setFreshProcessOnPathChange,
   getStopPlaylistsOnKillAll,
@@ -61,6 +63,8 @@ import {
   setAmbientVolume,
   getDefaultAudioSensitivity,
   setDefaultAudioSensitivity,
+  getDefaultWallpaperVolume,
+  setDefaultWallpaperVolume,
   getDisablePuppetAnimation,
   setDisablePuppetAnimation,
   getScriptLimits,
@@ -91,9 +95,10 @@ import {
   resetEngineSettings,
   DEFAULT_DISPLAY_MODE
 } from '../services/config.service'
-import { pushGlobalEngineFlags, resetDisplays } from '../services/display.service'
+import { pushDefaultVolume, pushGlobalEngineFlags, resetDisplays } from '../services/display.service'
 import { hotswapLweSettings } from '../services/lwe-hotswap'
-import { stopPlaylist } from '../services/playlist-player.service'
+import { syncEnginePause } from '../services/playlist-pause.service'
+import { restoreVolume, stopPlaylist } from '../services/playlist-player.service'
 import { getDefaultWorkshopPath } from '../utils/paths'
 import { detectDesktopEnv } from '../utils/platform'
 import { DEFAULT_LWE_REPO } from '@shared/constants'
@@ -104,6 +109,7 @@ import { t, uiLanguage } from '../i18n'
 import type { LanguagePreference } from '@shared/i18n'
 import { onWorkshopPathChanged } from '../services/workshop-lock.service'
 import { getCompositorAutostartLine, isAutostartSupported, setAutostartEnabled } from '../services/autostart.service'
+import { pickOne } from '../utils/dialogs'
 
 async function switchDisplayMode(mode: DisplayMode): Promise<void> {
   if (mode === getDisplayMode()) return
@@ -136,6 +142,7 @@ export function registerConfigHandlers(): void {
     autostartPlaylistId: getAutostartPlaylistId(),
     killLweOnQuit: getKillLweOnQuit(),
     skipPlaylistResume: getSkipPlaylistResume(),
+    pauseWallpaperWithPlaylist: getPauseWallpaperWithPlaylist(),
     freshProcessOnPathChange: getFreshProcessOnPathChange(),
     stopPlaylistsOnKillAll: getStopPlaylistsOnKillAll(),
     forgetOnKillAll: getForgetOnKillAll(),
@@ -143,6 +150,7 @@ export function registerConfigHandlers(): void {
     cardBadges: getCardBadges(),
     audioScreen: getAudioScreen(),
     ambientVolume: getAmbientVolume(),
+    defaultWallpaperVolume: getDefaultWallpaperVolume(),
     defaultAudioSensitivity: getDefaultAudioSensitivity(),
     disablePuppetAnimation: getDisablePuppetAnimation(),
     scriptLimits: getScriptLimits(),
@@ -192,6 +200,12 @@ export function registerConfigHandlers(): void {
 
   ipcMain.handle(IpcChannels.CONFIG_SET_SKIP_PLAYLIST_RESUME, (_e, enabled: boolean) => {
     setSkipPlaylistResume(enabled)
+    return { ok: true }
+  })
+
+  ipcMain.handle(IpcChannels.CONFIG_SET_PAUSE_WALLPAPER_WITH_PLAYLIST, (_e, enabled: boolean) => {
+    setPauseWallpaperWithPlaylist(enabled)
+    syncEnginePause()
     return { ok: true }
   })
 
@@ -277,6 +291,14 @@ export function registerConfigHandlers(): void {
 
   ipcMain.handle(IpcChannels.CONFIG_SET_AMBIENT_VOLUME, (_e, volume: number | null) => {
     setAmbientVolume(volume)
+    return { ok: true }
+  })
+
+  ipcMain.handle(IpcChannels.CONFIG_SET_DEFAULT_WALLPAPER_VOLUME, async (_e, volume: number) => {
+    if (typeof volume !== 'number' || !Number.isFinite(volume)) return { ok: false }
+    const level = Math.min(128, Math.max(0, Math.round(volume)))
+    setDefaultWallpaperVolume(level)
+    await pushDefaultVolume(level, restoreVolume)
     return { ok: true }
   })
 
@@ -377,24 +399,18 @@ export function registerConfigHandlers(): void {
   })
 
   ipcMain.handle(IpcChannels.CONFIG_PICK_FOLDER, async (_e, title?: string) => {
-    const win = BrowserWindow.getFocusedWindow()
-    const result = await dialog.showOpenDialog(win!, {
+    return pickOne({
       properties: ['openDirectory'],
       title: title ?? t('dialog.pickWorkshopFolder')
     })
-    if (result.canceled || result.filePaths.length === 0) return null
-    return result.filePaths[0]
   })
 
   ipcMain.handle(IpcChannels.CONFIG_PICK_FILE, async () => {
-    const win = BrowserWindow.getFocusedWindow()
-    const result = await dialog.showOpenDialog(win!, {
+    return pickOne({
       properties: ['openFile'],
       title: t('dialog.pickConfig'),
       filters: [{ name: 'JSON', extensions: ['json'] }]
     })
-    if (result.canceled || result.filePaths.length === 0) return null
-    return result.filePaths[0]
   })
 
   ipcMain.handle(IpcChannels.CONFIG_IMPORT_WE, (_e, sourcePath: string) => importWeConfig(sourcePath))

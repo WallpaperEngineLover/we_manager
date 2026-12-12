@@ -26,6 +26,6 @@ describe('installCommand', () => {
   })
 
   it('installs a package file with pacman', () => {
-    expect(pacmanFileArgs('/tmp/x.pkg.tar.zst')).toEqual(['-U', '--noconfirm', '--needed', '/tmp/x.pkg.tar.zst'])
+    expect(pacmanFileArgs('/tmp/x.pkg.tar.zst')).toEqual(['-U', '--noconfirm', '/tmp/x.pkg.tar.zst'])
   })
 })
