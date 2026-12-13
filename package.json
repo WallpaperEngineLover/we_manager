@@ -22,11 +22,11 @@
     "build:video-cli": "vite build -c tools/video-optimize-cli/vite.config.ts"
   },
   "dependencies": {
-    "@tanstack/react-query": "^5.108.4",
+    "@tanstack/react-query": "^5.108.7",
     "clsx": "^2.1.1",
     "electron-store": "^12.0.0",
-    "koffi": "^3.4.0",
-    "lucide-react": "^1.86.0",
+    "koffi": "^3.5.0",
+    "lucide-react": "^1.89.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "steamworks.js": "file:patches/steamworks-vote/steamworks.js-0.4.0.tgz"
@@ -40,14 +40,14 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.3.1",
     "@vitest/coverage-v8": "^5.1.1",
-    "electron": "^45.6.0",
+    "electron": "^45.6.2",
     "electron-builder": "^26.15.3",
     "electron-vite": "^6.0.0",
     "jsdom": "^31.0.1",
-    "oxlint": "^1.96.0",
+    "oxlint": "^1.97.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2"
   },
   "build": {
