@@ -80,6 +80,19 @@ describe('useWorkshopResults', () => {
     expect(result.current.hasNextPage).toBeTruthy()
   })
 
+  it('waits before it asks again for a page that failed', async () => {
+    fake.api.workshop.query.mockImplementation(async (p: { page: number }) => {
+      await new Promise((r) => setTimeout(r, 5))
+      if (p.page > 1) throw new Error('[[we-error:throttled]] slow down')
+      return { items: [item('1')], totalResults: 1000 }
+    })
+    renderHookWithProviders(() => useWorkshopResults(null, controls()))
+    const asked = () => fake.api.workshop.query.mock.calls.filter(([p]) => (p as { page: number }).page === 2).length
+    await waitFor(() => { expect(asked()).toBe(1) })
+    await act(async () => { await new Promise((r) => setTimeout(r, 200)) })
+    expect(asked()).toBe(1)
+  })
+
   it('goes back to page 1 when the search changes, and keeps the page otherwise', async () => {
     fake.api.workshop.query.mockResolvedValue({ items: Array.from({ length: 5 }, (_, i) => item(String(i))), totalResults: 5 })
     const { result, rerender } = renderHookWithProviders(({ text }: { text: string }) => useWorkshopResults(null, controls({ searchText: text })), { initialProps: { text: '' } })

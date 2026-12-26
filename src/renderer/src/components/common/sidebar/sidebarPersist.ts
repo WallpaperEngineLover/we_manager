@@ -1,30 +1,18 @@
 import { useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { ImageAdjustments, WallpaperAlignment, WallpaperMeta } from '@shared/types'
-import type { VideoSegment } from '@shared/videoTrim'
+import type { HotswapSettings, WallpaperMeta } from '@shared/types'
 import { useToast } from '../Toast'
 import { hotswapFromPatch, needsRestart, reachesSplit } from './sidebarPatch'
 
 export type PersistSettings = (patch: Partial<WallpaperMeta>) => Promise<void>
 
-export interface LivePatch {
-  volume?: number
-  zoom?: number
-  offsetX?: number
-  offsetY?: number
-  alignment?: WallpaperAlignment
-  speed?: number
-  imageAdjustments?: ImageAdjustments
-  videoSegments?: VideoSegment[]
-  videoSeek?: number
-}
-
-export type PreviewLive = (patch: LivePatch) => void
+export type PreviewLive = (patch: HotswapSettings) => void
 
 export interface SceneSectionProps {
   id: string
   meta: WallpaperMeta | null | undefined
   localPath: string | undefined
+  stamp: string | undefined
   lweInstalled: boolean
   live: boolean
   persist: PersistSettings
@@ -70,12 +58,13 @@ export function useSidebarPersist({ id, localPath, isActive }: PersistInput): {
   async function persistAndMaybeRelaunch(patch: Partial<WallpaperMeta>) {
     await persistOnly(patch)
     if (!isActive) return
-    const swapped = !needsRestart(patch) && (await window.electronAPI.lwe.hotswapSettings(hotswapFromPatch(patch), localPath)).ok
+    const fpsOf = 'fpsOverride' in patch ? id : undefined
+    const swapped = !needsRestart(patch) && (await window.electronAPI.lwe.hotswapSettings(hotswapFromPatch(patch), localPath, fpsOf)).ok
     if (!swapped) await reapply(patch)
     void queryClient.invalidateQueries({ queryKey: ['screen-assignments'] })
   }
 
-  function previewLive(patch: LivePatch) {
+  function previewLive(patch: HotswapSettings) {
     if (!isActive) return
     if (livePreviewTimer.current) clearTimeout(livePreviewTimer.current)
     livePreviewTimer.current = setTimeout(() => {

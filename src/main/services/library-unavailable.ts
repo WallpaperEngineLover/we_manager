@@ -22,8 +22,7 @@ export async function checkUnavailableWallpapers(all = false): Promise<{
   changed: boolean
   failed: boolean
 }> {
-  if (!isSteamRunning()) return { checked: 0, unavailable: 0, changed: false, failed: true }
-  if (!all && Date.now() - unavailableFailedAt < UNAVAILABLE_RETRY_AFTER_FAILURE_MS) {
+  if (!isSteamRunning() || (!all && Date.now() - unavailableFailedAt < UNAVAILABLE_RETRY_AFTER_FAILURE_MS)) {
     return { checked: 0, unavailable: 0, changed: false, failed: true }
   }
 

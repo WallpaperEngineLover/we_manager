@@ -4,6 +4,7 @@ import FolderPlaylistsDialog from '../playlist/FolderPlaylistsDialog'
 import { useFolderPlaylists } from '../../hooks/queries'
 import { t } from '../../i18n'
 import type { ConfigImport } from './useConfigImport'
+import { SectionTitle } from './SettingsCard'
 
 interface Props {
   configImport: ConfigImport
@@ -16,12 +17,7 @@ export default function ConfigImportSection({ configImport }: Props) {
 
   return (
     <div>
-      <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">
-        {t('settings.weConfig')}
-      </label>
-      <p className="mt-1 text-xs text-gray-600">
-        {t('settings.weConfigHint')}
-      </p>
+      <SectionTitle title={t('settings.weConfig')} hint={t('settings.weConfigHint')} />
       <div className="mt-3 flex flex-wrap gap-2">
         <button
           onClick={() => void handleImportConfig()}

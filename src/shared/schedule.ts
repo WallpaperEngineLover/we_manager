@@ -1,3 +1,4 @@
+import { clamp } from './math'
 import type { ScheduleRule } from './types'
 
 export function parseTime(time: string): { hours: number; minutes: number } | null {
@@ -7,6 +8,20 @@ export function parseTime(time: string): { hours: number; minutes: number } | nu
   const minutes = Number(m[2])
   if (hours > 23 || minutes > 59) return null
   return { hours, minutes }
+}
+
+export function minuteOfDay(now: Date): number {
+  return now.getHours() * 60 + now.getMinutes()
+}
+
+export function minutesOf(time: string): number | undefined {
+  const parsed = parseTime(time)
+  return parsed ? parsed.hours * 60 + parsed.minutes : undefined
+}
+
+export function formatMinute(minute: number): string {
+  const clamped = clamp(Math.round(minute), 0, 1439)
+  return `${String(Math.floor(clamped / 60)).padStart(2, '0')}:${String(clamped % 60).padStart(2, '0')}`
 }
 
 export function fireTimesBetween(rule: ScheduleRule, from: Date, to: Date): Date[] {

@@ -1,11 +1,12 @@
 import { LayoutGrid, Power } from 'lucide-react'
-import Toggle from '../common/Toggle'
 import ToggleRow from '../common/ToggleRow'
 import CopyField from '../common/CopyField'
+import { usePlaylists } from '../../hooks/queries'
 import { t } from '../../i18n'
 import UpdateSettings from './UpdateSettings'
 import LanSyncSettings from './LanSyncSettings'
 import HotkeySettings from './HotkeySettings'
+import { SectionTitle, textInputClass } from './SettingsCard'
 import type { SystemSettings } from './useSystemSettings'
 
 interface Props {
@@ -14,28 +15,22 @@ interface Props {
 
 export default function SystemPanel({ system }: Props) {
   const {
-    trayEnabled,
+    tray,
     autostartSupported,
     autostartCompositorLine,
     autostartEnabled,
     autostartMinimized,
     autostartPlaylistId,
-    playlists,
-    handleTrayToggle,
     saveAutostart
   } = system
+  const playlists = usePlaylists()
 
   return (
     <div className="settings-sections max-w-lg">
       <div>
-        <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">
-          {t('settings.trayStartup')}
-        </label>
-        <p className="mt-1 text-xs text-gray-600">
-          {t('settings.trayStartupHint')}
-        </p>
+        <SectionTitle title={t('settings.trayStartup')} hint={t('settings.trayStartupHint')} />
 
-        <ToggleRow on={trayEnabled} onToggle={() => void handleTrayToggle()}>
+        <ToggleRow on={tray.on} onToggle={() => void tray.toggle()}>
           <span className="flex items-center gap-2 text-sm text-gray-300">
             <LayoutGrid size={16} />
             {t('settings.trayEnable')}
@@ -63,24 +58,24 @@ export default function SystemPanel({ system }: Props) {
             </div>
           )}
 
-          <label className="flex items-center gap-3 cursor-pointer pl-12">
-            <Toggle
-              on={autostartMinimized}
-              onClick={() => void saveAutostart({ minimized: !autostartMinimized })}
-              disabled={!trayEnabled || !autostartEnabled}
-            />
+          <ToggleRow
+            on={autostartMinimized}
+            onToggle={() => void saveAutostart({ minimized: !autostartMinimized })}
+            disabled={!tray.on || !autostartEnabled}
+            margin="pl-12"
+          >
             <span className="text-sm text-gray-300">
               {t('settings.startMinimized')}
-              {!trayEnabled && <span className="text-gray-600"> {t('settings.enableTrayFirst')}</span>}
+              {!tray.on && <span className="text-gray-600"> {t('settings.enableTrayFirst')}</span>}
             </span>
-          </label>
+          </ToggleRow>
 
           <div className="pl-12">
             <label className="block text-xs text-gray-400 mb-1">{t('settings.autoplay')}</label>
             <select
               value={autostartPlaylistId ?? ''}
               onChange={(e) => void saveAutostart({ playlistId: e.target.value || null })}
-              className="w-56 rounded-lg bg-fg/5 px-3 py-2 text-sm text-gray-200 outline-none focus:ring-1 focus:ring-accent-500"
+              className={`w-56 ${textInputClass}`}
             >
               <option value="">{t('settings.none')}</option>
               {playlists.map((p) => (

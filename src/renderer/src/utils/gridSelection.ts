@@ -48,7 +48,6 @@ export function marqueeRectOf(marquee: Marquee): MarqueeRect {
   }
 }
 
-/** A drag shorter than this in both directions is a click, not a selection */
 export function isMarqueeClick(rect: MarqueeRect): boolean {
   return rect.width < 5 && rect.height < 5
 }

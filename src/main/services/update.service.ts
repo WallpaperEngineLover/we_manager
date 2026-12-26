@@ -16,6 +16,7 @@ import type {
   UpdateTarget
 } from '@shared/types'
 import { isFlatpak } from '../utils/flatpak'
+import { resolveLinks } from '../utils/fsutil'
 import { download, fetchLatestRelease, fetchReleaseByTag, fetchReleases, isVersionTag, verifyAsset, type GithubRelease } from '../utils/github'
 import { owningPackage, packageVersion } from '../utils/packages'
 import { isCommandAvailable, runningAppImage } from '../utils/platform'
@@ -85,8 +86,7 @@ function evaluateEngine(): void {
   let install: EngineInstallKind = 'build'
   let version: string | null = status.version ?? null
   let managedBy: string | undefined
-  let real = status.path
-  try { real = fs.realpathSync(status.path) } catch { }
+  const real = resolveLinks(status.path)
 
   if (status.version) {
     install = 'prebuilt'
@@ -146,29 +146,22 @@ export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
   push()
   const errors: string[] = []
   const done: UpdateChecks = { app: false, engine: false }
+  const latest = async (target: UpdateTarget, repo: string, known: GithubRelease | null): Promise<GithubRelease | null> => {
+    try {
+      const release = await fetchLatestRelease(repo)
+      done[target] = true
+      return release
+    } catch (err) {
+      errors.push((err as Error).message)
+      return known
+    }
+  }
   try {
-    if (checks.app) {
-      try {
-        appRelease = await fetchLatestRelease(APP_RELEASE_REPO)
-        done.app = true
-      } catch (err) {
-        errors.push((err as Error).message)
-      }
-    } else {
-      appRelease = null
-    }
-    if (checks.engine && !isFlatpak()) {
-      try {
-        engineRelease = await fetchLatestRelease(LWE_RELEASE_REPO)
-        done.engine = true
-      } catch (err) {
-        errors.push((err as Error).message)
-      }
-    } else {
-      engineRelease = null
-    }
+    appRelease = checks.app ? await latest('app', APP_RELEASE_REPO, appRelease) : null
+    engineRelease = checks.engine && !isFlatpak() ? await latest('engine', LWE_RELEASE_REPO, engineRelease) : null
     evaluateEngine()
-    checkedAt = Date.now()
+    // a failed one is tried again at the next tick, the first can come before the network is up
+    if (errors.length === 0) checkedAt = Date.now()
     checked = done
   } finally {
     checking = false
@@ -314,10 +307,9 @@ function checkDue(): boolean {
 }
 
 export function initUpdates(): void {
-  setTimeout(() => {
+  const tick = (): void => {
     if (checkDue()) void checkForUpdates()
-  }, FIRST_CHECK_DELAY_MS)
-  setInterval(() => {
-    if (checkDue()) void checkForUpdates()
-  }, TICK_MS)
+  }
+  setTimeout(tick, FIRST_CHECK_DELAY_MS)
+  setInterval(tick, TICK_MS)
 }

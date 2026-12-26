@@ -94,7 +94,6 @@ export function cutRanges(cut: { start: number; end: number; more?: CutRange[] }
   return [{ start: cut.start, end: cut.end }, ...(cut.more ?? [])]
 }
 
-/** ranges to keep must lie inside the video, be longer than nothing and follow each other without overlapping */
 export function cutRangesProblem(ranges: CutRange[], duration: number): 'range' | 'order' | null {
   if (ranges.length === 0) return 'range'
   for (const r of ranges) {
@@ -214,7 +213,6 @@ export function colorsMatch(a: FrameColor, b: FrameColor, tolerance = 40): boole
 
 export type ScaleTarget = 'none' | '4k' | '1440p' | '1080p' | '720p'
 
-/** the largest size a "downscale to" default can name, nothing here is ever bigger than 4K */
 export const SCALE_TARGETS: Record<Exclude<ScaleTarget, 'none'>, { width: number; height: number; label: string }> = {
   '4k': { width: 3840, height: 2160, label: '4K' },
   '1440p': { width: 2560, height: 1440, label: '1440p' },

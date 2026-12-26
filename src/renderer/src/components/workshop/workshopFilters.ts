@@ -68,22 +68,22 @@ export function loadPublishedRange(stored: unknown): PublishedRange {
 
 const seconds = (date: Date) => Math.floor(date.getTime() / 1000)
 
-// unix seconds for Steam's created date range; the end date counts as a whole day
-export function publishedRangeSeconds(
-  range: PublishedRange,
-  now = new Date()
-): { start?: number; end?: number } | null {
+const endOfDay = (date: Date) => seconds(new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1)) - 1
+
+// unix seconds for Steam's created date range; the end date counts as a whole day.
+// Both ends are always sent: an open end (u32 max) made every query fail with a generic Steam error.
+export function publishedRangeSeconds(range: PublishedRange, now = new Date()): { start: number; end: number } | null {
   if (range === 'any') return null
   if (typeof range === 'number') {
     const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (range - 1))
-    return { start: seconds(start) }
+    return { start: seconds(start), end: endOfDay(now) }
   }
   const from = parseIsoDate(range.from)
   const to = parseIsoDate(range.to)
   if (!from && !to) return null
   return {
-    start: from ? seconds(from) : undefined,
-    end: to ? seconds(new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1)) - 1 : undefined
+    start: from ? seconds(from) : 0,
+    end: endOfDay(to ?? now)
   }
 }
 
@@ -91,13 +91,13 @@ export const SOURCES: WorkshopSource[] = ['all', 'subscribed', 'friendsFavorites
 const STORAGE_VERSION = 3
 
 export const ALL_TAGS = {
-  types: WE_TYPES.map((i) => i.tag),
-  assetTypes: WE_ASSET_TYPES.map((i) => i.tag),
-  assetGenres: WE_ASSET_GENRES.map((i) => i.tag),
-  scriptTypes: WE_SCRIPT_TYPES.map((i) => i.tag),
-  ageRatings: WE_AGE_RATINGS.map((i) => i.tag),
+  types: WE_TYPES,
+  assetTypes: WE_ASSET_TYPES,
+  assetGenres: WE_ASSET_GENRES,
+  scriptTypes: WE_SCRIPT_TYPES,
+  ageRatings: WE_AGE_RATINGS,
   resolutions: ALL_RESOLUTION_TAGS,
-  genres: WE_GENRES.map((i) => i.tag)
+  genres: WE_GENRES
 }
 export type TagCategory = keyof typeof ALL_TAGS
 export const TAG_CATEGORIES = Object.keys(ALL_TAGS) as TagCategory[]

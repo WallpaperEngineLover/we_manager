@@ -1,12 +1,14 @@
 import * as net from 'net'
 import type { Playlist } from '@shared/types'
-import { LAN_SYNC_PROTOCOL, LineReader, encodeLine, type LanMessage, type LanPlaybackSnapshot } from '@shared/lanSync'
+import { LAN_SYNC_PROTOCOL, LineReader, encodeLine, type LanCommand, type LanMessage, type LanPlaybackSnapshot, type LanVideoPosition } from '@shared/lanSync'
 
 interface LanServerOptions {
   port: number
   secret: string
   playlists: () => Playlist[]
   playback: () => LanPlaybackSnapshot
+  position?: () => LanVideoPosition | null
+  onCommand?: (command: LanCommand) => void
   onClientCount: (count: number) => void
   helloTimeoutMs?: number
 }
@@ -24,7 +26,7 @@ interface Peer {
 }
 
 const HELLO_TIMEOUT_MS = 10000
-// a server only ever reads hello lines, so a peer that has not said one yet cannot make it hold much
+// a server only ever reads hello and command lines, so a peer that has not said one yet cannot make it hold much
 const SERVER_LINE_CHARS = 64 * 1024
 const MAX_PEERS = 64
 // a server that went away without closing (power cut, cable) is noticed by TCP keepalive probes
@@ -59,7 +61,11 @@ export function startLanServer(options: LanServerOptions): Promise<LanServer> {
   }
 
   function handle(peer: Peer, message: LanMessage): void {
-    if (message.type !== 'hello' || peer.authed) return
+    if (peer.authed) {
+      if (message.type === 'command') options.onCommand?.(message.command)
+      return
+    }
+    if (message.type !== 'hello') return
     if (message.protocol !== LAN_SYNC_PROTOCOL) return refuse(peer, 'protocol')
     if (message.secret !== options.secret) return refuse(peer, 'secret')
     peer.authed = true
@@ -67,7 +73,9 @@ export function startLanServer(options: LanServerOptions): Promise<LanServer> {
     write(peer.socket, {
       type: 'welcome',
       playlists: options.playlists(),
-      playback: options.playback()
+      playback: options.playback(),
+      position: options.position?.() ?? undefined,
+      commands: options.onCommand !== undefined
     })
     options.onClientCount(authedCount())
   }
@@ -139,6 +147,7 @@ interface LanClientOptions {
 }
 
 export interface LanClient {
+  send(message: LanMessage): void
   close(): void
 }
 
@@ -183,6 +192,9 @@ export function connectLanClient(options: LanClientOptions): LanClient {
   socket.on('close', () => finish('closed'))
 
   return {
+    send(message) {
+      write(socket, message)
+    },
     close() {
       if (!closed) release()
     }

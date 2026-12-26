@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   stuck: new Set<string>(),
   downloaded: [] as string[],
   details: new Map<string, { authorSteamId: string; tags: string[]; timeUpdated?: number }>(),
+  whileAskingSteam: null as (() => void) | null,
   backupHolds: true,
   hashed: [] as string[],
   revalidated: [] as string[],
@@ -46,7 +47,10 @@ vi.mock('./backup.service', () => ({
   }
 }))
 vi.mock('./workshop.service', () => ({
-  getWorkshopDetails: async () => h.details,
+  getWorkshopDetails: async () => {
+    h.whileAskingSteam?.()
+    return h.details
+  },
   getUnavailableWorkshopItems: async () => new Set<string>()
 }))
 vi.mock('../utils/videoDurationCache', () => ({
@@ -135,6 +139,7 @@ beforeEach(() => {
   h.stuck = new Set()
   h.downloaded = []
   h.details = new Map()
+  h.whileAskingSteam = null
   h.backupHolds = true
   h.hashed = []
   h.revalidated = []
@@ -194,12 +199,76 @@ describe('scanLibrary workshop folders', () => {
     expect(stored()['300'].downloading).toBe(true)
   })
 
+  it('forgets a failed download once the folder is complete, also while Steam is closed', async () => {
+    const dir = makeItem(h.workshop, '300')
+    h.data.wallpapers = { '300': entry('300', { downloading: false, downloadFailed: true, previewLocal: path.join(dir, 'preview.jpg'), volumeOverride: 30 }) }
+    const { scanLibrary } = await boot()
+    await scanLibrary()
+    expect(stored()['300'].downloadFailed).toBeFalsy()
+    expect(stored()['300'].volumeOverride).toBe(30)
+  })
+
   it('drops workshop entries whose folder is gone and not subscribed', async () => {
     h.data.wallpapers = { '400': entry('400'), '401': entry('401', { source: 'backup' }) }
     const { scanLibrary } = await boot()
     const result = await scanLibrary()
     expect(result.removed).toBe(1)
     expect(Object.keys(stored())).toEqual(['401'])
+  })
+
+  it('keeps a backed up wallpaper as its backup when its folder is gone while Steam is closed', async () => {
+    const backupDir = backupFolder('400')
+    h.data.wallpapers = { '400': entry('400', { backedUp: true, backupDir, volumeOverride: 30 }) }
+    const { scanLibrary } = await boot()
+    expect((await scanLibrary()).removed).toBe(0)
+    expect(stored()['400']).toMatchObject({ source: 'backup', localPath: backupDir, subscribed: false, volumeOverride: 30 })
+  })
+
+  it('keeps what changed in the library while the scan was waiting', async () => {
+    makeItem(h.workshop, '500')
+    makeItem(h.workshop, '501')
+    const lib = await boot()
+    await lib.scanLibrary()
+    h.data.wallpapers = { ...stored(), '502': entry('502') }
+    vi.resetModules()
+    const again = await import('./library.service')
+    h.details.set('500', { authorSteamId: 'a1', tags: ['Mature'], timeUpdated: 9 })
+    h.details.set('501', { authorSteamId: 'a1', tags: ['Mature'], timeUpdated: 9 })
+    h.whileAskingSteam = () => {
+      again.updateWallpaper('500', { volumeOverride: 40, appliedCount: 3 })
+      again.deleteWallpaper('501')
+      again.upsertWallpaper(entry('503'))
+    }
+    const result = await again.scanLibrary()
+    expect(result.removed).toBe(1)
+    expect(Object.keys(stored()).sort()).toEqual(['500', '503'])
+    expect(stored()['500']).toMatchObject({ volumeOverride: 40, appliedCount: 3, updatedAt: 9000, contentRating: 'mature' })
+  })
+
+  it('leaves a wallpaper alone that was moved to another library meanwhile', async () => {
+    const other = path.join(tmp, 'other')
+    fs.mkdirSync(other)
+    h.roots = [other]
+    const dir = makeItem(h.workshop, '504', null)
+    h.data.wallpapers = { '504': entry('504', { subscribed: false }) }
+    const again = await boot()
+    h.whileAskingSteam = () => {
+      const moved = makeItem(other, '504')
+      fs.rmSync(dir, { recursive: true, force: true })
+      again.updateWallpaper('504', { source: 'local', localPath: moved })
+    }
+    await again.scanLibrary()
+    expect(stored()['504']).toMatchObject({ source: 'local', localPath: path.join(other, '504') })
+    expect(stored()['504'].downloading).toBeFalsy()
+  })
+
+  it('does not bring back an entry without a folder that was deleted meanwhile', async () => {
+    makeItem(h.workshop, '505', null)
+    h.data.wallpapers = { '505': entry('505', { localPath: undefined }) }
+    const again = await boot()
+    h.whileAskingSteam = () => { again.deleteWallpaper('505') }
+    await again.scanLibrary()
+    expect(stored()['505']).toBeUndefined()
   })
 
   it('keeps everything when the workshop folder is not mounted', async () => {

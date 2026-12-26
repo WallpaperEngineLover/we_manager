@@ -2,6 +2,7 @@ import { spawn } from 'child_process'
 import * as fs from 'fs'
 import type { ScreenTarget } from '@shared/types'
 import { flatpakInstanceId, hostPidOf, isFlatpak } from '../utils/flatpak'
+import { spawnDetached } from '../utils/spawnDetached'
 import { getFreshProcessOnPathChange } from './config.service'
 import { setTimeout as sleep } from 'timers/promises'
 import { ALL_SCREENS, type LweLaunchOptions, buildLweArgs } from './lwe-args'
@@ -21,6 +22,7 @@ import {
   liveInstance,
   liveInstances,
   noteEngineRenderer,
+  noteShown,
   notifyLaunched,
   persistInstances,
   stopLwe,
@@ -33,6 +35,20 @@ let launchesBlocked = false
 /** The app is quitting: an engine that starts now would outlive the shutdown kill */
 export function blockLaunches(): void {
   launchesBlocked = true
+}
+
+let launchCount = 0
+const latestLaunch = new Map<ScreenTarget, number>()
+
+/** Notes a launch on the screens it covers. The returned check is true once a later one took any of them */
+function noteLaunch(screen: ScreenTarget, options: LweLaunchOptions): () => boolean {
+  const launch = ++launchCount
+  const covers: ScreenTarget[] = options.span ?? [screen]
+  for (const s of covers) latestLaunch.set(s, launch)
+  return () =>
+    [...latestLaunch].some(
+      ([s, latest]) => latest > launch && (s === ALL_SCREENS || screen === ALL_SCREENS || covers.includes(s))
+    )
 }
 
 /** An all-screens engine and per-screen ones would overlap, and so would groups and the screens they cover */
@@ -62,7 +78,7 @@ async function hotswapRunningEngine(
     getFreshProcessOnPathChange()
   )
   // an engine still loading has nothing on screen to keep, it is replaced rather than waited for
-  if (!canHotswap || !isListening(existing!, 'SIGUSR1')) return false
+  if (!canHotswap || existing!.stopping || !isListening(existing!, 'SIGUSR1')) return false
   return hotswapLweSettings(hotswapOptionsFor(wallpaperPath, options), { screens: [screen] })
 }
 
@@ -86,17 +102,22 @@ function recordInstance(inst: LweInstance): void {
   }
 }
 
+function keepNewest(kept: string[], lines: string[], max: number): void {
+  kept.push(...lines)
+  if (kept.length > max) kept.splice(0, kept.length - max)
+}
+
 function collectEngineOutput(inst: LweInstance, stream: 'stdout' | 'stderr') {
   return (chunk: Buffer): void => {
     const msg = chunk.toString('utf8').trim()
     if (!msg) return
     console.log(`[LWE ${stream}]`, msg)
-    inst.log.push(...msg.split('\n'))
-    if (inst.log.length > LOG_LINES_KEPT) inst.log.splice(0, inst.log.length - LOG_LINES_KEPT)
+    const lines = msg.split('\n')
+    keepNewest(inst.log, lines, LOG_LINES_KEPT)
+    keepNewest(inst.history, lines, HISTORY_LINES_KEPT)
     const renderer = /OpenGL renderer: (.+)/.exec(msg)
     if (renderer) noteEngineRenderer(renderer[1])
-    inst.history.push(...msg.split('\n'))
-    if (inst.history.length > HISTORY_LINES_KEPT) inst.history.splice(0, inst.history.length - HISTORY_LINES_KEPT)
+    if (/First frame drawn on|Hotswapping wallpaper to/.test(msg)) noteShown(inst)
   }
 }
 
@@ -104,10 +125,7 @@ function spawnEngine(
   spawnArgs: string[],
   fields: Pick<LweInstance, 'screen' | 'wallpaperPath' | 'launchKey' | 'split' | 'span' | 'controlFile' | 'pauseFile'>
 ): LweInstance {
-  const child = spawn('env', spawnArgs, {
-    stdio: ['ignore', 'pipe', 'pipe'],
-    detached: true
-  })
+  const child = spawnDetached('env', spawnArgs, { stdio: ['ignore', 'pipe', 'pipe'] })
   const inst: LweInstance = {
     ...fields,
     pid: child.pid ?? -1,
@@ -135,13 +153,6 @@ function waitForEngineStart(inst: LweInstance, options: LweLaunchOptions): Promi
   const child = inst.child!
   const screen = inst.screen
   return new Promise((resolve, reject) => {
-    let settled = false
-    const settleOnce = (finish: () => void): void => {
-      if (settled) return
-      settled = true
-      finish()
-    }
-
     child.on('exit', (code, signal) => {
       // the old process's exit can arrive after its replacement registered
       const current = instances.get(screen) === inst
@@ -149,46 +160,47 @@ function waitForEngineStart(inst: LweInstance, options: LweLaunchOptions): Promi
 
       const crashed = isCrash(code, signal)
       const description = signal ? `killed by ${signal}` : `exit code ${code}`
-      settleOnce(() => {
-        if (!crashed) return resolve()
-        const msg = inst.log.length ? inst.log.slice(-3).join('\n') : description
-        reject(new Error(`linux-wallpaperengine failed: ${msg}`))
-      })
+      if (crashed) reject(new Error(`linux-wallpaperengine failed: ${inst.log.length ? inst.log.slice(-3).join('\n') : description}`))
+      else resolve()
 
       if (current && !inst.stopping) emitExit(inst, crashed, description)
     })
 
     child.on('error', (err) => {
       dropInstance(screen, inst)
-      settleOnce(() => { reject(err) })
+      reject(err)
     })
 
     child.unref()
 
     setTimeout(() => {
-      if (settled || instances.get(screen) !== inst || child.exitCode !== null) return
-      settleOnce(() => {
-        notifyLaunched()
-        if (options.xrayMode && options.xrayMode !== 'normal') {
-          void hotswapLweSettings({ xray: options.xrayMode }, { screens: [screen] })
-        }
-        resolve()
-      })
+      if (instances.get(screen) !== inst || child.exitCode !== null) return
+      notifyLaunched()
+      if (options.xrayMode && options.xrayMode !== 'normal') {
+        void hotswapLweSettings({ xray: options.xrayMode }, { screens: [screen] })
+      }
+      resolve()
     }, 2000)
   })
 }
 
-/** Hotswaps the engine on the screen when possible, else restarts it. Resolves once it survived 2s */
+/** Hotswaps the engine on the screen when possible, else restarts it. Resolves once it survived 2s, or without a start
+ *  when a later launch took the screen */
 export async function launchLweAsync(wallpaperPath: string, options: LweLaunchOptions = {}): Promise<void> {
   if (launchesBlocked) throw new Error('WE Manager is quitting')
   const screen = options.screen ?? ALL_SCREENS
   const key = launchKey(options)
+  const superseded = noteLaunch(screen, options)
 
   await stopOverlappingEngines(screen, options)
   if (await hotswapRunningEngine(screen, wallpaperPath, options, key)) return
+  // the switch can wait a second for its turn, the engine that is up by now is a later launch's
+  if (superseded()) return
 
   await stopLwe(screen)
   if (launchesBlocked) throw new Error('WE Manager is quitting')
+  // stopping takes up to 2.5s, a second engine on the screen would run on untracked
+  if (superseded()) return
 
   const binaryPath = getLweBinaryPath()
   const controlFile = supports('controlFile') ? controlFileFor(screen) : null
@@ -263,7 +275,6 @@ export async function captureLweScreenshot(
         throw new Error(`linux-wallpaperengine exited before taking the screenshot${msg ? `: ${msg}` : ''}`)
       }
       // done once the size held still for a poll
-
       const current = fs.existsSync(outPath) ? fs.statSync(outPath).size : -1
       if (current > 0 && current === lastSize) return
       lastSize = current

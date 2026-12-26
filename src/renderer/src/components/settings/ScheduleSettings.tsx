@@ -8,6 +8,7 @@ import { RuleDraftArea, RuleIconButton, RuleRow, reportActionProblem } from './R
 import { TriggerEditor, describeTrigger } from './ScheduleTriggerEditor'
 import { useToast } from '../common/Toast'
 import { t, currentLanguage } from '../../i18n'
+import { SectionTitle } from './SettingsCard'
 
 type Draft = Omit<ScheduleRule, 'id'> & { id?: string }
 
@@ -90,10 +91,7 @@ export default function ScheduleSettings() {
 
   return (
     <div>
-      <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">{t('schedule.title')}</label>
-      <p className="mt-1 text-xs text-gray-600">
-        {t('schedule.description')}
-      </p>
+      <SectionTitle title={t('schedule.title')} hint={t('schedule.description')} />
 
       <div className="mt-3 space-y-1.5">
         {rules.map((rule) => {

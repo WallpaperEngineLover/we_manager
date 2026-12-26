@@ -21,7 +21,6 @@ const signature = (stat: fs.Stats): string => `${stat.ino}:${bornAt(stat)}`
 
 type ImportFolder = (name: string, fullPath: string) => Promise<WallpaperMeta | null>
 
-// the folders that were there before the watcher started, by signature
 async function listExisting(watchPath: string, startedAt: number, known: Map<string, string>): Promise<void> {
   try {
     const folders = (await fs.promises.readdir(watchPath, { withFileTypes: true })).filter((entry) => entry.isDirectory())
@@ -45,7 +44,7 @@ function importDetected(filename: string, fullPath: string, sig: string, known: 
       forget()
       return
     }
-    sendToRenderer(IpcChannels.EVENT_WALLPAPER_IMPORTED, meta)
+    sendToRenderer(IpcChannels.EVENT_LIBRARY_CHANGED)
   }).catch((err: unknown) => {
     forget()
     console.error(`[Watcher] Import of ${filename} failed:`, err)

@@ -33,7 +33,8 @@ export function addUserFonts(files: string[]): { added: string[]; rejected: stri
   for (const file of files) {
     const name = path.basename(file)
     try {
-      if (!isFontFile(name) || !fs.statSync(file).isFile() || fs.statSync(file).size > MAX_FONT_BYTES) {
+      const stat = fs.statSync(file)
+      if (!isFontFile(name) || !stat.isFile() || stat.size > MAX_FONT_BYTES) {
         rejected.push(name)
         continue
       }

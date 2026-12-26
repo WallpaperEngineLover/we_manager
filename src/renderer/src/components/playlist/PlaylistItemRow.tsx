@@ -1,12 +1,13 @@
 import { useState } from 'react'
-import { GripVertical, Trash2, Volume2, Clock, ChevronDown, ChevronUp, Play, Pause } from 'lucide-react'
+import { GripVertical, Trash2, Volume2, Clock, ChevronDown, ChevronUp, MoonStar, Play, Pause } from 'lucide-react'
+import Toggle from '../common/Toggle'
 import clsx from 'clsx'
 import CompatBadge from '../common/CompatBadge'
-import type { PlaylistItem, PlaylistMode, WallpaperMeta } from '@shared/types'
+import { compactInputClass } from '../common/inputClass'
+import type { PlaylistItem, PlaylistMode, WallpaperMeta, PlaylistItemPatch } from '@shared/types'
 import { getPreviewSrc } from '../../utils/preview'
-import { clamp } from '../../utils/math'
 import { t } from '../../i18n'
-import { parseTime } from '@shared/schedule'
+import { formatMinute, minutesOf } from '@shared/schedule'
 
 interface PlaylistItemRowProps {
   item: PlaylistItem
@@ -20,7 +21,7 @@ interface PlaylistItemRowProps {
   onDrop: () => void
   onPlay: () => void
   onRemove: () => void
-  onUpdate: (patch: { volume?: number; durationSec?: number; endMinute?: number }) => void
+  onUpdate: (patch: PlaylistItemPatch) => void
   onContextMenu: (e: React.MouseEvent) => void
   onOpenDetail: () => void
   defaultDurationSec: number
@@ -28,17 +29,7 @@ interface PlaylistItemRowProps {
   defaultVolume: number
   earlierEnd: number
   isLast: boolean
-}
-
-function formatMinute(minute: number): string {
-  const clamped = clamp(Math.round(minute), 0, 1439)
-  return `${String(Math.floor(clamped / 60)).padStart(2, '0')}:${String(clamped % 60).padStart(2, '0')}`
-}
-
-function parseMinute(time: string): number | undefined {
-  const parsed = parseTime(time)
-  const minute = parsed ? parsed.hours * 60 + parsed.minutes : 0
-  return minute > 0 ? minute : undefined
+  dayNight: boolean
 }
 
 export default function PlaylistItemRow({
@@ -60,7 +51,8 @@ export default function PlaylistItemRow({
   mode,
   defaultVolume,
   earlierEnd,
-  isLast
+  isLast,
+  dayNight
 }: PlaylistItemRowProps) {
   const [expanded, setExpanded] = useState(false)
 
@@ -176,9 +168,9 @@ export default function PlaylistItemRow({
                 value={item.durationSec ?? ''}
                 onChange={(e) => {
                   const v = e.target.value.trim()
-                  onUpdate({ durationSec: v === '' ? undefined : Number(v) })
+                  onUpdate({ durationSec: v === '' ? undefined : Math.max(1, Number(v)) })
                 }}
-                className="w-20 rounded bg-fg/5 px-2 py-1 text-gray-200 outline-none focus:ring-1 focus:ring-accent-500"
+                className={`w-20 ${compactInputClass}`}
               />
             </label>
           )}
@@ -190,8 +182,8 @@ export default function PlaylistItemRow({
                 type="time"
                 defaultValue={(item.endMinute ?? 0) > 0 ? formatMinute(item.endMinute ?? 0) : ''}
                 onChange={(e) => {
-                  const minute = parseMinute(e.target.value)
-                  if (minute !== undefined) {
+                  const minute = minutesOf(e.target.value)
+                  if (minute) {
                     onUpdate({ endMinute: minute })
                   } else if (e.target.value === '00:00' && item.endMinute !== undefined) {
                     e.target.value = ''
@@ -201,13 +193,20 @@ export default function PlaylistItemRow({
                 onBlur={(e) => {
                   if (e.target.value === '' && item.endMinute !== undefined) onUpdate({ endMinute: undefined })
                 }}
-                className="rounded bg-fg/5 px-2 py-1 text-gray-200 outline-none focus:ring-1 focus:ring-accent-500"
+                className={compactInputClass}
               />
               {!isLast && earlierEnd > 0 && (item.endMinute ?? 0) > 0 && (item.endMinute ?? 0) <= earlierEnd ? (
                 <span className="text-amber-400">{t('playlist.untilNotLater', { time: formatMinute(earlierEnd) })}</span>
               ) : (
                 <span className="text-gray-600">{t('playlist.untilHint')}</span>
               )}
+            </label>
+          )}
+          {dayNight && (
+            <label className="flex items-center gap-2 text-xs text-gray-400">
+              <Toggle on={!!item.night} onClick={() => { onUpdate({ night: !item.night }) }} />
+              <MoonStar size={12} />
+              {t('playlist.nightItem')}
             </label>
           )}
         </div>

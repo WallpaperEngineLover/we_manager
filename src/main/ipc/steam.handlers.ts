@@ -1,10 +1,10 @@
-import { ipcMain, BrowserWindow } from 'electron'
+import { ipcMain, shell, BrowserWindow } from 'electron'
 import { IpcChannels } from '@shared/ipc-channels'
 import * as steam from '../services/steam.service'
 import * as library from '../services/library.service'
 import { forEachLimit } from '../utils/concurrency'
 import * as verify from '../services/workshop-verify.service'
-import { getSteamIdentity } from '../services/config.service'
+import { getSteamBlocked, getSteamIdentity } from '../services/config.service'
 import { WorkshopLockedError } from '../utils/workshopLockState'
 import * as workshopLock from '../services/workshop-lock.service'
 import type { SubscribedList } from '../services/workshop-lock.service'
@@ -12,6 +12,7 @@ import { t } from '../i18n'
 import { setDependencyInstaller } from '../services/dependency.service'
 import { downloadsRunning, startDownload, subscribeAndDownload } from '../services/steam-download'
 import { notifyWindow } from '../utils/notifyWindow'
+import { workshopPageUrl } from '../utils/urlPolicy'
 import { repairItem, repairing } from '../services/steam-repair'
 import { finishUnsubscribe } from '../services/steam-unsubscribe'
 
@@ -131,41 +132,32 @@ function registerRepairHandlers(win: BrowserWindow): void {
 
 function registerVoteHandlers(): void {
   ipcMain.handle(IpcChannels.STEAM_VOTE, async (_e, itemId: string, voteUp: boolean) => {
-    const confirmed = await steam.voteOnItemAndConfirm(BigInt(itemId), voteUp)
-    return { ok: true, confirmed }
+    await steam.voteOnItemAndConfirm(BigInt(itemId), voteUp)
+    return { ok: true }
   })
 
   ipcMain.handle(IpcChannels.STEAM_FAVORITE, async (_e, itemId: string, add: boolean) => {
-    const confirmed = await steam.setFavorite(BigInt(itemId), add)
-    return { ok: true, confirmed }
+    await steam.setFavorite(BigInt(itemId), add)
+    return { ok: true }
   })
 
   ipcMain.handle(IpcChannels.STEAM_OPEN_WORKSHOP, async (_e, itemId: string) => {
-    await steam.openWorkshopItemOverlay(BigInt(itemId))
+    const id = BigInt(itemId)
+    // the overlay belongs to the client, while that is blocked the page opens in the browser
+    if (getSteamBlocked()) await shell.openExternal(workshopPageUrl(id))
+    else await steam.openWorkshopItemOverlay(id)
     return { ok: true }
   })
 }
 
 function registerLookupHandlers(): void {
-  const noArgument: [string, () => unknown][] = [
-    [IpcChannels.STEAM_IS_RUNNING, () => steam.isSteamRunning()],
-    [IpcChannels.STEAM_GET_VOTED_IDS, () => steam.getVotedUpItemIds()],
-    [IpcChannels.STEAM_GET_DISLIKED_IDS, () => steam.getVotedDownItemIds()],
-    [IpcChannels.STEAM_GET_FAVORITE_IDS, () => steam.getFavoriteItemIds()],
-    [IpcChannels.STEAM_GET_FAVORITE_STATUS, () => steam.getFavoriteStatus()],
-    [IpcChannels.STEAM_GET_FAILED_VOTES, () => steam.getFailedVotes()],
-    [IpcChannels.STEAM_GET_SUBSCRIBED, () => steam.getSubscribedItems()]
-  ]
-  for (const [channel, lookup] of noArgument) ipcMain.handle(channel, () => lookup())
-
-  const byItem: [string, (id: bigint) => unknown][] = [
-    [IpcChannels.STEAM_CHECK_VOTE, (id) => steam.refreshItemVote(id)],
-    [IpcChannels.STEAM_DOWNLOAD_INFO, (id) => steam.getDownloadInfo(id)],
-    [IpcChannels.STEAM_ITEM_STATE, (id) => steam.getItemState(id)],
-    [IpcChannels.STEAM_INSTALL_INFO, (id) => steam.getInstallInfo(id)]
-  ]
-  for (const [channel, lookup] of byItem) ipcMain.handle(channel, (_e, itemId: string) => lookup(BigInt(itemId)))
-
+  ipcMain.handle(IpcChannels.STEAM_IS_RUNNING, () => steam.isSteamRunning())
+  ipcMain.handle(IpcChannels.STEAM_GET_VOTED_IDS, () => steam.getVotedUpItemIds())
+  ipcMain.handle(IpcChannels.STEAM_GET_DISLIKED_IDS, () => steam.getVotedDownItemIds())
+  ipcMain.handle(IpcChannels.STEAM_GET_FAVORITE_IDS, () => steam.getFavoriteItemIds())
+  ipcMain.handle(IpcChannels.STEAM_GET_FAVORITE_STATUS, () => steam.getFavoriteStatus())
+  ipcMain.handle(IpcChannels.STEAM_GET_FAILED_VOTES, () => steam.getFailedVotes())
+  ipcMain.handle(IpcChannels.STEAM_CHECK_VOTE, (_e, itemId: string) => steam.refreshItemVote(BigInt(itemId)))
   ipcMain.handle(IpcChannels.STEAM_GET_AUTHOR_INFO, (_e, steamId: string) => steam.getAuthorInfo(steamId))
 }
 

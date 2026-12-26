@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import type { AppConfigSnapshot as AppConfig, EditorStatus, LweStatus, LwePrebuiltTarget, LinuxDistro } from '@shared/types'
-import { useLweInstallProgress } from '../../hooks/queries'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import type { AppConfigSnapshot as AppConfig, EditorStatus, LwePrebuiltTarget, LinuxDistro } from '@shared/types'
+import { lweStatusQuery, useLweInstallProgress } from '../../hooks/queries'
 import { t } from '../../i18n'
 import { useBoolSetting } from '../../hooks/useBoolSetting'
 import { useBusy } from '../../hooks/useBusy'
 import { useTransientFlag } from '../../hooks/useTransientFlag'
 
 export function useLweSettings() {
-  const [lweStatus, setLweStatus] = useState<LweStatus | null>(null)
+  const queryClient = useQueryClient()
+  const { data: lweStatus = null } = useQuery({ ...lweStatusQuery, staleTime: 0 })
   const [editorStatus, setEditorStatus] = useState<EditorStatus | null>(null)
   const [editorMsg, setEditorMsg] = useState<string | null>(null)
   const [lweRepoUrl, setLweRepoUrl] = useState('')
@@ -53,7 +54,6 @@ export function useLweSettings() {
   }
 
   useEffect(() => {
-    window.electronAPI.lwe.status().then(setLweStatus).catch(console.error)
     window.electronAPI.editor.status().then(setEditorStatus).catch(console.error)
     window.electronAPI.lwe.detectDistro().then(setDistro).catch(console.error)
     window.electronAPI.lwe.prebuiltTarget().then(setPrebuiltTarget).catch(console.error)
@@ -61,7 +61,6 @@ export function useLweSettings() {
 
   useEffect(() => {
     if (lweProgress?.stage === 'done' || lweProgress?.stage === 'error') {
-      window.electronAPI.lwe.status().then(setLweStatus).catch(console.error)
       window.electronAPI.editor.status().then(setEditorStatus).catch(console.error)
     }
   }, [lweProgress])
@@ -82,9 +81,13 @@ export function useLweSettings() {
     )
   }
 
-  async function handleSaveRepo() {
+  async function saveRepo() {
     await window.electronAPI.config.setLweRepo(lweRepoUrl.trim() || null, lweRepoBranch.trim() || null)
     await window.electronAPI.config.setLweCmakeArgs(lweCmakeArgs.trim() || null)
+  }
+
+  async function handleSaveRepo() {
+    await saveRepo()
     flashRepoSaved()
   }
 
@@ -92,8 +95,7 @@ export function useLweSettings() {
     return runLweInstall(
       { stage: 'cloning', message: t('lwe.startingInstall'), percentage: 0 },
       async () => {
-        await window.electronAPI.config.setLweRepo(lweRepoUrl.trim() || null, lweRepoBranch.trim() || null)
-        await window.electronAPI.config.setLweCmakeArgs(lweCmakeArgs.trim() || null)
+        await saveRepo()
         await window.electronAPI.lwe.install()
       },
       'lwe.installFailed'
@@ -115,7 +117,7 @@ export function useLweSettings() {
       try {
         const result = await window.electronAPI.lwe.uninstall()
         setUninstallMsg(result.message)
-        window.electronAPI.lwe.status().then(setLweStatus).catch(console.error)
+        void queryClient.invalidateQueries({ queryKey: lweStatusQuery.queryKey })
       } catch (err) {
         setUninstallMsg(t('lwe.uninstallFailed', { error: (err as Error).message }))
       }
@@ -162,7 +164,6 @@ export function useLweSettings() {
     distro,
     libnodeNeeded,
     prebuiltTarget,
-    showSourceBuild,
     setShowSourceBuild,
     engineManaged,
     sourceBuildVisible,

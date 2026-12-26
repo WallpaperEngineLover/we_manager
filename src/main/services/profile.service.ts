@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto'
 import type { Profile, ScreenAction, ScreenTarget } from '@shared/types'
 import { openStore } from '../utils/safeStore'
+import { upsertById } from '../utils/collections'
 import { getWallpaper } from './library.service'
 import { getPlaybackStates } from './playlist-player.service'
 import { getDisplayTargets } from './display.service'
@@ -25,11 +26,7 @@ export function getProfile(id: string): Profile | undefined {
 
 export function saveProfile(profile: Omit<Profile, 'id'> & { id?: string }): Profile {
   const saved: Profile = { ...profile, id: profile.id ?? randomUUID() }
-  const profiles = getProfiles()
-  const index = profiles.findIndex((p) => p.id === saved.id)
-  if (index === -1) profiles.push(saved)
-  else profiles[index] = saved
-  store.set('profiles', profiles)
+  store.set('profiles', upsertById(getProfiles(), saved))
   return saved
 }
 

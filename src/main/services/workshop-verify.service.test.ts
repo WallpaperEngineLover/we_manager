@@ -123,7 +123,6 @@ describe('checkItem', () => {
 
     fs.writeFileSync(pj, JSON.stringify({ type: 'scene', dependency: 99 }))
     expect((await verify.checkItem(wallpaper('1'))).problem).toBe('missingDependency')
-    expect(verify.presetDependency({ dependency: 99 })).toBe('99')
 
     fs.mkdirSync(path.join(path.dirname(dir), '99'), { recursive: true })
     fs.writeFileSync(path.join(path.dirname(dir), '99', 'project.json'), '{}')

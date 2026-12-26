@@ -1,6 +1,7 @@
 import { Save, Download, Loader2, Package } from 'lucide-react'
 import type { LinuxDistro } from '@shared/types'
 import { t } from '../../i18n'
+import { textInputClass } from './SettingsCard'
 import type { LweSettings } from './useLweSettings'
 
 const DISTRO_LABELS: Record<LinuxDistro, string> = {
@@ -11,7 +12,6 @@ const DISTRO_LABELS: Record<LinuxDistro, string> = {
   unknown: 'Unknown'
 }
 
-const TEXT_INPUT = 'rounded-lg bg-fg/5 px-3 py-2 text-sm text-gray-200 outline-none focus:ring-1 focus:ring-accent-500'
 const SECONDARY_BUTTON = 'flex items-center gap-2 rounded-lg bg-fg/5 px-4 py-2 text-sm text-gray-300 hover:bg-fg/10 disabled:opacity-50'
 
 export default function LweSourceBuild({ lwe }: { lwe: LweSettings }) {
@@ -52,7 +52,7 @@ export default function LweSourceBuild({ lwe }: { lwe: LweSettings }) {
         value={lweRepoUrl}
         onChange={edit(setLweRepoUrl)}
         placeholder={defaultLweRepo}
-        className={`w-full ${TEXT_INPUT}`}
+        className={`w-full ${textInputClass}`}
       />
       <div className="flex gap-2 items-center">
         <input
@@ -60,7 +60,7 @@ export default function LweSourceBuild({ lwe }: { lwe: LweSettings }) {
           value={lweRepoBranch}
           onChange={edit(setLweRepoBranch)}
           placeholder={t('settings.branchPlaceholder')}
-          className={`w-44 ${TEXT_INPUT}`}
+          className={`w-44 ${textInputClass}`}
         />
         <button onClick={() => void handleSaveRepo()} className={SECONDARY_BUTTON}>
           <Save size={14} />
@@ -74,7 +74,7 @@ export default function LweSourceBuild({ lwe }: { lwe: LweSettings }) {
         value={lweCmakeArgs}
         onChange={edit(setLweCmakeArgs)}
         placeholder="-DDISABLE_KDE_FEATURES=ON"
-        className={`w-full ${TEXT_INPUT} font-mono`}
+        className={`w-full ${textInputClass} font-mono`}
       />
 
       {knownDistro && (

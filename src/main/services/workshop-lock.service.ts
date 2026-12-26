@@ -35,8 +35,7 @@ const SUPPORTED = process.platform !== 'win32' && process.getuid?.() !== 0
 let lockedPath: string | null = null
 let busy = false
 let error: string | null = null
-let pending: WorkshopLockPending[] = []
-const dismissed = new Set<string>()
+let pending: (WorkshopLockPending & { dismissed?: true })[] = []
 let resume: ResumeHandlers | null = null
 
 let baseline: { missing: Set<string>; leftover: Set<string> } | null = null
@@ -51,7 +50,7 @@ export function getWorkshopLockState(): WorkshopLockState {
     busy,
     path: lockedPath ?? getWorkshopPath(),
     error,
-    pending: pending.filter((p) => !dismissed.has(p.id))
+    pending: pending.filter((p) => !p.dismissed)
   }
 }
 
@@ -171,7 +170,7 @@ const MAX_REPLAY_ATTEMPTS = 3
 
 let unfinished: { item: WorkshopLockPending; attempts: number }[] = []
 
-async function replay(items: { item: WorkshopLockPending; attempts: number }[]): Promise<boolean> {
+async function replay(items: { item: WorkshopLockPending; attempts: number }[], when: string): Promise<void> {
   let rescan = false
   let list: Promise<string[]> | undefined
   const subscribed: SubscribedList = () => (list ??= getSubscribedItems())
@@ -190,7 +189,7 @@ async function replay(items: { item: WorkshopLockPending; attempts: number }[]):
       }
     }
   }
-  return rescan
+  if (rescan) await resume?.rescan?.().catch((err: unknown) => { console.warn(`[WorkshopLock] Scan after ${when} failed:`, err) })
 }
 
 export function retryUnfinished(): Promise<void> {
@@ -198,8 +197,7 @@ export function retryUnfinished(): Promise<void> {
     if (unfinished.length === 0 || lockedPath || busy || !isSteamRunning()) return
     const items = unfinished
     unfinished = []
-    const rescan = await replay(items)
-    if (rescan) await resume?.rescan?.().catch((err: unknown) => { console.warn('[WorkshopLock] Scan after retrying failed:', err) })
+    await replay(items, 'retrying')
     sendToRenderer(IpcChannels.EVENT_LIBRARY_CHANGED)
   })
 }
@@ -207,10 +205,8 @@ export function retryUnfinished(): Promise<void> {
 async function carryOutPending(): Promise<void> {
   const waiting = pending
   pending = []
-  dismissed.clear()
   emit()
-  const rescan = await replay(waiting.map((item) => ({ item, attempts: 0 })))
-  if (rescan) await resume?.rescan?.().catch((err: unknown) => { console.warn('[WorkshopLock] Scan after unlocking failed:', err) })
+  await replay(waiting.map((item) => ({ item, attempts: 0 })), 'unlocking')
   if (waiting.length > 0) sendToRenderer(IpcChannels.EVENT_LIBRARY_CHANGED)
 }
 
@@ -255,7 +251,7 @@ export function setLockEnabled(enabled: boolean): Promise<WorkshopLockState> {
 }
 
 export function dismissPending(id?: string): WorkshopLockState {
-  for (const p of pending) if (!id || p.id === id) dismissed.add(p.id)
+  for (const p of pending) if (!id || p.id === id) p.dismissed = true
   emit()
   return getWorkshopLockState()
 }
@@ -290,8 +286,6 @@ export function reportBlocked(kind: WorkshopLockKind, itemId: string, origin: 'a
   // the opposite change cancels the waiting one, replaying both in order would undo the later one
   const opposite = kind === 'subscribe' ? `unsubscribe:${itemId}` : kind === 'unsubscribe' ? `subscribe:${itemId}` : null
   pending = [...pending.filter((p) => p.id !== id && p.id !== opposite), entry]
-  dismissed.delete(id)
-  if (opposite) dismissed.delete(opposite)
   if (kind === 'subscribe') baseline?.missing.add(itemId)
   if (kind === 'unsubscribe') baseline?.leftover.add(itemId)
   emitSoon()
@@ -301,7 +295,6 @@ export function dropBlocked(kind: WorkshopLockKind, itemId: string): void {
   const id = `${kind}:${itemId}`
   if (!pending.some((p) => p.id === id)) return
   pending = pending.filter((p) => p.id !== id)
-  dismissed.delete(id)
   emitSoon()
 }
 
@@ -331,7 +324,6 @@ export async function checkSteamChanges(): Promise<void> {
   )
   if (undone.length > 0) {
     pending = pending.filter((p) => !undone.includes(p))
-    for (const p of undone) dismissed.delete(p.id)
     emitSoon()
   }
   if (!before) return

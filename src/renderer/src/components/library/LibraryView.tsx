@@ -1,12 +1,14 @@
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useCallback, useMemo } from 'react'
 import DetailSidebar from '../common/DetailSidebar'
 import { usePreviewSize } from '../../hooks/usePreviewSize'
 import { usePersistentState } from '../../hooks/usePersistentState'
 import { useCardBadges, useCardBorders, useCardSteamState } from '../../hooks/useCardBorders'
 import { useConfig, useLweInstalled } from '../../hooks/queries'
 import { useApplyWallpaper, useSubscribe, useUnsubscribe } from '../../hooks/useWallpaperActions'
+import { useDoubleClick } from '../../hooks/useDoubleClick'
+import { useScrollTopOnChange } from '../../hooks/useScrollTopOnChange'
 import { useSelectableGrid } from '../../hooks/useSelectableGrid'
-import { detailSidebarProps } from '../../utils/wallpaper'
+import { detailSidebarProps, isPlayable } from '../../utils/wallpaper'
 import FolderPanel from './FolderPanel'
 import LibraryFilterPanel from './LibraryFilterPanel'
 import LibraryGrid from './LibraryGrid'
@@ -59,24 +61,26 @@ export default function LibraryView({ onBrowseCreator }: LibraryViewProps) {
   const { wallpapers, page } = paging
 
   const wallpaperIds = useMemo(() => wallpapers.map((w) => w.id), [wallpapers])
+  const { noteClick, onClickCapture } = useDoubleClick((id) => {
+    const wallpaper = wallpapers.find((w) => w.id === id)
+    if (lweInstalled && wallpaper && isPlayable(wallpaper)) void applyWallpaper(id)
+  })
+  const openDetail = useCallback((id: string, e: React.MouseEvent) => {
+    setDetailId(id)
+    noteClick(id, e)
+  }, [noteClick])
   const selection = useSelectableGrid({
     ids: wallpaperIds,
     dataAttr: 'data-wallpaper-id',
-    onOpenDetail: setDetailId
+    onOpenDetail: openDetail
   })
   const { selectedIds, clearSelection, selectForContextMenu, containerProps } = selection
 
-  const firstPage = useRef(page)
-  useEffect(() => {
-    if (firstPage.current === page) return
-    firstPage.current = page
-    containerProps.ref.current?.scrollTo({ top: 0 })
-  }, [page, containerProps.ref])
+  useScrollTopOnChange(containerProps.ref, page)
 
   const { currentPlaylistId, currentPlaylistItemIds } = useCurrentPlaylist(selectedIds)
-  const jobs = useLibraryJobs({ wallpapers, selectedIds, unavailableNotBackedUp: items.unavailableNotBackedUp })
+  const jobs = useLibraryJobs({ wallpapers: items.allWallpapersForView, selectedIds, unavailableNotBackedUp: items.unavailableNotBackedUp })
 
-  // dragging a selected card moves the whole selection
   function handleDrop(folderId: string, wallpaperId: string) {
     if (!wallpaperId) return
     void moveToFolder(folderId, selectedIds.has(wallpaperId) ? [...selectedIds] : [wallpaperId])
@@ -93,7 +97,9 @@ export default function LibraryView({ onBrowseCreator }: LibraryViewProps) {
     setCtxMenu({ x: e.clientX, y: e.clientY, ids: selectForContextMenu(wallpaperId) })
   }
 
-  const ctxWallpapers = ctxMenu ? wallpapers.filter((w) => ctxMenu.ids.includes(w.id)) : []
+  // a selection can reach over several pages
+  const chosenFrom = (ids: ReadonlySet<string>) => items.allWallpapersForView.filter((w) => ids.has(w.id))
+  const ctxWallpapers = ctxMenu ? chosenFrom(new Set(ctxMenu.ids)) : []
   const detailWallpaper = detailId ? wallpapers.find((w) => w.id === detailId) : undefined
 
   return (
@@ -114,14 +120,15 @@ export default function LibraryView({ onBrowseCreator }: LibraryViewProps) {
 
       <LibrarySelectionBar
         jobs={jobs}
-        wallpapers={wallpapers}
+        shownCount={wallpapers.length}
+        selected={chosenFrom(selectedIds)}
         selectedIds={selectedIds}
         unavailableNotBackedUp={items.unavailableNotBackedUp}
         unavailableCount={items.unavailableTotal}
         isBackupConfigured={isBackupConfigured}
       />
 
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-1 overflow-hidden" onClickCapture={onClickCapture}>
         {showFilters && <LibraryFilterPanel controls={controls} items={items} />}
 
         {showFolders && (

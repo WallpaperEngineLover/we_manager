@@ -10,27 +10,26 @@ import { exists } from '../utils/fsutil'
 import { isWorkshopLocked } from '../utils/workshopLockState'
 import { notifyWindow } from '../utils/notifyWindow'
 
-let activePolls = 0
 const POLLS_PER_TICK = 6
-// a pending download (item taken down, Steam paused) never ends: it counts as work only while its state or bytes move
-const lastMovement = new Map<number, number>()
-let pollSeq = 0
 const STALLED_AFTER_MS = 2 * 60 * 1000
 
-export function downloadsRunning(): boolean {
-  const now = Date.now()
-  for (const at of lastMovement.values()) if (now - at < STALLED_AFTER_MS) return true
-  return false
-}
-
-interface Seen {
+interface Poll {
   state: number
   percentage: number
   bytes: number
+  movedAt: number
+}
+
+const polls = new Set<Poll>()
+
+// a pending download (item taken down, Steam paused) never ends: it counts as work only while its state or bytes move
+export function downloadsRunning(): boolean {
+  const now = Date.now()
+  return [...polls].some((poll) => now - poll.movedAt < STALLED_AFTER_MS)
 }
 
 // by item state, GetItemDownloadInfo can still answer for a finished item
-async function downloadFinished(win: BrowserWindow, itemId: string, pollId: number, seen: Seen): Promise<boolean> {
+async function downloadFinished(win: BrowserWindow, itemId: string, seen: Poll): Promise<boolean> {
   const id = BigInt(itemId)
   const [state, info] = await Promise.all([
     steam.fetchItemState(id).catch(() => null),
@@ -43,7 +42,7 @@ async function downloadFinished(win: BrowserWindow, itemId: string, pollId: numb
         (info ? `, ${info.bytesDownloaded}/${info.bytesTotal} bytes` : ', no download info')
     )
     seen.state = state
-    lastMovement.set(pollId, Date.now())
+    seen.movedAt = Date.now()
   }
   const busy = (state & (steam.ITEM_STATE_DOWNLOADING | steam.ITEM_STATE_DOWNLOAD_PENDING)) !== 0
   const installed = (state & steam.ITEM_STATE_INSTALLED) !== 0 && (state & steam.ITEM_STATE_NEEDS_UPDATE) === 0 && !busy
@@ -52,12 +51,11 @@ async function downloadFinished(win: BrowserWindow, itemId: string, pollId: numb
   // the watcher may have imported the half-written folder
   const entry = library.getWallpaper(itemId)
   if (entry?.source === 'workshop' && !entry.downloading) library.updateWallpaper(itemId, { downloading: true })
-  if (info && info.bytesDownloaded !== seen.bytes) {
+  // sent for the bytes too: one percent of a big item can take longer than the window waits for a sign of life
+  if (info && (info.bytesDownloaded !== seen.bytes || info.percentage !== seen.percentage)) {
     seen.bytes = info.bytesDownloaded
-    lastMovement.set(pollId, Date.now())
-  }
-  if (info && info.percentage !== seen.percentage) {
     seen.percentage = info.percentage
+    seen.movedAt = Date.now()
     notifyWindow(win, IpcChannels.EVENT_DOWNLOAD_PROGRESS, info)
   }
   return false
@@ -72,31 +70,28 @@ async function importDownloaded(itemId: string): Promise<boolean> {
 }
 
 export function startDownloadPoll(win: BrowserWindow, itemId: string, intervalMs = 1000): Promise<boolean> {
-  const seen: Seen = { state: -1, percentage: -1, bytes: -1 }
+  const seen: Poll = { state: -1, percentage: -1, bytes: -1, movedAt: Date.now() }
   let polling = false
   let tick = 0
-  activePolls++
-  const pollId = ++pollSeq
-  lastMovement.set(pollId, Date.now())
+  polls.add(seen)
 
   return new Promise((resolve) => {
     const timer = setInterval(async () => {
       const stop = (): void => {
         clearInterval(timer)
-        activePolls--
-        lastMovement.delete(pollId)
+        polls.delete(seen)
       }
       if (win.isDestroyed()) {
         stop()
         resolve(false)
         return
       }
-      if (tick++ % Math.ceil(activePolls / POLLS_PER_TICK) !== 0) return
+      if (tick++ % Math.ceil(polls.size / POLLS_PER_TICK) !== 0) return
       if (polling || !steam.isSteamAllowed()) return
       polling = true
       let finished = false
       try {
-        finished = await downloadFinished(win, itemId, pollId, seen)
+        finished = await downloadFinished(win, itemId, seen)
       } finally {
         polling = false
       }

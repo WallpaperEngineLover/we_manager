@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import FontNotice from './FontNotice'
 import { X, Star, User } from 'lucide-react'
+import { useFileQuery, useWallpaperStamp } from '../../hooks/useWallpaperStamp'
 import { isWorkshopId, steamQueryOptions } from '../../utils/steam'
 import { WE_TYPES, WE_AGE_RATINGS, canonicalResolutionTag, resolutionsFromTags } from '../../constants/weFilters'
 import { formatFileSize } from '../../utils/format'
@@ -31,8 +32,8 @@ import { AdvancedScope } from './Advanced'
 import type { ScreenTarget } from '@shared/types'
 import { t, formatNumber, tagLabel } from '../../i18n'
 
-const TYPE_TAGS = new Set(WE_TYPES.map((i) => i.tag))
-const AGE_TAGS = new Set(WE_AGE_RATINGS.map((i) => i.tag))
+const TYPE_TAGS = new Set(WE_TYPES)
+const AGE_TAGS = new Set(WE_AGE_RATINGS)
 
 function StarRating({ upvotes, downvotes }: { upvotes: number; downvotes: number }) {
   const total = upvotes + downvotes
@@ -125,6 +126,7 @@ export default function DetailSidebar({
     queryFn: () => window.electronAPI.library.getOne(id)
   })
   const localPath = libraryMeta?.localPath
+  const stamp = useWallpaperStamp(localPath)
   const previewUrl =
     libraryMeta?.customPreview && !libraryMeta.useOriginalPreview
       ? getPreviewSrc(libraryMeta)
@@ -133,24 +135,22 @@ export default function DetailSidebar({
   const unavailable = !!libraryMeta?.unavailable || item === null
 
   const { targets, perScreen } = useDisplayTargets()
-  const [playScreen, setPlayScreen] = useState<ScreenTarget>('*')
+  const [pickedScreen, setPickedScreen] = useState<ScreenTarget>('*')
+  const playScreen = targets.includes(pickedScreen) ? pickedScreen : '*'
   const assignments = useScreenAssignments().filter((a) => a.wallpaperId === id)
   const currentSpan = assignments.find((a) => a.span)?.span ?? null
   const isActive = assignments.length > 0
 
-  const { data: videoDuration = null } = useQuery({
-    queryKey: ['video-duration', localPath],
-    queryFn: () => window.electronAPI.lwe.videoDuration(localPath!, libraryMeta?.file),
-    enabled: !!localPath && libraryMeta?.type === 'video',
-    staleTime: Infinity,
-    retry: false
-  })
+  const { data: videoDuration = null } = useFileQuery('video-duration', localPath, stamp, libraryMeta?.type === 'video', (path) =>
+    window.electronAPI.lwe.videoDuration(path, libraryMeta?.file)
+  )
 
   const { persistAndMaybeRelaunch, persistOnly, previewLive } = useSidebarPersist({ id, localPath, isActive })
   const scene: SceneSectionProps = {
     id,
     meta: libraryMeta,
     localPath,
+    stamp,
     lweInstalled,
     live: isActive,
     persist: persistAndMaybeRelaunch,
@@ -221,19 +221,11 @@ export default function DetailSidebar({
                 {fileSizeLabel ? `${typeTag ? ' · ' : ''}${fileSizeLabel}` : ''}
               </span>
             )}
-            {genreTags.map((tag) => (
+            {[...genreTags, ...resolutionTags, ...(ageTag ? [ageTag] : [])].map((tag) => (
               <span key={tag} className="whitespace-nowrap rounded bg-fg/5 px-2 py-1 text-xs text-gray-400">
                 {tagLabel(tag)}
               </span>
             ))}
-            {resolutionTags.map((tag) => (
-              <span key={tag} className="whitespace-nowrap rounded bg-fg/5 px-2 py-1 text-xs text-gray-400">
-                {tagLabel(tag)}
-              </span>
-            ))}
-            {ageTag && (
-              <span className="whitespace-nowrap rounded bg-fg/5 px-2 py-1 text-xs text-gray-400">{tagLabel(ageTag)}</span>
-            )}
           </div>
 
           {description && (
@@ -245,7 +237,7 @@ export default function DetailSidebar({
           <EffectsSection {...scene} />
 
           {localPath && lweInstalled && libraryMeta?.type === 'scene' && (
-            <FontNotice wallpaperPath={localPath} revision={libraryMeta.updatedAt} />
+            <FontNotice wallpaperPath={localPath} revision={stamp} />
           )}
 
           <BasicsSection {...scene} />
@@ -323,7 +315,7 @@ export default function DetailSidebar({
             perScreen={perScreen}
             targets={targets}
             playScreen={playScreen}
-            onPlayScreenChange={setPlayScreen}
+            onPlayScreenChange={setPickedScreen}
             currentSpan={currentSpan}
             onPlay={onPlay}
             onSubscribe={onSubscribe}

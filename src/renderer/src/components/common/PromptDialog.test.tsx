@@ -5,8 +5,7 @@ import PromptDialog from './PromptDialog'
 
 function Dialog({ onCancel = vi.fn<() => void>(), disabledFirst = false }: { onCancel?: () => void; disabledFirst?: boolean }) {
   return (
-    <PromptDialog titleId="t" onCancel={onCancel}>
-      <h2 id="t">Title</h2>
+    <PromptDialog title="Title" onCancel={onCancel}>
       <button disabled={disabledFirst}>first</button>
       <button>last</button>
     </PromptDialog>
@@ -17,7 +16,8 @@ describe('PromptDialog', () => {
   it('is a labelled modal dialog and takes the focus', () => {
     render(<Dialog />)
     const dialog = screen.getByRole('dialog')
-    expect(dialog.getAttribute('aria-labelledby')).toBe('t')
+    expect(dialog.getAttribute('aria-labelledby')).toBe(screen.getByText('Title').id)
+    expect(screen.getByText('Title').id).not.toBe('')
     expect(dialog.getAttribute('aria-modal')).toBe('true')
     expect(document.activeElement).toBe(dialog)
   })

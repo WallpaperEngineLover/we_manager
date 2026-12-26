@@ -29,7 +29,7 @@ function requireWallpaper(id: string): WallpaperMeta {
   return wallpaper
 }
 
-function setThumbnail(wallpaper: WallpaperMeta, file: string): WallpaperMeta {
+function setThumbnail(wallpaper: WallpaperMeta, file: string | undefined): WallpaperMeta {
   removeOwnThumbnail(wallpaper)
   updateWallpaper(wallpaper.id, { customPreview: file, useOriginalPreview: false })
   return requireWallpaper(wallpaper.id)
@@ -56,8 +56,5 @@ export function useThumbnailFile(id: string, source: string): WallpaperMeta {
 }
 
 export function deleteThumbnail(id: string): WallpaperMeta {
-  const wallpaper = requireWallpaper(id)
-  removeOwnThumbnail(wallpaper)
-  updateWallpaper(id, { customPreview: undefined, useOriginalPreview: false })
-  return requireWallpaper(id)
+  return setThumbnail(requireWallpaper(id), undefined)
 }

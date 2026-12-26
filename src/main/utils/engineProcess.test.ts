@@ -42,7 +42,7 @@ describe('isLweCommandLine', () => {
 
 const matching = (): number => {
   try {
-    return Number(execFileSync('pgrep', ['-f', '-c', LWE_PROCESS_PATTERN]).toString().trim())
+    return Number(execFileSync('pgrep', ['-P', String(process.pid), '-f', '-c', LWE_PROCESS_PATTERN]).toString().trim())
   } catch {
     return 0
   }

@@ -77,7 +77,7 @@ describe('headless video tools', () => {
       const module = `./${path.basename(key)}`
       const relative = key.startsWith('src/main/utils/') ? `../utils/${path.basename(key)}` : module
       for (const service of files) {
-        const block = new RegExp(`import\\s*\\{([^}]*)\\}\\s*from\\s*'${relative.replace(/[.]/g, '\\.')}'`).exec(service)
+        const block = new RegExp(`import\\s*\\{([^}]*)\\}\\s*from\\s*'${relative.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}'`).exec(service)
         if (!block) continue
         const names = block[1]
           .split(',')

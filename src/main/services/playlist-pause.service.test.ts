@@ -12,11 +12,13 @@ const h = vi.hoisted(() => ({
   players: new Map<string, unknown>(),
   instances: [] as unknown[],
   listening: true,
+  canPause: true,
   signals: [] as string[]
 }))
 
 vi.mock('./config.service', () => ({ getPauseWallpaperWithPlaylist: () => h.enabled }))
 vi.mock('./lwe-args', () => ({ ALL_SCREENS: '*' }))
+vi.mock('./lwe-features', () => ({ supports: () => h.canPause }))
 vi.mock('./lwe-instances', () => ({
   controlFileReachable: () => true,
   coveredScreens: (inst: LweInstance) => inst.span ?? [inst.screen],
@@ -32,7 +34,7 @@ vi.mock('./playlist-player-state', () => ({
   onPlaybackStateChanged: () => () => {}
 }))
 
-import { keepPlaying, syncEnginePause } from './playlist-pause.service'
+import { areWallpapersPaused, keepPlaying, setWallpapersPaused, syncEnginePause } from './playlist-pause.service'
 
 let dir = ''
 
@@ -144,5 +146,33 @@ describe('pausing with the playlist', () => {
     keepPlaying('*')()
     syncEnginePause()
     expect([written(first), written(second)]).toEqual(['on\n', 'on\n'])
+  })
+})
+
+describe('pausing every wallpaper', () => {
+  it('works without the playlist setting and keeps the paused time out of the shown time', () => {
+    h.enabled = false
+    const now = vi.spyOn(Date, 'now').mockReturnValue(10_000)
+    const inst = engine('DP-1', { shownAt: 4000 })
+    setWallpapersPaused(true)
+    expect(written(inst)).toBe('on\n')
+    now.mockReturnValue(15_000)
+    setWallpapersPaused(false)
+    expect(written(inst)).toBe('off\n')
+    expect(inst.shownAt).toBe(9000)
+  })
+
+  it('does not count wallpapers as paused that an older engine keeps playing', () => {
+    h.canPause = false
+    setWallpapersPaused(true)
+    expect(areWallpapersPaused()).toBe(false)
+    h.canPause = true
+    engine('DP-1', { pauseFile: null })
+    setWallpapersPaused(true)
+    expect(areWallpapersPaused()).toBe(false)
+    engine('DP-2')
+    setWallpapersPaused(true)
+    expect(areWallpapersPaused()).toBe(true)
+    setWallpapersPaused(false)
   })
 })

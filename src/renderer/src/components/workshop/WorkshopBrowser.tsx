@@ -20,18 +20,13 @@ import { isSubscribedState, useSubscriptionQueue } from '../../hooks/useSubscrip
 import { useScrollTopOnChange } from '../../hooks/useScrollTopOnChange'
 
 interface WorkshopBrowserProps {
-  assetRequest?: AssetRequest
-  creatorFilter?: string | null
-  onClearCreatorFilter?: () => void
-  onBrowseCreator?: (creatorSteamId: string) => void
+  assetRequest: AssetRequest
+  creatorFilter: string | null
+  onClearCreatorFilter: () => void
+  onBrowseCreator: (creatorSteamId: string) => void
 }
 
-export default function WorkshopBrowser({
-  assetRequest = null,
-  creatorFilter = null,
-  onClearCreatorFilter,
-  onBrowseCreator
-}: WorkshopBrowserProps) {
+export default function WorkshopBrowser({ assetRequest, creatorFilter, onClearCreatorFilter, onBrowseCreator }: WorkshopBrowserProps) {
   const queryClient = useQueryClient()
   const { entries: subscribeEntries, enqueue: enqueueSubscribe, clear: clearSubscribeEntries } =
     useSubscriptionQueue(() => void queryClient.invalidateQueries({ queryKey: ['library'] }))
@@ -46,50 +41,18 @@ export default function WorkshopBrowser({
   const unsubscribe = useUnsubscribe()
 
   const controls = useWorkshopFilters(creatorFilter, assetRequest)
-  const {
-    searchText,
-    setSearchText,
-    queryType,
-    setQueryType,
-    trendWindow,
-    setTrendWindow,
-    publishedRange,
-    setPublishedRange,
-    source,
-    setSource,
-    activeSource,
-    filters,
-    setFilters,
-    setFilter,
-    effective,
-    statusFilterCount,
-    activeCount,
-    clearAll,
-    assetSelected
-  } = controls
   const results = useWorkshopResults(creatorFilter, controls)
   const {
     isLoading,
     error,
     isFetchingNextPage,
-    hasNextPage,
     itemById,
     playableSet,
     libraryIdSet,
     ignoredCreatorSet,
     toggleIgnoreCreator,
     page,
-    setPage,
-    pageSize,
-    setPageSize,
-    showIgnored,
-    setShowIgnored,
     tagFiltered,
-    totalFiltered,
-    totalPages,
-    safePage,
-    totalResults,
-    pageIgnoredItems,
     paginatedItems
   } = results
 
@@ -126,41 +89,20 @@ export default function WorkshopBrowser({
   return (
     <div className="flex h-full flex-col">
       <WorkshopToolbar
+        controls={controls}
         showFilters={showFilters}
         setShowFilters={setShowFilters}
-        activeCount={activeCount}
-        searchText={searchText}
-        setSearchText={setSearchText}
         creatorFilter={creatorFilter}
         onClearCreatorFilter={onClearCreatorFilter}
-        source={source}
-        setSource={setSource}
-        activeSource={activeSource}
-        queryType={queryType}
-        setQueryType={setQueryType}
-        trendWindow={trendWindow}
-        setTrendWindow={setTrendWindow}
-        publishedRange={publishedRange}
-        setPublishedRange={setPublishedRange}
         previewSize={previewSize}
         setPreviewSize={setPreviewSize}
-        clearAll={clearAll}
         selection={selection}
         selectionSize={selectionSize}
         enqueueSubscribe={enqueueSubscribe}
       />
 
       <div className="flex flex-1 overflow-hidden">
-        {showFilters && (
-          <WorkshopFilterPanel
-            filters={filters}
-            effective={effective}
-            setFilter={setFilter}
-            setFilters={setFilters}
-            statusFilterCount={statusFilterCount}
-            assetSelected={assetSelected}
-          />
-        )}
+        {showFilters && <WorkshopFilterPanel controls={controls} />}
 
         <div {...containerProps} className="relative flex-1 overflow-y-auto p-4 select-none">
           <ResultNotices isLoading={isLoading} error={error} empty={tagFiltered.length === 0} />
@@ -182,19 +124,7 @@ export default function WorkshopBrowser({
           />
           <MarqueeOverlay rect={marqueeRect} />
           <FetchingMore show={isFetchingNextPage} />
-          <WorkshopResultsFooter
-            pageIgnoredCount={pageIgnoredItems.length}
-            showIgnored={showIgnored}
-            setShowIgnored={setShowIgnored}
-            totalFiltered={totalFiltered}
-            totalResults={totalResults}
-            pageSize={pageSize}
-            setPageSize={setPageSize}
-            safePage={safePage}
-            totalPages={totalPages}
-            hasNextPage={!!hasNextPage}
-            setPage={setPage}
-          />
+          <WorkshopResultsFooter results={results} />
         </div>
 
         {detailId && detailItem && (

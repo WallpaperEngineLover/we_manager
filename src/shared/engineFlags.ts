@@ -33,6 +33,8 @@ export const BUILT_IN_PRESETS: EngineFlagPreset[] = [
       postProcessing: 'ultra',
       volumetrics: 'ultra',
       shadows: 'ultra',
+      ssao: 'ultra',
+      pcss: true,
       msaa: 'x8'
     }
   },
@@ -71,6 +73,10 @@ export const GLOBAL_ONLY_FLAGS = [
 ] as const satisfies readonly (keyof EngineFlags)[]
 
 export type GlobalOnlyFlag = (typeof GLOBAL_ONLY_FLAGS)[number]
+
+export function globalOnlyFlags(flags: EngineFlags): Pick<EngineFlags, GlobalOnlyFlag> {
+  return Object.fromEntries(GLOBAL_ONLY_FLAGS.filter((key) => flags[key] !== undefined).map((key) => [key, flags[key]]))
+}
 
 export function withoutGlobalOnlyFlags(flags: EngineFlags): WallpaperEngineFlags {
   const rest = { ...flags }
@@ -118,6 +124,8 @@ const ARG_RULES: ArgRule[] = [
   choice('postProcessing', '--post-processing', 'enabled'),
   choice('volumetrics', '--volumetrics', 'medium'),
   choice('shadows', '--shadows', 'medium'),
+  choice('ssao', '--ssao', 'disabled'),
+  switchOn('pcss', '--pcss'),
   choice('msaa', '--msaa', 'none'),
   choice('ssaa', '--ssaa', 'none'),
   choice('hwdec', '--hwdec', 'auto'),

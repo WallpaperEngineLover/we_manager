@@ -1,6 +1,7 @@
 import { app, ipcMain, BrowserWindow } from 'electron'
 import { IpcChannels } from '@shared/ipc-channels'
 import type { OptimizeOptions } from '@shared/video-tools'
+import { recheckHdr } from '../services/library-backfill'
 import * as tools from '../services/video-tools.service'
 import { getVideoToolSettings, setVideoToolSettings } from '../services/config.service'
 
@@ -15,6 +16,7 @@ export function registerVideoToolsHandlers(win: BrowserWindow): void {
 
   ipcMain.handle(IpcChannels.VIDEO_TOOLS_DOWNLOAD, async () => {
     await tools.downloadFfmpeg(win)
+    recheckHdr()
     return { ok: true }
   })
 

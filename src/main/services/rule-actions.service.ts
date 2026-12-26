@@ -1,5 +1,5 @@
 import type { Profile, ScheduleAction, ScreenAction, ScreenTarget } from '@shared/types'
-import { getWallpaper, updateWallpaper } from './library.service'
+import { countApplied, getWallpaper } from './library.service'
 import { getPlaylist } from './playlist.service'
 import { getSplitScreens } from './config.service'
 import {
@@ -43,9 +43,7 @@ async function runWallpaper(wallpaperId: string, screen: ScreenTarget): Promise<
   if (!wallpaper) throw new Error(t('rules.wallpaperGone'))
   for (const s of expandScreen(screen)) stopPlaylist(s)
   await whileStarting([wallpaper.id], () => showWallpaper(wallpaper, screen, { dependencyPrompt: 'once' }))
-  if (isShownOn(wallpaper.id, screen)) {
-    updateWallpaper(wallpaper.id, { appliedCount: (wallpaper.appliedCount ?? 0) + 1, lastAppliedAt: Date.now() })
-  }
+  if (isShownOn(wallpaper.id, screen)) countApplied(wallpaper.id)
 }
 
 async function runSplit(wallpaperId: string, screen: ScreenTarget): Promise<void> {

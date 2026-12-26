@@ -3,11 +3,12 @@ import { Type } from 'lucide-react'
 import { useFontAdd } from '../../hooks/useFontAdd'
 import { t } from '../../i18n'
 
-export default function FontNotice({ wallpaperPath, revision }: { wallpaperPath: string; revision?: number }) {
+export default function FontNotice({ wallpaperPath, revision }: { wallpaperPath: string; revision: string | undefined }) {
   const { status, add } = useFontAdd(() => t('fonts.addedNotice'))
   const { data: needs = [] } = useQuery({
     queryKey: ['lwe-fonts', wallpaperPath, revision],
     queryFn: () => window.electronAPI.lwe.listFonts(wallpaperPath),
+    enabled: revision !== undefined,
     staleTime: Infinity,
     retry: false
   })

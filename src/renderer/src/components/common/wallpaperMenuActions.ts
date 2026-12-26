@@ -1,7 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { ExtraLibrary, WallpaperMeta } from '@shared/types'
 import { showBackupNotice, showSingleBackupNotice } from '../../hooks/useBackupNotice'
-import { staleWorkshopPages } from '../../hooks/useWallpaperActions'
 import { transferSummary } from '../../utils/wallpaper'
 import { t } from '../../i18n'
 
@@ -21,7 +20,6 @@ export async function backupWallpapers(backupable: WallpaperMeta[], { queryClien
   } catch (err) {
     showToast(t('backup.failed', { error: (err as Error).message }))
   }
-  staleWorkshopPages(queryClient)
   void queryClient.invalidateQueries({ queryKey: ['library'] })
 }
 
@@ -73,6 +71,5 @@ export async function transferWallpapers(
   } catch (err) {
     showToast(t(mode === 'copy' ? 'transfer.copyFailed' : 'transfer.moveFailed', { error: (err as Error).message }))
   }
-  if (mode === 'move') staleWorkshopPages(queryClient)
   void queryClient.invalidateQueries({ queryKey: ['library'] })
 }

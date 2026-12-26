@@ -31,7 +31,7 @@ describe('useSelectableGrid', () => {
     render(<Grid onOpen={open} />)
     fireEvent.click(screen.getByTestId('b'))
     expect(selected()).toBe('b')
-    expect(open).toHaveBeenCalledWith('b')
+    expect(open).toHaveBeenCalledWith('b', expect.anything())
     fireEvent.click(screen.getByTestId('c'))
     expect(selected()).toBe('c')
   })

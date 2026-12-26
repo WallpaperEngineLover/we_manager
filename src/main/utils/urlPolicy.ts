@@ -11,6 +11,21 @@ export function isSafeExternalUrl(url: string): boolean {
   }
 }
 
+export const workshopPageUrl = (id: string | bigint): string => `https://steamcommunity.com/sharedfiles/filedetails/?id=${id}`
+
+function steamWebUrl(url: string): string | null {
+  const [, page, id] = /^steam:\/\/url\/(CommunityFilePage|SteamIDPage)\/(\d+)\/?$/.exec(url) ?? []
+  if (!id) return null
+  return page === 'SteamIDPage' ? `https://steamcommunity.com/profiles/${id}` : workshopPageUrl(id)
+}
+
+/** What the desktop's opener gets for a link. A steam:// one would start the client, so while Steam is blocked it is the web page or nothing */
+export function externalTarget(url: string, steamBlocked: boolean): string | null {
+  if (!isSafeExternalUrl(url)) return null
+  const { protocol, href } = new URL(url)
+  return steamBlocked && protocol === 'steam:' ? steamWebUrl(href) : url
+}
+
 export function isAppUrl(url: string, appUrl: string): boolean {
   try {
     const target = new URL(url)

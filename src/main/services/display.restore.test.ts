@@ -12,6 +12,10 @@ const h = vi.hoisted(() => ({
   live: null as string[] | null,
   engine: true,
   spanOk: true,
+  splitRunning: [] as string[],
+  plainRunning: [] as string[],
+  ownVolume: [] as string[],
+  pushed: [] as unknown[],
   clearOnFail: () => {}
 }))
 
@@ -29,7 +33,13 @@ vi.mock('electron-store', () => ({
 }))
 vi.mock('../i18n', () => ({ t: (key: string) => key }))
 vi.mock('./dependency.service', () => ({ ensureDependencyInstalled: async () => {} }))
-const stubWallpaper = (id: string) => ({ id, title: id, type: 'scene', localPath: path.join(h.dir, id) })
+const stubWallpaper = (id: string) => ({
+  id,
+  title: id,
+  type: 'scene',
+  localPath: path.join(h.dir, id),
+  volumeOverride: h.ownVolume.includes(id) ? 40 : undefined
+})
 vi.mock('./library.service', () => ({ getWallpaper: stubWallpaper, getAllWallpapers: () => [] }))
 vi.mock('./library-store', () => ({ getWallpaper: stubWallpaper }))
 vi.mock('./library-records', () => ({ updateWallpaper: () => {} }))
@@ -40,7 +50,7 @@ vi.mock('./config.service', () => ({
   getSplitScreens: () => ({ 'DP-1': { layout: 'aspect', slots: [{ wallpaperId: 'w1' }, { wallpaperId: 'w2' }] } })
 }))
 const applyWallpaperMeta = vi.fn<(wallpaper: { id: string }, options: unknown) => Promise<string>>(async () => '')
-vi.mock('./wallpaper.service', () => ({ applyWallpaperMeta, isAnimatedWallpaper: () => true, usesEngine: () => h.engine }))
+vi.mock('./wallpaper.service', () => ({ applyWallpaperMeta, defaultVolumeArg: () => undefined, isAnimatedWallpaper: () => true, usesEngine: () => h.engine }))
 vi.mock('./lwe-args', () => ({
   ALL_SCREENS: '*',
   getActiveScreens: () => h.screens,
@@ -48,12 +58,22 @@ vi.mock('./lwe-args', () => ({
 }))
 vi.mock('./lwe-binary', () => ({ getLweStatus: () => ({ installed: true }) }))
 vi.mock('./lwe-instances', () => ({
-  getRunningInstances: () => [],
+  getRunningInstances: () => [
+    ...h.splitRunning.map((screen) => ({ screen, split: true, span: null })),
+    ...h.plainRunning.map((screen) => ({ screen, split: false, span: null }))
+  ],
+  coveredScreens: (inst: { screen: string; span: string[] | null }) => inst.span ?? [inst.screen],
   isLweRunning: (screen: string) => (h.live ?? h.screens).includes(screen),
   onLweExit: () => {},
   stopLwe: async () => {}
 }))
-vi.mock('./lwe-hotswap', () => ({ hotswapLweSettings: async () => true, liveEngineFlagOptions: () => ({}) }))
+vi.mock('./lwe-hotswap', () => ({
+  hotswapLweSettings: async (options: unknown, target: unknown) => {
+    h.pushed.push({ options, target })
+    return true
+  },
+  liveEngineFlagOptions: () => ({})
+}))
 vi.mock('./lwe-launch', () => ({
   launchLweAsync: async () => {
     h.launched++
@@ -68,6 +88,7 @@ vi.mock('./lwe-features', () => ({ supports: (cap: string) => cap !== 'span' || 
 const display = await import('./display.service')
 const restoring = await import('./display-restore')
 const state = await import('./wallpaper-state.service')
+const { hooks } = await import('./display-state')
 
 beforeAll(() => {
   h.dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-restore-'))
@@ -95,6 +116,10 @@ beforeEach(() => {
   h.live = null
   h.engine = true
   h.spanOk = true
+  h.splitRunning = []
+  h.plainRunning = []
+  h.ownVolume = []
+  h.pushed = []
   applyWallpaperMeta.mockClear()
   state.clearAssignment()
   state.setAssignment('DP-1', 'w1')
@@ -497,5 +522,59 @@ describe('quitting', () => {
 
     expect(h.launched).toBe(0)
     expect(applyWallpaperMeta).not.toHaveBeenCalled()
+  })
+})
+
+describe('a changed default volume', () => {
+  it('reaches a split engine although its first slot has a volume of its own', async () => {
+    state.setAssignment('DP-2', 'w2')
+    state.setAssignment('DP-3', 'w3')
+    h.ownVolume = ['w1', 'w3']
+    h.splitRunning = ['DP-1']
+
+    await display.pushToEngines({ volume: 0 })
+
+    expect(h.pushed).toEqual([
+      { options: { volume: 0 }, target: { screens: ['DP-1'] } },
+      { options: { volume: 0 }, target: { screens: ['DP-2'] } }
+    ])
+  })
+
+  it('leaves out a wallpaper whose playlist item sets the volume', async () => {
+    state.clearAssignment()
+    state.setAssignment('DP-2', 'w2')
+
+    hooks.volumeSource = (screen) => (screen === 'DP-2' ? 70 : undefined)
+    await display.pushToEngines({ volume: 0 })
+    hooks.volumeSource = null
+
+    expect(h.pushed).toEqual([])
+  })
+})
+
+describe('an engine settings reset', () => {
+  it('sends the default volume and the audio settings to each engine in one request', async () => {
+    state.setAssignment('DP-2', 'w2')
+    h.ownVolume = ['w2']
+    h.splitRunning = ['DP-1']
+    h.plainRunning = ['DP-2', 'DP-9']
+    const audio = { audioScreen: '', audioSensitivity: { '*': 1 } }
+
+    await display.pushToEngines({ flags: { before: {}, after: {} }, volume: 15, everywhere: audio })
+
+    expect(h.pushed).toEqual([
+      { options: { ...audio, volume: 15 }, target: { screens: ['DP-1'] } },
+      { options: audio, target: { screens: ['DP-2'] } },
+      { options: audio, target: { screens: ['DP-9'] } }
+    ])
+  })
+})
+
+describe('wallpapers in use', () => {
+  it('counts every slot of a split screen', () => {
+    state.setAssignment('DP-1', 'w1')
+    expect([...display.getWallpapersInUse()]).toEqual(['w1'])
+    state.markSplitActive('DP-1')
+    expect([...display.getWallpapersInUse()].sort()).toEqual(['w1', 'w2'])
   })
 })

@@ -32,6 +32,11 @@ vi.mock('../services/lwe-hotswap', () => auto())
 vi.mock('../services/playlist-pause.service', () => auto())
 vi.mock('../services/playlist-player.service', () => auto())
 vi.mock('../services/watcher.service', () => auto())
+vi.mock('../services/led-effect.service', () => auto())
+vi.mock('../services/lwe-args', () => auto())
+vi.mock('../services/lwe-features', () => auto({ supports: () => true }))
+vi.mock('../services/openrgb', () => auto({ listOpenRgbDevices: async () => ['Mouse'] }))
+vi.mock('../services/steam.service', () => auto())
 vi.mock('../services/playlist-transfer.service', () => auto())
 vi.mock('../services/tray.service', () => auto())
 vi.mock('../services/workshop-lock.service', () => auto())
@@ -48,6 +53,7 @@ const watcher = await import('../services/watcher.service')
 const tray = await import('../services/tray.service')
 const appearance = await import('../services/appearance.service')
 const playlistTransfer = await import('../services/playlist-transfer.service')
+const steam = await import('../services/steam.service')
 const { registerConfigHandlers } = await import('./config.handlers')
 
 const call = async (channel: string, ...args: unknown[]) => handlers.get(channel)!({}, ...args)
@@ -60,7 +66,7 @@ beforeEach(() => {
   spy(cfg.getDisplayMode).mockReturnValue('shared')
   spy(cfg.getGlobalEngineFlags).mockReturnValue({})
   spy(display.resetDisplays).mockResolvedValue(undefined)
-  spy(display.pushGlobalEngineFlags).mockResolvedValue(undefined)
+  spy(display.pushToEngines).mockResolvedValue(undefined)
   spy(lwe.hotswapLweSettings).mockResolvedValue(undefined)
 })
 
@@ -185,23 +191,38 @@ describe('display mode and engine flags', () => {
     spy(cfg.getGlobalEngineFlags).mockReturnValue({ automute: false })
     await call(IpcChannels.CONFIG_SET_ENGINE_FLAGS, { automute: true })
     expect(cfg.setGlobalEngineFlags).toHaveBeenCalledWith({ automute: true })
-    expect(display.pushGlobalEngineFlags).toHaveBeenCalledWith({ automute: false }, { automute: true })
+    expect(display.pushToEngines).toHaveBeenCalledWith({ flags: { before: { automute: false }, after: { automute: true } } })
   })
 
   it('clamps the default volume and pushes it to wallpapers without their own', async () => {
-    spy(display.pushDefaultVolume).mockResolvedValue(undefined)
     expect(await call(IpcChannels.CONFIG_SET_DEFAULT_WALLPAPER_VOLUME, 200.4)).toEqual({ ok: true })
     expect(cfg.setDefaultWallpaperVolume).toHaveBeenCalledWith(128)
-    expect(display.pushDefaultVolume).toHaveBeenCalledWith(128, playlist.restoreVolume)
+    expect(display.pushToEngines).toHaveBeenCalledWith({ volume: 128 })
     expect(await call(IpcChannels.CONFIG_SET_DEFAULT_WALLPAPER_VOLUME, 'loud')).toEqual({ ok: false })
     expect(cfg.setDefaultWallpaperVolume).toHaveBeenCalledTimes(1)
   })
 
-  it('resets the engine settings and the audio hotswap', async () => {
+  it('resets the engine settings and sends flags, volume and audio as one push', async () => {
+    spy(display.pushToEngines).mockResolvedValue(undefined)
     spy(cfg.getDefaultAudioSensitivity).mockReturnValue(1)
+    spy(cfg.getGlobalEngineFlags).mockReturnValueOnce({ automute: false }).mockReturnValue({})
+    spy(cfg.getDefaultWallpaperVolume).mockReturnValueOnce(0).mockReturnValue(15)
     await call(IpcChannels.CONFIG_RESET_ENGINE_SETTINGS)
     expect(cfg.resetEngineSettings).toHaveBeenCalled()
-    expect(lwe.hotswapLweSettings).toHaveBeenCalledWith({ audioScreen: '', audioSensitivity: { '*': 1 } })
+    expect(display.pushToEngines).toHaveBeenCalledTimes(1)
+    expect(display.pushToEngines).toHaveBeenCalledWith({
+      flags: { before: { automute: false }, after: {} },
+      volume: 15,
+      everywhere: { audioScreen: '', audioSensitivity: { '*': 1 } }
+    })
+    expect(lwe.hotswapLweSettings).not.toHaveBeenCalled()
+  })
+
+  it('leaves the volume out of the reset push when the default did not change', async () => {
+    spy(display.pushToEngines).mockResolvedValue(undefined)
+    spy(cfg.getDefaultWallpaperVolume).mockReturnValue(15)
+    await call(IpcChannels.CONFIG_RESET_ENGINE_SETTINGS)
+    expect(spy(display.pushToEngines).mock.calls[0][0].volume).toBeUndefined()
   })
 })
 
@@ -246,5 +267,17 @@ describe('paths and libraries', () => {
   it('creates a fresh config', async () => {
     spy(cfg.createFreshConfig).mockReturnValue('/fresh.json')
     await expect(call(IpcChannels.CONFIG_CREATE_FRESH)).resolves.toEqual({ configPath: '/fresh.json' })
+  })
+})
+
+describe('Steam block and LED devices', () => {
+  it('saves the block before it drops the connection', async () => {
+    await call('config:set-steam-blocked', true)
+    expect(cfg.setSteamBlocked).toHaveBeenCalledWith(true)
+    expect(steam.applySteamBlock).toHaveBeenCalledAfter(spy(cfg.setSteamBlocked))
+  })
+
+  it('lists the devices with what the engine can do', async () => {
+    expect(await call('config:list-led-devices', '127.0.0.1:6742')).toEqual({ names: ['Mouse'], supported: true })
   })
 })

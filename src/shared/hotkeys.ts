@@ -1,7 +1,9 @@
-export const PLAYBACK_HOTKEYS = ['playPause', 'next', 'previous', 'stop'] as const
+export const PLAYBACK_HOTKEYS = ['playPause', 'next', 'previous', 'stop', 'pauseWallpapers'] as const
 export const VIEW_HOTKEYS = ['playSelected', 'selectPrevious', 'selectNext', 'create', 'rename', 'delete', 'addWallpapers', 'shuffle'] as const
 
-export type PlaybackHotkey = (typeof PLAYBACK_HOTKEYS)[number]
+export type PlaylistHotkey = `playlist:${string}`
+type FixedPlaybackHotkey = (typeof PLAYBACK_HOTKEYS)[number]
+export type PlaybackHotkey = FixedPlaybackHotkey | PlaylistHotkey
 type ViewHotkey = (typeof VIEW_HOTKEYS)[number]
 export type HotkeyAction = PlaybackHotkey | ViewHotkey
 
@@ -26,13 +28,15 @@ export interface HotkeyState extends HotkeySettings {
   hyprlandBinds: string[]
 }
 
-export const HOTKEY_ACTIONS: readonly HotkeyAction[] = [...PLAYBACK_HOTKEYS, ...VIEW_HOTKEYS]
+export const HOTKEY_ACTIONS: readonly Exclude<HotkeyAction, PlaylistHotkey>[] = [...PLAYBACK_HOTKEYS, ...VIEW_HOTKEYS]
 
 export const DEFAULT_BINDINGS: HotkeyBindings = {
   playPause: 'Ctrl+Alt+P',
   next: 'Ctrl+Alt+PageDown',
   previous: 'Ctrl+Alt+PageUp',
   stop: 'Ctrl+Alt+End',
+  // none on purpose: a new system-wide key would bring up the desktop's dialog for everyone who uses them
+  pauseWallpapers: '',
   playSelected: 'Ctrl+Enter',
   selectPrevious: 'Ctrl+Up',
   selectNext: 'Ctrl+Down',
@@ -42,6 +46,16 @@ export const DEFAULT_BINDINGS: HotkeyBindings = {
   addWallpapers: 'Ctrl+Shift+A',
   shuffle: 'Ctrl+Shift+S'
 }
+
+const PLAYLIST = 'playlist:'
+
+export const playlistHotkey = (playlistId: string): PlaylistHotkey => `${PLAYLIST}${playlistId}`
+
+export const isPlaylistHotkey = (action: string): action is PlaylistHotkey => action.startsWith(PLAYLIST) && action.length > PLAYLIST.length
+
+export const playlistIdOf = (action: PlaylistHotkey): string => action.slice(PLAYLIST.length)
+
+export const playlistHotkeysOf = (bindings: HotkeyBindings): PlaylistHotkey[] => Object.keys(bindings).filter(isPlaylistHotkey)
 
 const RESERVED = new Set(['Ctrl+A', 'Ctrl+C', 'Ctrl+V', 'Ctrl+X'])
 
@@ -175,12 +189,16 @@ export function normalizeHotkeys(value: unknown): HotkeySettings {
     if (usable(action, combo)) claim(action, combo)
     else unset.push(action)
   }
+  for (const action of Object.keys(saved.bindings ?? {}).filter(isPlaylistHotkey)) {
+    const combo = saved.bindings?.[action]
+    if (combo && usable(action, combo) && !taken.has(combo)) claim(action, combo)
+  }
   for (const action of unset) claim(action, DEFAULT_BINDINGS[action])
 
   return { bindings, systemWide: saved.systemWide === true }
 }
 
-export function actionFor(bindings: HotkeyBindings, combo: string, actions: readonly HotkeyAction[] = HOTKEY_ACTIONS): HotkeyAction | null {
+export function actionFor(bindings: HotkeyBindings, combo: string, actions: readonly HotkeyAction[] = Object.keys(bindings) as HotkeyAction[]): HotkeyAction | null {
   return actions.find((action) => bindings[action] === combo) ?? null
 }
 
@@ -188,9 +206,14 @@ export function assignHotkey(bindings: HotkeyBindings, action: HotkeyAction, com
   if (!usable(action, combo)) return bindings
   const next = { ...bindings }
   const owner = combo ? actionFor(bindings, combo) : null
-  if (owner) next[owner] = ''
-  next[action] = combo
+  const set = (target: HotkeyAction, value: string): void => {
+    if (value === '' && isPlaylistHotkey(target)) delete next[target]
+    else next[target] = value
+  }
+  if (owner) set(owner, '')
+  set(action, combo)
   return next
 }
 
-export const isPlaybackHotkey = (action: string): action is PlaybackHotkey => (PLAYBACK_HOTKEYS as readonly string[]).includes(action)
+export const isPlaybackHotkey = (action: string): action is PlaybackHotkey =>
+  isPlaylistHotkey(action) || (PLAYBACK_HOTKEYS as readonly string[]).includes(action)

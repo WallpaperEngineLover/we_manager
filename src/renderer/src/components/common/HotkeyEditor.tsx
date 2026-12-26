@@ -10,6 +10,9 @@ import {
   comboFromKey,
   comboProblem,
   isPlaybackHotkey,
+  isPlaylistHotkey,
+  playlistHotkey,
+  playlistIdOf,
   systemKeyProblem,
   type HotkeyAction,
   type HotkeyState
@@ -17,19 +20,25 @@ import {
 import type { MessageKey } from '@shared/i18n'
 import CopyField from './CopyField'
 import ToggleRow from './ToggleRow'
+import { useOrderedPlaylists } from '../../hooks/useOrderedPlaylists'
+import { usePlaylists } from '../../hooks/queries'
 import { HOTKEYS_KEY, useHotkeyState } from '../../hooks/useHotkeys'
 import { t } from '../../i18n'
 
-const GROUPS: { title: MessageKey; actions: readonly HotkeyAction[] }[] = [
-  { title: 'hotkeys.playbackGroup', actions: PLAYBACK_HOTKEYS },
-  { title: 'hotkeys.viewGroup', actions: VIEW_HOTKEYS }
-]
+type LabelOf = (action: HotkeyAction) => string
 
-const actionLabel = (action: HotkeyAction): string => t(`hotkeys.action.${action}`)
+function useActionLabel(): LabelOf {
+  const playlists = usePlaylists()
+  return (action) => {
+    if (!isPlaylistHotkey(action)) return t(`hotkeys.action.${action}`)
+    const id = playlistIdOf(action)
+    return playlists.find((playlist) => playlist.id === id)?.title ?? t('status.playlist')
+  }
+}
 
 const ICON_BUTTON = 'rounded p-1 text-gray-500 hover:bg-fg/10 hover:text-gray-200 disabled:opacity-30 disabled:hover:bg-transparent'
 
-function useHotkeyRecorder(state: HotkeyState | undefined) {
+function useHotkeyRecorder(state: HotkeyState | undefined, actionLabel: LabelOf) {
   const queryClient = useQueryClient()
   const [recording, setRecording] = useState<HotkeyAction | null>(null)
   const [note, setNote] = useState<string | null>(null)
@@ -85,20 +94,22 @@ function useHotkeyRecorder(state: HotkeyState | undefined) {
   return { recording, note, record, assign, apply }
 }
 
-function HotkeyRow({ action, combo, recording, onRecord, onAssign }: {
+function HotkeyRow({ action, label, combo, recording, onRecord, onAssign }: {
   action: HotkeyAction
+  label: string
   combo: string
   recording: boolean
   onRecord: (action: HotkeyAction | null) => void
   onAssign: (action: HotkeyAction, combo: string) => void
 }) {
+  const standard = DEFAULT_BINDINGS[action] ?? ''
   return (
     <div className="flex items-center gap-1 py-0.5">
-      <span className="flex-1 text-xs text-gray-300">{actionLabel(action)}</span>
+      <span className="min-w-0 flex-1 truncate text-xs text-gray-300" title={label}>{label}</span>
       <button
         type="button"
         onClick={() => { onRecord(recording ? null : action) }}
-        aria-label={actionLabel(action)}
+        aria-label={label}
         className={clsx(
           'w-36 shrink-0 truncate rounded px-2 py-1 text-xs',
           recording ? 'bg-accent-500/30 text-accent-200 ring-1 ring-accent-500' : 'bg-fg/5 hover:bg-fg/10',
@@ -110,14 +121,14 @@ function HotkeyRow({ action, combo, recording, onRecord, onAssign }: {
       <button type="button" onClick={() => { onAssign(action, '') }} disabled={!combo} title={t('hotkeys.remove')} className={ICON_BUTTON}>
         <X size={12} />
       </button>
-      <button type="button" onClick={() => { onAssign(action, DEFAULT_BINDINGS[action]) }} disabled={combo === DEFAULT_BINDINGS[action]} title={t('hotkeys.restore')} className={ICON_BUTTON}>
+      <button type="button" onClick={() => { onAssign(action, standard) }} disabled={combo === standard} title={t('hotkeys.restore')} className={ICON_BUTTON}>
         <RotateCcw size={12} />
       </button>
     </div>
   )
 }
 
-function SystemWide({ state, onToggle }: { state: HotkeyState; onToggle: () => void }) {
+function SystemWide({ state, actionLabel, onToggle }: { state: HotkeyState; actionLabel: LabelOf; onToggle: () => void }) {
   return (
     <div>
       <ToggleRow on={state.systemWide} onToggle={onToggle} margin="" hint={t('hotkeys.systemWideHint')}>
@@ -144,21 +155,29 @@ function SystemWide({ state, onToggle }: { state: HotkeyState; onToggle: () => v
 
 export default function HotkeyEditor() {
   const state = useHotkeyState()
-  const { recording, note, record, assign, apply } = useHotkeyRecorder(state)
+  const actionLabel = useActionLabel()
+  const { playlists } = useOrderedPlaylists()
+  const { recording, note, record, assign, apply } = useHotkeyRecorder(state, actionLabel)
   if (!state) return null
+  const groups: { title: MessageKey; actions: readonly HotkeyAction[] }[] = [
+    { title: 'hotkeys.playbackGroup', actions: PLAYBACK_HOTKEYS },
+    ...(playlists.length > 0 ? [{ title: 'hotkeys.playlistGroup' as const, actions: playlists.map(({ id }) => playlistHotkey(id)) }] : []),
+    { title: 'hotkeys.viewGroup', actions: VIEW_HOTKEYS }
+  ]
 
   // moving to another of these controls must not rebind the system-wide keys in between
   return (
     <div className="space-y-3" onBlur={(e) => { if (recording && !e.currentTarget.contains(e.relatedTarget)) record(null) }}>
       <p className="text-xs text-gray-600">{t('hotkeys.hint')}</p>
-      {GROUPS.map((group) => (
+      {groups.map((group) => (
         <div key={group.title}>
           <h4 className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-600">{t(group.title)}</h4>
           {group.actions.map((action) => (
             <HotkeyRow
               key={action}
               action={action}
-              combo={state.bindings[action]}
+              label={actionLabel(action)}
+              combo={state.bindings[action] ?? ''}
               recording={recording === action}
               onRecord={record}
               onAssign={assign}
@@ -167,7 +186,7 @@ export default function HotkeyEditor() {
         </div>
       ))}
       {note && <p role="status" className="text-xs text-yellow-500/80">{note}</p>}
-      <SystemWide state={state} onToggle={() => { record(null); void apply(window.electronAPI.hotkeys.setSystemWide(!state.systemWide)) }} />
+      <SystemWide state={state} actionLabel={actionLabel} onToggle={() => { record(null); void apply(window.electronAPI.hotkeys.setSystemWide(!state.systemWide)) }} />
       <button
         type="button"
         onClick={() => { record(null); void apply(window.electronAPI.hotkeys.reset()) }}

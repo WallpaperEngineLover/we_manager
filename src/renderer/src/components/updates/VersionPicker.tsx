@@ -2,9 +2,9 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Download, Loader2, RotateCw } from 'lucide-react'
 import type { ReleaseChoice, UpdateStatus, UpdateTarget } from '@shared/types'
-import { UPDATE_STATUS_KEY, useLweInstallProgress } from '../../hooks/queries'
+import { UPDATE_STATUS_KEY } from '../../hooks/queries'
 import { currentLanguage, t } from '../../i18n'
-import { pendingProgress } from './UpdateNotice'
+import { pendingProgress, progressText, useEngineInstall } from './UpdateNotice'
 
 const NAMES: Record<UpdateTarget, string> = { app: 'WE Manager', engine: 'linux-wallpaperengine-kde' }
 
@@ -12,19 +12,6 @@ function canSwitch(target: UpdateTarget, status: UpdateStatus): boolean {
   return target === 'app'
     ? status.appInstall === 'appimage' || status.appInstall === 'deb'
     : status.engineInstall === 'prebuilt'
-}
-
-type AppProgress = NonNullable<UpdateStatus['appProgress']>
-
-function AppProgressText({ progress }: { progress: AppProgress }) {
-  const texts: Record<string, () => string> = {
-    downloading: () => t('update.downloading', { percent: progress.percentage }),
-    installing: () => t('update.installing'),
-    ready: () => t('update.ready'),
-    error: () => t('update.installFailed', { error: progress.message ?? '' })
-  }
-  const text = texts[progress.stage]?.()
-  return <span className={`text-xs ${progress.stage === 'error' ? 'text-red-400' : 'text-gray-400'}`}>{text}</span>
 }
 
 function isInstalledTag(tag: string, current: string | null | undefined): boolean {
@@ -40,13 +27,6 @@ function versionLabel(r: ReleaseChoice, current: string | null | undefined): str
 function defaultVersion(list: ReleaseChoice[], current: string | null | undefined): string {
   const others = list.filter((r) => !isInstalledTag(r.tag, current))
   return (others.find((r) => !r.prerelease) ?? others[0] ?? list[0])?.tag ?? ''
-}
-
-type EngineProgress = ReturnType<typeof useLweInstallProgress>['progress']
-
-function isBusy(target: UpdateTarget, status: UpdateStatus, engineProgress: EngineProgress): boolean {
-  if (target === 'app') return status.appProgress?.stage === 'downloading' || status.appProgress?.stage === 'installing'
-  return engineProgress !== null && engineProgress.stage !== 'done' && engineProgress.stage !== 'error'
 }
 
 interface VersionChoicesProps {
@@ -90,12 +70,12 @@ export default function VersionPicker({ target, status }: { target: UpdateTarget
   const [selected, setSelected] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const { progress: engineProgress, run } = useLweInstallProgress()
+  const engine = useEngineInstall()
 
   if (!canSwitch(target, status)) return null
 
   const appProgress = target === 'app' && status.appProgress && pendingProgress(status) === null ? status.appProgress : null
-  const busy = isBusy(target, status, engineProgress)
+  const busy = target === 'app' ? status.appProgress?.stage === 'downloading' || status.appProgress?.stage === 'installing' : engine.busy
   const current = target === 'app' ? status.appVersion : status.engineVersion
 
   async function load() {
@@ -119,12 +99,7 @@ export default function VersionPicker({ target, status }: { target: UpdateTarget
       queryClient.setQueryData(UPDATE_STATUS_KEY, await window.electronAPI.updates.installApp(selected))
       return
     }
-    await run(
-      { stage: 'downloading', message: t('lwe.startingDownload'), percentage: 0 },
-      () => window.electronAPI.lwe.installPrebuilt(selected),
-      'lwe.installFailed'
-    )
-    void queryClient.invalidateQueries({ queryKey: ['lwe-status'] })
+    await engine.install(selected)
   }
 
   return (
@@ -146,8 +121,10 @@ export default function VersionPicker({ target, status }: { target: UpdateTarget
           <VersionChoices versions={versions} selected={selected} current={current} busy={busy} onSelect={setSelected} onInstall={() => void install()} />
         )}
         {busy && <Loader2 size={12} className="animate-spin text-gray-400" />}
-        {target === 'app' && appProgress && <AppProgressText progress={appProgress} />}
-        {target === 'app' && appProgress?.stage === 'ready' && (
+        {appProgress && (
+          <span className={`text-xs ${appProgress.stage === 'error' ? 'text-red-400' : 'text-gray-400'}`}>{progressText(appProgress)}</span>
+        )}
+        {appProgress?.stage === 'ready' && (
           <button
             onClick={() => void window.electronAPI.updates.restart()}
             className="flex items-center gap-1.5 rounded-lg bg-accent-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-500"
@@ -156,9 +133,9 @@ export default function VersionPicker({ target, status }: { target: UpdateTarget
             {t('update.restart')}
           </button>
         )}
-        {target === 'engine' && engineProgress && (busy || engineProgress.stage === 'error') && (
-          <span className={`text-xs ${engineProgress.stage === 'error' ? 'text-red-400' : 'text-gray-400'}`}>
-            {engineProgress.message}
+        {target === 'engine' && engine.progress && (busy || engine.progress.stage === 'error') && (
+          <span className={`text-xs ${engine.progress.stage === 'error' ? 'text-red-400' : 'text-gray-400'}`}>
+            {engine.progress.message}
           </span>
         )}
       </div>

@@ -16,14 +16,22 @@ export interface LanSyncSettings {
   port: number
   name: string
   secret: string
+  clientControl: boolean
   /** the server a client connects to; several servers can share a network, so the pair is chosen, not found */
   serverAddress: string
   serverPort: number
 }
 
+const LAN_COMMANDS = ['next', 'previous', 'pause', 'resume', 'pauseWallpapers', 'resumeWallpapers'] as const
+export type LanCommand = (typeof LAN_COMMANDS)[number]
+
 export interface LanSyncStatus {
   state: 'off' | 'serving' | 'connecting' | 'connected' | 'error'
   clients: number
+  wallpapersPaused: boolean
+  controlsServer: boolean
+  /** what the server does, while it takes this PC's commands */
+  serverPlayback: LanPlaybackSnapshot | null
   server: string | null
   error: string | null
 }
@@ -40,15 +48,24 @@ export interface LanPlaybackSnapshot {
   playlistId: string | null
   isPlaying: boolean
   currentItemId: string | null
+  wallpapersPaused?: boolean
+}
+
+/** How long the server's video has been running, an age needs no clocks that agree */
+export interface LanVideoPosition {
+  itemId: string
+  elapsedMs: number
 }
 
 export type LanMessage =
   | { type: 'hello'; protocol: number; secret: string }
-  | { type: 'welcome'; playlists: Playlist[]; playback: LanPlaybackSnapshot }
+  | { type: 'welcome'; playlists: Playlist[]; playback: LanPlaybackSnapshot; position?: LanVideoPosition; commands?: boolean }
   | { type: 'denied'; reason: 'protocol' | 'secret' }
   | { type: 'playlists'; playlists: Playlist[] }
   | { type: 'playback'; playback: LanPlaybackSnapshot }
   | { type: 'upcoming'; itemId: string }
+  | { type: 'position'; position: LanVideoPosition }
+  | { type: 'command'; command: LanCommand }
 
 export function encodeLine(message: LanMessage): string {
   return JSON.stringify(message) + '\n'
@@ -116,7 +133,15 @@ function readPlayback(value: unknown): LanPlaybackSnapshot | null {
   const playlistId = r.playlistId === null ? null : asText(r.playlistId)
   const currentItemId = r.currentItemId === null ? null : asText(r.currentItemId)
   if (playlistId === undefined || currentItemId === undefined) return null
-  return { playlistId, isPlaying: r.isPlaying, currentItemId }
+  const wallpapersPaused = typeof r.wallpapersPaused === 'boolean' ? { wallpapersPaused: r.wallpapersPaused } : {}
+  return { playlistId, isPlaying: r.isPlaying, currentItemId, ...wallpapersPaused }
+}
+
+function readPosition(value: unknown): LanVideoPosition | null {
+  const r = asRecord(value)
+  const itemId = asText(r?.itemId)
+  const elapsedMs = asNumber(r?.elapsedMs)
+  return itemId && elapsedMs !== undefined && elapsedMs >= 0 ? { itemId, elapsedMs } : null
 }
 
 function readMessage(value: unknown): LanMessage | null {
@@ -127,7 +152,9 @@ function readMessage(value: unknown): LanMessage | null {
     case 'welcome': {
       const playlists = readPlaylists(r.playlists)
       const playback = readPlayback(r.playback)
-      return playlists && playback ? { type: 'welcome', playlists, playback } : null
+      if (!playlists || !playback) return null
+      const position = readPosition(r.position)
+      return { type: 'welcome', playlists, playback, ...(position ? { position } : {}), ...(r.commands === true ? { commands: true } : {}) }
     }
     case 'denied':
       return r.reason === 'protocol' || r.reason === 'secret' ? { type: 'denied', reason: r.reason } : null
@@ -142,6 +169,14 @@ function readMessage(value: unknown): LanMessage | null {
     case 'upcoming': {
       const itemId = asText(r.itemId)
       return itemId ? { type: 'upcoming', itemId } : null
+    }
+    case 'position': {
+      const position = readPosition(r.position)
+      return position && { type: 'position', position }
+    }
+    case 'command': {
+      const command = LAN_COMMANDS.find((c) => c === r.command)
+      return command ? { type: 'command', command } : null
     }
     default:
       return null
@@ -172,7 +207,7 @@ export function isPort(value: unknown): value is number {
 
 export function sameSnapshot(a: LanPlaybackSnapshot | null, b: LanPlaybackSnapshot | null): boolean {
   if (!a || !b) return a === b
-  return a.playlistId === b.playlistId && a.isPlaying === b.isPlaying && a.currentItemId === b.currentItemId
+  return a.playlistId === b.playlistId && a.isPlaying === b.isPlaying && a.currentItemId === b.currentItemId && !!a.wallpapersPaused === !!b.wallpapersPaused
 }
 
 export function mirroredState<T extends LanPlaybackSnapshot>(states: T[]): T | undefined {

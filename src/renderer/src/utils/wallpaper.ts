@@ -1,4 +1,4 @@
-import type { VerifyProblem, WallpaperMeta } from '@shared/types'
+import type { TransferFailure, VerifyProblem, WallpaperMeta } from '@shared/types'
 import type { MessageKey } from '@shared/i18n'
 import { getPreviewSrc } from './preview'
 import { isWorkshopId } from './steam'
@@ -11,6 +11,11 @@ export function isPlayable(w: Pick<WallpaperMeta, 'localPath' | 'downloading' | 
 
 export function isOptimizableVideo(w: Pick<WallpaperMeta, 'type' | 'source'>): boolean {
   return w.type === 'video' && w.source !== 'workshop'
+}
+
+// also a workshop folder left behind after the subscription ended: unsubscribing again removes it
+export function canUnsubscribe(w: Pick<WallpaperMeta, 'id' | 'source'>): boolean {
+  return w.source === 'workshop' && isWorkshopId(w.id)
 }
 
 export function hasBackup(w: WallpaperMeta): boolean {
@@ -80,19 +85,22 @@ export function progressVerb(items: { action?: 'backup' | 'copy' | 'move' }[]): 
   return actions.has('move') ? t('transfer.moving') : actions.has('copy') ? t('transfer.copying') : t('backup.backingUp')
 }
 
+type FailureText = Pick<TransferFailure, 'title' | 'reason'>
+
+export function failureParts(failed: FailureText[]): string[] {
+  if (failed.length === 0) return []
+  const { title, reason } = failed[0]
+  return [failed.length === 1 ? t('transfer.oneFailed', { title, reason }) : t('transfer.manyFailed', { count: failed.length, reason })]
+}
+
 export function transferSummary(
-  result: { done: number; alreadyThere: number; failed: { title: string; reason: string }[] },
+  result: { done: number; alreadyThere: number; failed: FailureText[] },
   mode: 'copy' | 'move',
   libraryName: string
 ): string {
   const parts = [t(mode === 'copy' ? 'transfer.copied' : 'transfer.moved', { count: result.done, library: libraryName })]
   if (result.alreadyThere > 0) parts.push(t('transfer.alreadyThere', { count: result.alreadyThere }))
-  if (result.failed.length === 1) {
-    parts.push(t('transfer.oneFailed', { title: result.failed[0].title, reason: result.failed[0].reason }))
-  } else if (result.failed.length > 1) {
-    parts.push(t('transfer.manyFailed', { count: result.failed.length, reason: result.failed[0].reason }))
-  }
-  return parts.join(', ')
+  return [...parts, ...failureParts(result.failed)].join(', ')
 }
 
 // until DetailSidebar's own queries have loaded

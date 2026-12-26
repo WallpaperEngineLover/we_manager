@@ -4,9 +4,11 @@ import { localIdsByPath, localWallpaperId } from '../utils/localLibrary'
 import * as path from 'path'
 import * as fs from 'fs'
 import { normalizeWallpaperFlags } from '@shared/engineFlags'
+import { matchingWallpapers } from '@shared/libraryFilter'
 import { cachedCodec, cachedDuration } from '../utils/videoDurationCache'
 import { getWallpaper, store } from './library-store'
-import { hdrUndecided, queueHdrCheck } from './library-backfill'
+import { getDirSizeAsync } from './library-disk'
+import { queueHdrCheck, recheckHdr } from './library-backfill'
 import { upsertWallpaper } from './library-records'
 import {
   buildIncompleteMeta,
@@ -41,33 +43,10 @@ function repairStoredWallpapers(): void {
 }
 
 export function getAllWallpapers(filters?: LibraryFilters): WallpaperMeta[] {
-  const all = Object.values(store.get('wallpapers'))
-
-  let results = all
-
-  if (filters?.type) {
-    results = results.filter((w) => w.type === filters.type)
-  }
-  if (filters?.searchText) {
-    const q = filters.searchText.toLowerCase()
-    results = results.filter(
-      (w) => w.title.toLowerCase().includes(q) || w.description?.toLowerCase().includes(q)
-    )
-  }
-  if (filters?.contentRating) {
-    results = results.filter((w) => w.contentRating === filters.contentRating)
-  }
-  if (filters?.tags && filters.tags.length > 0) {
-    results = results.filter((w) => filters.tags!.every((tag) => w.tags.includes(tag)))
-  }
-  if (filters?.categories && filters.categories.length > 0) {
-    results = results.filter((w) => filters.categories!.some((cat) => w.categories.includes(cat)))
-  }
-
   const sortBy = filters?.sortBy ?? 'updatedAt'
   const dir = filters?.sortDir === 'asc' ? 1 : -1
 
-  results = [...results].sort((a, b) => {
+  const results = matchingWallpapers(Object.values(store.get('wallpapers')), filters).sort((a, b) => {
     switch (sortBy) {
       case 'title':
         return dir * a.title.localeCompare(b.title)
@@ -121,31 +100,6 @@ export function resetAllFpsOverrides(): { count: number } {
   return { count }
 }
 
-export function addTag(wallpaperId: string, tagName: string): void {
-  const wallpaper = getWallpaper(wallpaperId)
-  if (!wallpaper) return
-  if (!wallpaper.tags.includes(tagName)) {
-    wallpaper.tags.push(tagName)
-    upsertWallpaper(wallpaper, false)
-  }
-  const tags = store.get('tags')
-  if (!tags.includes(tagName)) {
-    tags.push(tagName)
-    store.set('tags', tags.sort())
-  }
-}
-
-export function removeTag(wallpaperId: string, tagName: string): void {
-  const wallpaper = getWallpaper(wallpaperId)
-  if (!wallpaper) return
-  wallpaper.tags = wallpaper.tags.filter((t) => t !== tagName)
-  upsertWallpaper(wallpaper, false)
-}
-
-export function getAllTags(): string[] {
-  return store.get('tags')
-}
-
 export function getDistinctTags(): string[] {
   const all = Object.values(store.get('wallpapers'))
   const set = new Set<string>()
@@ -159,21 +113,21 @@ export async function importWallpaperById(workshopId: string): Promise<Wallpaper
   const localPath = path.join(getWorkshopPath(), workshopId)
   if (!fs.existsSync(localPath)) return null
 
-  const existing = getWallpaper(workshopId) ?? undefined
   const details = (await safeGetWorkshopDetails([workshopId])).get(workshopId)
-  const authorSteamId = existing?.authorSteamId ?? details?.authorSteamId
   const pj = readProjectJson(localPath)
+  const fileSize = pj ? await getDirSizeAsync(localPath) : 0
+  // read after the waits, so a change made meanwhile is not written over
+  const existing = getWallpaper(workshopId) ?? undefined
   if (!pj) {
-    const meta = await buildIncompleteMeta(workshopId, localPath, existing, details?.tags, authorSteamId)
+    const meta = await buildIncompleteMeta(workshopId, localPath, existing, details)
     upsertWallpaper(meta)
     return meta
   }
 
-  const meta = buildMeta(workshopId, localPath, pj, existing, details?.timeUpdated, authorSteamId, details?.tags)
+  const meta = buildMeta(workshopId, localPath, pj, fileSize, existing, details)
   upsertWallpaper(meta)
   // a preset waiting on this item as its dependency can be decided now
-  hdrUndecided.clear()
-  queueHdrCheck()
+  recheckHdr()
   return meta
 }
 
@@ -204,8 +158,9 @@ export async function importLocalWallpaper(localPath: string, { besideWorkshop =
 
 export {
   applyWallpaperChanges,
+  countApplied,
   deleteWallpaper,
-  onVideoDurationsChanged,
+  dropWallpaper,
   probeMissingDurations,
   refreshVideoProbe,
   updateWallpaper,
@@ -215,6 +170,6 @@ export { deriveRatingFromTags, normalizeRating, normalizeType, readProjectJson, 
 export { getWallpaper } from './library-store'
 export { getAllFolders, createFolder, renameFolder, deleteFolder, deleteFolders, addItemsToFolder, removeItemsFromFolder, cleanupFolders, importWEConfig } from './library-folders'
 export { checkUnavailableWallpapers } from './library-unavailable'
-export { backfillResolutions, onHdrDetected, queueHdrCheck } from './library-backfill'
+export { backfillResolutions, queueHdrCheck } from './library-backfill'
 export { getDirSizeAsync, sizeRepairs } from './library-disk'
 export { scanLibrary } from './library-scan'

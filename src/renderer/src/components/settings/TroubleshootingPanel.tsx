@@ -12,22 +12,16 @@ interface Props {
 }
 
 export default function TroubleshootingPanel({ troubleshooting }: Props) {
-  const {
-    disablePuppetAnimation,
-    scriptLimits,
-    handleResetEngineSettings,
-    handleScriptLimitsToggle,
-    handleDisablePuppetAnimationToggle
-  } = troubleshooting
+  const { disablePuppetAnimation, scriptLimits, handleResetEngineSettings } = troubleshooting
 
   return (
     <div className="settings-sections max-w-lg">
       <SettingsCard title={t('settings.troubleshooting')} hint={t('settings.puppetHint')}>
-        <ToggleRow on={disablePuppetAnimation} onToggle={() => void handleDisablePuppetAnimationToggle()} margin="">
+        <ToggleRow on={disablePuppetAnimation.on} onToggle={() => void disablePuppetAnimation.toggle()} margin="">
           <span className="text-sm text-gray-300">{t('settings.puppet')}</span>
         </ToggleRow>
-        <Advanced inUse={scriptLimits}>
-          <ToggleRow on={scriptLimits} onToggle={() => void handleScriptLimitsToggle()} margin="">
+        <Advanced inUse={scriptLimits.on}>
+          <ToggleRow on={scriptLimits.on} onToggle={() => void scriptLimits.toggle()} margin="">
             <span className="text-sm text-gray-300">{t('settings.scriptLimits')}</span>
           </ToggleRow>
           <p className="text-xs text-gray-600">{t('settings.scriptLimitsHint')}</p>

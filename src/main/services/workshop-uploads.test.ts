@@ -9,7 +9,6 @@ const item = (id: string): WorkshopItem => ({
   previewUrl: '',
   creatorSteamId: '1',
   tags: [],
-  timeCreated: 0,
   timeUpdated: 0,
   subscriptions: 0,
   upvotes: 0,

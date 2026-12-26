@@ -9,6 +9,7 @@ import { mergePlayers, savedScreensFor } from './restore-plan'
 import { getAssignments } from './wallpaper-state.service'
 import { savedPlayers, store, type SavedPlayer } from './playlist-store'
 import { getMainWindow, sendToRenderer } from '../utils/notifyWindow'
+import { emitter } from '../utils/emitter'
 
 export interface Player {
   state: PlaylistPlaybackState
@@ -16,6 +17,8 @@ export interface Player {
   scheduleToken: number
   applying: boolean
   applyId: number
+  /** The item an apply is putting on the screen, only meaningful while `applying` */
+  showingId?: string
   /** The item the playlist itself put on the screen last, the playlist goes on from there after a restart */
   lastShown: string | null
   hold: 'suspended' | 'released' | null
@@ -26,36 +29,36 @@ export interface Player {
   clockFellBack: string | null
   scheduledMode: string | null
   /** The order of the round after this one, made early when the next item was looked up (a shuffle is drawn once) */
-  nextOrder: { playlistId: string; updatedAt: number; order: string[] } | null
+  nextOrder: { playlistId: string; updatedAt: number; night?: boolean; order: string[] } | null
+  /** day / night playlists: the list that was up when last looked, a manual pick from the other one holds until it changes */
+  night?: boolean
+  dayNightTimer?: NodeJS.Timeout
 }
 
 export const players = new Map<ScreenTarget, Player>()
-const listeners = new Set<() => void>()
+const playback = emitter()
+
+export const onPlaybackStateChanged = playback.on
 
 export interface UpcomingItem {
   screen: ScreenTarget
   itemId: string
 }
-const upcomingListeners = new Set<(item: UpcomingItem) => void>()
+const upcoming = emitter<UpcomingItem>()
+
+export const onUpcomingItem = upcoming.on
+export const emitUpcoming = upcoming.emit
+
+const showing = emitter()
+
+/** An item starts being put on a screen: fresh engines take seconds until the state says it is shown */
+export const onItemShowing = showing.on
+export const emitItemShowing = showing.emit
 
 export const controls: {
   stop: (screen: ScreenTarget) => unknown
   startOn: (screen: ScreenTarget, playlist: Playlist) => unknown
 } = { stop: () => undefined, startOn: () => undefined }
-
-export function onPlaybackStateChanged(cb: () => void): () => void {
-  listeners.add(cb)
-  return () => listeners.delete(cb)
-}
-
-export function onUpcomingItem(cb: (item: UpcomingItem) => void): () => void {
-  upcomingListeners.add(cb)
-  return () => upcomingListeners.delete(cb)
-}
-
-export function emitUpcoming(item: UpcomingItem): void {
-  for (const cb of upcomingListeners) cb(item)
-}
 
 export function idleState(screen: ScreenTarget): PlaylistPlaybackState {
   return { screen, playlistId: null, currentItemId: null, currentIndex: -1, isPlaying: false, order: [] }
@@ -98,11 +101,12 @@ export function clearTimer(player: Player): void {
     clearTimeout(player.timer)
     player.timer = null
   }
+  clearTimeout(player.dayNightTimer)
 }
 
 export function emitState(): void {
   if (getMainWindow()) sendToRenderer(IpcChannels.EVENT_PLAYLIST_STATE_CHANGED, getPlaybackStates())
-  for (const cb of listeners) cb()
+  playback.emit()
 }
 
 export function playerFor(screen: ScreenTarget): Player {
@@ -156,6 +160,12 @@ export function engineLost(player: Player): boolean {
 
 export function getPlaybackStates(): PlaylistPlaybackState[] {
   return [...players.values()].map((p) => p.state)
+}
+
+export function getShowingStates(): PlaylistPlaybackState[] {
+  return [...players.values()].map(({ state, applying, showingId }) =>
+    applying && showingId ? { ...state, currentItemId: showingId } : state
+  )
 }
 
 export function savedScreens(screen?: ScreenTarget): ScreenTarget[] {

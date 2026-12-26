@@ -1,27 +1,17 @@
-import { useCallback, useMemo, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useToast } from '../components/common/Toast'
-import { t } from '../i18n'
+import { useSteamBatch, useSteamIds } from './useSteamIds'
 
 export const VOTED_IDS_KEY = ['steam-voted-ids']
 export const DISLIKED_IDS_KEY = ['steam-disliked-ids']
 
 export function useVotedIds(): Set<string> {
-  const { data } = useQuery({
-    queryKey: VOTED_IDS_KEY,
-    queryFn: () => window.electronAPI.steam.getVotedIds(),
-    staleTime: Infinity
-  })
-  return useMemo(() => new Set(data ?? []), [data])
+  return useSteamIds(VOTED_IDS_KEY, () => window.electronAPI.steam.getVotedIds())
 }
 
 export function useDislikedIds(): Set<string> {
-  const { data } = useQuery({
-    queryKey: DISLIKED_IDS_KEY,
-    queryFn: () => window.electronAPI.steam.getDislikedIds(),
-    staleTime: Infinity
-  })
-  return useMemo(() => new Set(data ?? []), [data])
+  return useSteamIds(DISLIKED_IDS_KEY, () => window.electronAPI.steam.getDislikedIds())
 }
 
 function useRecordVotes(): (ids: string[], up: boolean) => void {
@@ -50,10 +40,9 @@ export function useVoteAction(onError?: (message: string) => void) {
     if (pending) return false
     setPending(up ? 'like' : 'dislike')
     try {
-      const { confirmed } = await window.electronAPI.steam.vote(id, up)
-      if (confirmed) recordVotes([id], up)
-      else report(up ? t('vote.unconfirmedLike') : t('vote.unconfirmedDislike'))
-      return confirmed
+      await window.electronAPI.steam.vote(id, up)
+      recordVotes([id], up)
+      return true
     } catch (err) {
       report((err as Error).message)
       return false
@@ -65,28 +54,17 @@ export function useVoteAction(onError?: (message: string) => void) {
   return { vote, isLiking: pending === 'like', isDisliking: pending === 'dislike' }
 }
 
-
 export function useBatchVote(): (ids: string[], up: boolean) => Promise<void> {
-  const { showToast } = useToast()
+  const runBatch = useSteamBatch()
   const recordVotes = useRecordVotes()
 
-  return async (ids: string[], up: boolean) => {
-    if (ids.length > 1) showToast(t(up ? 'vote.liking' : 'vote.disliking', { count: ids.length }))
-
-    const results = await Promise.allSettled(ids.map((id) => window.electronAPI.steam.vote(id, up)))
-    const confirmedIds = ids.filter((_, i) => {
-      const r = results[i]
-      return r.status === 'fulfilled' && r.value.confirmed
-    })
-    recordVotes(confirmedIds, up)
-
-    const failed = ids.length - confirmedIds.length
-    const count = confirmedIds.length
-    showToast(
-      failed === 0
-        ? t(up ? 'vote.likedCount' : 'vote.dislikedCount', { count })
-        : t(up ? 'vote.likedSomeFailed' : 'vote.dislikedSomeFailed', { count, failed }),
-      failed === 0 ? undefined : { warning: true, durationMs: 5000 }
+  return (ids, up) =>
+    runBatch(
+      ids,
+      (id) => window.electronAPI.steam.vote(id, up),
+      (confirmedIds) => { recordVotes(confirmedIds, up) },
+      up
+        ? { start: 'vote.liking', done: 'vote.likedCount', someFailed: 'vote.likedSomeFailed' }
+        : { start: 'vote.disliking', done: 'vote.dislikedCount', someFailed: 'vote.dislikedSomeFailed' }
     )
-  }
 }

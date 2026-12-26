@@ -11,7 +11,7 @@ const isCommandAvailable = vi.fn<(cmd: string) => boolean>()
 vi.mock('child_process', () => ({ execFile }))
 vi.mock('./platform', () => ({ isCommandAvailable }))
 
-const { findWallpaperVideoFile, findWallpaperVideoFileAsync, getVideoFps, getVideoDurationSec, getVideoProbe, setVideoProbe } = await import('./video')
+const { findWallpaperVideoFile, findWallpaperVideoFileAsync, getVideoFps, getVideoDurationSec, getVideoProbe, setFfprobe } = await import('./video')
 
 function probeReturns(stdout: string): void {
   execFile.mockImplementation((_cmd: string, _args: string[], _opts: unknown, done: Callback) => { done(null, { stdout }) })
@@ -118,25 +118,39 @@ describe('getVideoFps', () => {
     isCommandAvailable.mockReturnValue(true)
     execFile.mockImplementation((_c: string, _a: string[], _o: unknown, done: Callback) => { done(new Error('boom')) })
     expect(await getVideoFps('/v/broken.mp4')).toBeUndefined()
+    probeReturns('30/1,30/1\n')
+    expect(await getVideoFps('/v/broken.mp4')).toBe(30)
   })
 })
 
-describe('getVideoDurationSec with another prober', () => {
-  afterEach(() => setVideoProbe(undefined))
+describe('with the ffprobe of the app', () => {
+  afterEach(() => setFfprobe(undefined))
+
+  const print = (duration: number, codec = 'hevc') => JSON.stringify({ streams: [{ codec_name: codec }], format: { duration: String(duration) } })
 
   it('measures through it, also when no ffprobe is on the PATH', async () => {
     isCommandAvailable.mockReturnValue(false)
-    const probe = vi.fn<() => Promise<{ duration: number; codec?: string }>>(async () => ({ duration: 7.5, codec: 'hevc' }))
-    setVideoProbe(probe)
+    const run = vi.fn<(args: string[]) => Promise<string>>(async (args) => (args.includes('json') ? print(7.5) : '50/1,50/1'))
+    setFfprobe(run)
     expect(await getVideoDurationSec('/v/ext.mp4')).toBe(7.5)
     expect((await getVideoProbe('/v/ext.mp4'))?.codec).toBe('hevc')
-    expect(probe).toHaveBeenCalledTimes(1)
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(await getVideoFps('/v/ext.mp4')).toBe(50)
     expect(execFile).not.toHaveBeenCalled()
   })
 
-  it('does not remember a failed measurement', async () => {
-    const probe = vi.fn<() => Promise<{ duration: number } | undefined>>().mockResolvedValueOnce(undefined).mockResolvedValueOnce({ duration: 4 })
-    setVideoProbe(probe)
+  it('measures a file again after it was replaced', async () => {
+    const file = path.join(dir, 'a.mp4')
+    fs.writeFileSync(file, 'long video')
+    setFfprobe(async () => print(fs.statSync(file).size))
+    expect(await getVideoDurationSec(file)).toBe(10)
+    fs.writeFileSync(file, 'cut')
+    expect(await getVideoDurationSec(file)).toBe(3)
+  })
+
+  it('does not remember that ffprobe was missing or failed', async () => {
+    setFfprobe(vi.fn<() => Promise<string | undefined>>().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce(print(4)))
+    expect(await getVideoDurationSec('/v/extfail.mp4')).toBeUndefined()
     expect(await getVideoDurationSec('/v/extfail.mp4')).toBeUndefined()
     expect(await getVideoDurationSec('/v/extfail.mp4')).toBe(4)
   })

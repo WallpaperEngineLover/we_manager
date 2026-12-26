@@ -1,7 +1,7 @@
 import { Loader2, Download, Archive, AlertTriangle, RotateCw, WifiOff } from 'lucide-react'
 import clsx from 'clsx'
 import CompatBadge from '../common/CompatBadge'
-import { CardOverlay, CardPreview, CornerBadge, GridCard, PlayButton, ProgressBar } from '../common/GridCard'
+import { CardOverlay, CardPreview, CornerBadge, PlayButton, ProgressBar } from '../common/GridCard'
 import { hasBackup, hasDamagedFiles, progressVerb, verifyProblemLabel } from '../../utils/wallpaper'
 import { t, tagLabel } from '../../i18n'
 import { blurOnEnter } from '../../utils/dom'
@@ -15,10 +15,6 @@ interface Props extends CardViewProps {
 
 export default function WallpaperTile({
   wallpaper,
-  selected,
-  isDetailOpen,
-  steam,
-  borders,
   card,
   previewSrc,
   backupProgress,
@@ -27,28 +23,12 @@ export default function WallpaperTile({
   playBlocked,
   lweInstalled,
   compact,
-  tiny,
-  onSelect,
-  onContextMenu
+  tiny
 }: Props) {
   const { error, downloadPercentage, isRedownloading, handleRedownload, fpsInput, setFpsInput, handleFpsBlur, isApplying, handleApply } = card
 
   return (
-    <GridCard
-      data-wallpaper-id={wallpaper.id}
-      selected={selected}
-      isDetailOpen={isDetailOpen}
-      steam={steam}
-      borders={borders}
-      draggable
-      onDragStart={(e) => {
-        e.dataTransfer.setData('text/wallpaper-id', wallpaper.id)
-        e.dataTransfer.setData('text/wallpaper-selected', 'true')
-        e.dataTransfer.effectAllowed = 'copy'
-      }}
-      onClick={onSelect}
-      onContextMenu={onContextMenu}
-    >
+    <>
       <CardPreview src={previewSrc} alt={wallpaper.title}>
         {wallpaper.downloading && (
           <CardOverlay>
@@ -158,6 +138,6 @@ export default function WallpaperTile({
           onClick={() => void handleApply()}
         />
       </div>
-    </GridCard>
+    </>
   )
 }

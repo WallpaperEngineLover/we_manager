@@ -25,8 +25,8 @@ describe('vote lists', () => {
 })
 
 describe('useVoteAction', () => {
-  it('records a confirmed like in both lists', async () => {
-    fake = installElectronApi({ steam: { getVotedIds: [], getDislikedIds: ['7'], vote: { confirmed: true } } })
+  it('records a like in both lists', async () => {
+    fake = installElectronApi({ steam: { getVotedIds: [], getDislikedIds: ['7'], vote: { ok: true } } })
     const { result } = renderHookWithProviders(() => ({ action: useVoteAction(), up: useVotedIds(), down: useDislikedIds() }))
     await settle()
     let ok = false
@@ -36,21 +36,16 @@ describe('useVoteAction', () => {
     expect(result.current.down.has('7')).toBe(false)
   })
 
-  it('reports an unconfirmed vote and an error to the caller', async () => {
+  it('reports an error to the caller', async () => {
     const messages: string[] = []
-    fake = installElectronApi({ steam: { vote: { confirmed: false } } })
-    const { result } = renderHookWithProviders(() => useVoteAction((m) => messages.push(m)))
-    await act(async () => { await result.current.vote('1', true) })
-    await act(async () => { await result.current.vote('1', false) })
-    expect(messages).toHaveLength(2)
-    expect(messages[0]).not.toBe(messages[1])
     fake = installElectronApi({ steam: { vote: () => { throw new Error('offline') } } })
+    const { result } = renderHookWithProviders(() => useVoteAction((m) => messages.push(m)))
     await act(async () => { expect(await result.current.vote('1', true)).toBe(false) })
     expect(messages.at(-1)).toBe('offline')
   })
 
   it('ignores a second vote while one is pending', async () => {
-    let release!: (v: { confirmed: boolean }) => void
+    let release!: (v: { ok: boolean }) => void
     fake = installElectronApi({ steam: { vote: () => new Promise((r) => { release = r }) } })
     const { result } = renderHookWithProviders(() => useVoteAction())
     let first!: Promise<boolean>
@@ -58,15 +53,15 @@ describe('useVoteAction', () => {
     await waitFor(() => { expect(result.current.isLiking).toBe(true) })
     await act(async () => { expect(await result.current.vote('2', true)).toBe(false) })
     expect(fake.api.steam.vote).toHaveBeenCalledTimes(1)
-    await act(async () => { release({ confirmed: true }); await first })
+    await act(async () => { release({ ok: true }); await first })
     expect(result.current.isLiking).toBe(false)
   })
 })
 
 describe('useBatchVote', () => {
-  it('records only the confirmed ones and warns about the rest', async () => {
+  it('records only those that went through and warns about the rest', async () => {
     fake = installElectronApi({
-      steam: { getVotedIds: [], getDislikedIds: [], vote: (id: string) => (id === 'bad' ? Promise.reject(new Error('x')) : { confirmed: id !== 'no' }) }
+      steam: { getVotedIds: [], getDislikedIds: [], vote: (id: string) => (id === 'bad' || id === 'no' ? Promise.reject(new Error('x')) : { ok: true }) }
     })
     const { result } = renderHookWithProviders(() => ({ batch: useBatchVote(), up: useVotedIds() }))
     await settle()
@@ -75,7 +70,7 @@ describe('useBatchVote', () => {
   })
 
   it('shows a toast when it ran', async () => {
-    fake = installElectronApi({ steam: { vote: { confirmed: true } } })
+    fake = installElectronApi({ steam: { vote: { ok: true } } })
     const { result } = renderHookWithProviders(() => useBatchVote())
     await act(async () => { await result.current(['a'], false) })
     expect(fake.api.steam.vote).toHaveBeenCalledWith('a', false)
@@ -91,9 +86,9 @@ describe('favorites', () => {
     expect(result.current.six.checking).toBe(true)
   })
 
-  it('adds a confirmed favorite and reports an unconfirmed one', async () => {
+  it('adds a favorite and reports one that failed', async () => {
     const messages: string[] = []
-    fake = installElectronApi({ steam: { getFavoriteIds: [], favorite: (id: string) => ({ confirmed: id !== 'no' }) } })
+    fake = installElectronApi({ steam: { getFavoriteIds: [], favorite: (id: string) => (id === 'no' ? Promise.reject(new Error('offline')) : { ok: true }) } })
     const { result } = renderHookWithProviders(() => ({ action: useFavoriteAction((m) => messages.push(m)), ids: useFavoriteIds() }))
     await settle()
     await act(async () => { await result.current.action.setFavorite('1', true) })
@@ -106,7 +101,7 @@ describe('favorites', () => {
 
   it('reports a failing call, and a batch counts its failures', async () => {
     const messages: string[] = []
-    fake = installElectronApi({ steam: { getFavoriteIds: [], favorite: (id: string) => (id === 'bad' ? Promise.reject(new Error('x')) : { confirmed: true }) } })
+    fake = installElectronApi({ steam: { getFavoriteIds: [], favorite: (id: string) => (id === 'bad' ? Promise.reject(new Error('x')) : { ok: true }) } })
     const { result } = renderHookWithProviders(() => ({ action: useFavoriteAction((m) => messages.push(m)), batch: useBatchFavorite(), ids: useFavoriteIds() }))
     await settle()
     await act(async () => { await result.current.action.setFavorite('bad', true) })

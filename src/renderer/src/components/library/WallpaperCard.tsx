@@ -4,6 +4,7 @@ import type { CardBorders } from '@shared/cardBorders'
 import type { CardBadges } from '@shared/cardBadges'
 import type { CardSteamState } from '../../hooks/useCardBorders'
 import type { PreviewSize } from '../../hooks/usePreviewSize'
+import { GridCard } from '../common/GridCard'
 import { getPreviewSrc } from '../../utils/preview'
 import CardActionButtons from './CardActionButtons'
 import CardFeatureBadges, { hasFeatureBadges } from './CardFeatureBadges'
@@ -61,13 +62,10 @@ function WallpaperCard({
   onSelect,
   onContextMenu
 }: WallpaperCardProps) {
-  const selectCard = (e: React.MouseEvent): void => { onSelect(wallpaper.id, e) }
-  const openMenu = (e: React.MouseEvent): void => { onContextMenu(wallpaper.id, e) }
   const card = useWallpaperCard({ wallpaper, currentPlaylistId, isInCurrentPlaylist })
 
   const previewSrc = getPreviewSrc(wallpaper)
   const compact = previewSize !== 'big'
-  const tiny = previewSize === 'small'
 
   const playBlocked = !lweInstalled || !!wallpaper.downloading || !!wallpaper.downloadFailed
 
@@ -84,44 +82,30 @@ function WallpaperCard({
 
   const featureBadges = hasFeatureBadges(wallpaper, badges) ? <CardFeatureBadges wallpaper={wallpaper} badges={badges} /> : null
 
-  if (previewSize === 'list') {
-    return (
-      <WallpaperListRow
-        wallpaper={wallpaper}
-        selected={selected}
-        isDetailOpen={isDetailOpen}
-        steam={steam}
-        borders={borders}
-        card={card}
-        previewSrc={previewSrc}
-        backupProgress={backupProgress}
-        featureBadges={featureBadges}
-        actionButtons={actionButtons}
-        playBlocked={playBlocked}
-        onSelect={selectCard}
-        onContextMenu={openMenu}
-      />
-    )
-  }
+  const view = { wallpaper, card, previewSrc, backupProgress, featureBadges, actionButtons, playBlocked }
 
   return (
-    <WallpaperTile
-      wallpaper={wallpaper}
+    <GridCard
+      row={previewSize === 'list'}
+      data-wallpaper-id={wallpaper.id}
       selected={selected}
       isDetailOpen={isDetailOpen}
       steam={steam}
       borders={borders}
-      card={card}
-      previewSrc={previewSrc}
-      backupProgress={backupProgress}
-      featureBadges={featureBadges}
-      actionButtons={actionButtons}
-      playBlocked={playBlocked}
-      lweInstalled={lweInstalled}
-      compact={compact}
-      tiny={tiny}
-      onSelect={selectCard}
-      onContextMenu={openMenu}
-    />
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData('text/wallpaper-id', wallpaper.id)
+        e.dataTransfer.setData('text/wallpaper-selected', 'true')
+        e.dataTransfer.effectAllowed = 'copy'
+      }}
+      onClick={(e) => { onSelect(wallpaper.id, e) }}
+      onContextMenu={(e) => { onContextMenu(wallpaper.id, e) }}
+    >
+      {previewSize === 'list' ? (
+        <WallpaperListRow {...view} />
+      ) : (
+        <WallpaperTile {...view} lweInstalled={lweInstalled} compact={compact} tiny={previewSize === 'small'} />
+      )}
+    </GridCard>
   )
 }

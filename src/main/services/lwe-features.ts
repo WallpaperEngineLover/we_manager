@@ -23,6 +23,7 @@ const CAPS = {
   windowNormal: '--window-normal',
   ledsServer: '--leds-server',
   ledsNoScene: '--leds-no-scene',
+  ledsDevices: '--leds-skip-device',
   fullscreenPauseIgnore: '--fullscreen-pause-ignore-appid',
   alignment: '--alignment-position',
   clamp: '--clamp',

@@ -19,21 +19,32 @@ export function LiveBadge({ label }: { label: string }) {
   return <span className="rounded-full bg-green-600/30 px-1.5 normal-case text-green-300">{label}</span>
 }
 
-export default function SidebarSection({ icon: Icon, title, defaultOpen = false, busy, badge, hint, children }: Props) {
+interface HeaderProps extends Pick<Props, 'icon' | 'title' | 'busy' | 'badge' | 'hint'> {
+  open: boolean
+  onToggle: () => void
+}
+
+export function SectionHeader({ icon: Icon, title, busy, badge, hint, open, onToggle }: HeaderProps) {
+  return (
+    <button
+      onClick={onToggle}
+      title={hint}
+      className="flex w-full items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500 hover:text-gray-300"
+    >
+      {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+      <Icon size={12} />
+      <span className="flex-1 text-left">{title}</span>
+      {badge}
+      {busy && <Loader2 size={11} className="animate-spin" />}
+    </button>
+  )
+}
+
+export default function SidebarSection({ defaultOpen = false, children, ...header }: Props) {
   const [open, setOpen] = useState(defaultOpen)
   return (
     <div className="border-t border-fg/5 pt-2">
-      <button
-        onClick={() => { setOpen((v) => !v) }}
-        title={hint}
-        className="flex w-full items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500 hover:text-gray-300"
-      >
-        {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-        <Icon size={12} />
-        <span className="flex-1 text-left">{title}</span>
-        {badge}
-        {busy && <Loader2 size={11} className="animate-spin" />}
-      </button>
+      <SectionHeader {...header} open={open} onToggle={() => { setOpen((v) => !v) }} />
       {open && children}
     </div>
   )

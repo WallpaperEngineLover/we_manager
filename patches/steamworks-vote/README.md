@@ -28,7 +28,8 @@ Workshop queries also get Steam's publish and update date filters
 (`ISteamUGC::SetTimeCreatedDateRange`/`SetTimeUpdatedDateRange`), which steamworks.js never exposed:
 `timeCreatedStart`/`timeCreatedEnd` and `timeUpdatedStart`/`timeUpdatedEnd` (unix seconds) in the
 query options. They work with every sort, unlike `rankedByTrendDays`, which only the trend sort reads.
-A missing end is sent as `u32::MAX`, not 0, since what Steam does with 0 is not documented.
+A missing end is sent as `u32::MAX`, but Steam fails the whole query with that (generic failure), so
+we_manager always passes both ends.
 
 ## The vendored build
 

@@ -82,9 +82,9 @@ describe('isVideoModeKey', () => {
 
 describe('bindings', () => {
   it('has usable, distinct defaults', () => {
-    const combos = Object.values(DEFAULT_BINDINGS)
+    const combos = Object.values(DEFAULT_BINDINGS).filter(Boolean)
     expect(new Set(combos).size).toBe(combos.length)
-    expect(HOTKEY_ACTIONS.filter((action) => comboProblem(DEFAULT_BINDINGS[action], action))).toEqual([])
+    expect(HOTKEY_ACTIONS.filter((action) => DEFAULT_BINDINGS[action] && comboProblem(DEFAULT_BINDINGS[action], action))).toEqual([])
   })
 
   it('moves a key from its old action', () => {
@@ -112,5 +112,23 @@ describe('bindings', () => {
     const { bindings } = normalizeHotkeys({ bindings: { shuffle: DEFAULT_BINDINGS.playPause } })
     expect(bindings.shuffle).toBe(DEFAULT_BINDINGS.playPause)
     expect(bindings.playPause).toBe('')
+  })
+})
+
+describe('playlist keys', () => {
+  const load = (bindings: Record<string, string>) => normalizeHotkeys({ bindings }).bindings
+
+  it('are kept when usable, and never take a key that is in use', () => {
+    const bindings = load({ 'playlist:a': 'Ctrl+Alt+1', 'playlist:b': 'Ctrl+Alt+1', 'playlist:c': 'End', 'playlist:': 'Ctrl+Alt+2', next: 'Ctrl+Alt+3', 'playlist:d': 'Ctrl+Alt+3' })
+    expect(Object.keys(bindings).filter((action) => action.startsWith('playlist:'))).toEqual(['playlist:a'])
+    expect(actionFor(bindings, 'Ctrl+Alt+1')).toBe('playlist:a')
+  })
+
+  it('move between playlists and other actions, and leave nothing behind', () => {
+    const first = assignHotkey(DEFAULT_BINDINGS, 'playlist:a', 'Ctrl+Alt+P')
+    expect(first).toMatchObject({ 'playlist:a': 'Ctrl+Alt+P', playPause: '' })
+    const second = assignHotkey(first, 'playlist:b', 'Ctrl+Alt+P')
+    expect(second).not.toHaveProperty('playlist:a')
+    expect(assignHotkey(second, 'playlist:b', '')).not.toHaveProperty('playlist:b')
   })
 })

@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
 const setExtraLibraries = vi.fn<(list: { path: string; name: string }[]) => void>((list) => { h.libraries = list })
 const restartWatcher = vi.fn<() => void>()
 const importLocalWallpaper = vi.fn<(folder: string, options?: { besideWorkshop?: boolean }) => Promise<typeof h.meta>>(async () => h.meta)
-const updateWallpaper = vi.fn<(id: string, patch: { appliedCount: number; lastAppliedAt: number }) => void>()
+const countApplied = vi.fn<(id: string) => void>()
 const releasePlaylistScreen = vi.fn<(screen: string) => void>()
 const showWallpaper = vi.fn<(meta: unknown, screen: undefined) => Promise<void>>(async () => undefined)
 
@@ -25,8 +25,7 @@ vi.mock('./config.service', () => ({
 }))
 vi.mock('./library.service', () => ({
   importLocalWallpaper,
-  getWallpaper: () => h.meta,
-  updateWallpaper
+  countApplied
 }))
 vi.mock('./display.service', () => ({
   expandScreen: () => ['DP-1', 'DP-2'],
@@ -57,7 +56,7 @@ beforeEach(() => {
   h.backup = ''
   h.shown = true
   h.meta = { id: 'local-1', title: 'My scene', appliedCount: 2 }
-  for (const fn of [setExtraLibraries, restartWatcher, importLocalWallpaper, updateWallpaper, releasePlaylistScreen, showWallpaper]) fn.mockClear()
+  for (const fn of [setExtraLibraries, restartWatcher, importLocalWallpaper, countApplied, releasePlaylistScreen, showWallpaper]) fn.mockClear()
 })
 
 afterEach(() => {
@@ -75,7 +74,7 @@ describe('Apply Wallpaper from the editor', () => {
     expect(restartWatcher).toHaveBeenCalledTimes(1)
     expect(releasePlaylistScreen.mock.calls.map((c) => c[0])).toEqual(['DP-1', 'DP-2'])
     expect(showWallpaper).toHaveBeenCalledTimes(1)
-    expect(updateWallpaper).toHaveBeenCalledWith('local-1', expect.objectContaining({ appliedCount: 3 }))
+    expect(countApplied).toHaveBeenCalledWith('local-1')
     expect(importLocalWallpaper).toHaveBeenCalledWith(folder, { besideWorkshop: true })
   })
 
@@ -95,7 +94,7 @@ describe('Apply Wallpaper from the editor', () => {
 
     await apply(makeWallpaper('scene'))
 
-    expect(updateWallpaper).not.toHaveBeenCalled()
+    expect(countApplied).not.toHaveBeenCalled()
   })
 
   it('leaves a library that is the backup folder unlisted', async () => {

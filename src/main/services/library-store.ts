@@ -3,7 +3,6 @@ import type { WallpaperMeta, WallpaperFolder } from '@shared/types'
 
 export interface LibraryStore {
   wallpapers: Record<string, WallpaperMeta>
-  tags: string[]
   folders: WallpaperFolder[]
   resolutionsVersion: number
 }
@@ -12,7 +11,6 @@ const fileStore = openStore<LibraryStore>({
   name: 'library',
   defaults: {
     wallpapers: {},
-    tags: [],
     folders: [],
     resolutionsVersion: 0
   }

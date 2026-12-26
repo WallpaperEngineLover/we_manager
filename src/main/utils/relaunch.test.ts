@@ -17,7 +17,7 @@ const { app, unref, spawn, runningAppImage } = vi.hoisted(() => {
 })
 
 vi.mock('electron', () => ({ app }))
-vi.mock('child_process', () => ({ spawn }))
+vi.mock('child_process', () => ({ spawn, execFile: () => undefined }))
 vi.mock('./platform', async (importOriginal) => ({ ...(await importOriginal<typeof import('./platform')>()), runningAppImage }))
 
 import { relaunchApp } from './relaunch'
@@ -57,8 +57,8 @@ describe('relaunchApp', () => {
     expect(spawn).toHaveBeenCalledTimes(1)
     const [cmd, args, opts] = spawn.mock.calls[0] as unknown as [string, string[], { detached: boolean; stdio: string; cwd: string; env: NodeJS.ProcessEnv }]
     expect(cmd).toBe('bash')
-    expect(args[0]).toBe('-c')
-    expect(args.slice(2)).toEqual(['/home/u/WE.AppImage', '--minimized'])
+    expect(args.slice(0, 2)).toEqual(['--norc', '-c'])
+    expect(args.slice(3)).toEqual(['/home/u/WE.AppImage', '--minimized'])
     expect(opts).toMatchObject({ detached: true, stdio: 'ignore', cwd: '/home/u/start' })
     expect(opts.env.APPDIR).toBeUndefined()
     expect(opts.env.OWD).toBeUndefined()
@@ -79,7 +79,7 @@ describe('relaunchApp', () => {
   it('closes inherited descriptors before it execs the AppImage', () => {
     runningAppImage.mockReturnValue('/home/u/WE.AppImage')
     relaunchApp([])
-    const script = (spawn.mock.calls[0] as unknown as [string, string[]])[1][1]
+    const script = (spawn.mock.calls[0] as unknown as [string, string[]])[1][2]
     expect(script).toContain('/proc/$$/fd/*')
     expect(script).toContain('[ "$fd" -gt 2 ]')
     expect(script).toContain('exec "$0" "$@"')

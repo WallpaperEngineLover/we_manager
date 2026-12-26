@@ -13,7 +13,8 @@ const h = vi.hoisted(() => ({
   revalidated: [] as { id: string; onlyKnown?: boolean }[],
   releaseFill: null as (() => void) | null,
   stopped: null as (() => boolean) | null,
-  learned: null as (() => void) | null
+  learned: null as (() => void) | null,
+  send: vi.fn<(channel: string) => void>()
 }))
 
 vi.mock('../utils/safeStore', () => {
@@ -34,6 +35,7 @@ vi.mock('../utils/projectJson', () => ({ readProjectJsonSync: () => null }))
 vi.mock('../utils/shaderCache', () => ({ isShaderCache: () => false }))
 vi.mock('../utils/collections', () => ({ findAndMutate: () => false }))
 vi.mock('../utils/hdr', () => ({ detectFeatures: () => ({}) }))
+vi.mock('../utils/notifyWindow', () => ({ sendToRenderer: h.send }))
 vi.mock('./config.service', () => ({ getSteamIdentity: () => ({}) }))
 vi.mock('./playlist.service', () => ({ cleanupPlaylists: () => {} }))
 vi.mock('./backup.service', () => ({ backupMatchesSource: () => false, hasBackupFiles: () => false }))
@@ -278,9 +280,9 @@ describe('duration pass', () => {
   it('tells the window about new lengths at most every two seconds, across passes', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
     try {
-      const { getAllWallpapers, probeMissingDurations, onVideoDurationsChanged } = await boot()
-      const changed = vi.fn<() => void>()
-      onVideoDurationsChanged(changed)
+      const { getAllWallpapers, probeMissingDurations } = await boot()
+      const changed = h.send
+      changed.mockClear()
       probeMissingDurations(getAllWallpapers({ sortBy: 'duration' }))
       h.learned?.()
       expect(changed).toHaveBeenCalledTimes(1)

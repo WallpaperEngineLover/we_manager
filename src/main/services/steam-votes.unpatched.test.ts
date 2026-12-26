@@ -20,8 +20,7 @@ vi.mock('./steam.service', () => ({
   workshopCall: vi.fn<() => Promise<unknown>>(),
   isSteamRunning: () => true,
   isSteamOnline: () => Promise.resolve(true),
-  getLocalAccountId: () => Promise.resolve(1),
-  withTimeout: <T>(p: Promise<T>) => p
+  getLocalAccountId: () => Promise.resolve(1)
 }))
 
 const { voteOnItemAndConfirm, setFavorite } = await import('./steam-votes')
@@ -29,12 +28,12 @@ const { voteOnItemAndConfirm, setFavorite } = await import('./steam-votes')
 describe('without the patched steamworks bindings', () => {
   it('votes through the raw call', async () => {
     steamCall.mockImplementation((method) => Promise.resolve(method === 'hasMethod' ? false : 1n))
-    await expect(voteOnItemAndConfirm(6n, false)).resolves.toBe(true)
+    await expect(voteOnItemAndConfirm(6n, false)).resolves.toBeUndefined()
     expect(steamCall).toHaveBeenCalledWith('voteRaw', 6n, false)
   })
 
   it('favorites through the raw call', async () => {
-    await expect(setFavorite(7n, true)).resolves.toBe(true)
+    await expect(setFavorite(7n, true)).resolves.toBeUndefined()
     expect(steamCall).toHaveBeenCalledWith('favoriteRaw', expect.anything(), 7n, true)
   })
 })

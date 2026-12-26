@@ -48,31 +48,28 @@ export function hasImageAdjustments(adjustments: ImageAdjustments | undefined): 
   return Object.values(adjustments ?? {}).some((v) => v !== undefined)
 }
 
-export function imageAdjustmentArgs(adjustments: ImageAdjustments | undefined): string[] {
+const onOff = (on: boolean | undefined) => (on === undefined ? undefined : on ? 'on' : 'off')
+
+function adjustmentValues(adjustments: ImageAdjustments | undefined): [string, string][] {
   const a = adjustments ?? {}
-  const args: string[] = []
-  if (a.filter !== undefined) args.push('--image-filter', a.filter === '' ? 'none' : a.filter)
-  if (a.filterStrength !== undefined) args.push('--image-filter-strength', String(a.filterStrength))
   // the sliders turn the color options on by themselves, so the switch goes last to be able to turn them off
-  if (a.brightness !== undefined) args.push('--brightness', String(a.brightness))
-  if (a.contrast !== undefined) args.push('--contrast', String(a.contrast))
-  if (a.saturation !== undefined) args.push('--saturation', String(a.saturation))
-  if (a.hue !== undefined) args.push('--hue', String(a.hue))
-  if (a.colorEnabled !== undefined) args.push('--color-options', a.colorEnabled ? 'on' : 'off')
-  if (a.flip !== undefined) args.push('--flip', a.flip ? 'on' : 'off')
-  return args
+  const values: [string, string | number | undefined][] = [
+    ['image-filter', a.filter === '' ? 'none' : a.filter],
+    ['image-filter-strength', a.filterStrength],
+    ['brightness', a.brightness],
+    ['contrast', a.contrast],
+    ['saturation', a.saturation],
+    ['hue', a.hue],
+    ['color-options', onOff(a.colorEnabled)],
+    ['flip', onOff(a.flip)]
+  ]
+  return values.flatMap(([name, value]) => (value === undefined ? [] : [[name, String(value)]]))
+}
+
+export function imageAdjustmentArgs(adjustments: ImageAdjustments | undefined): string[] {
+  return adjustmentValues(adjustments).flatMap(([name, value]) => [`--${name}`, value])
 }
 
 export function imageAdjustmentLines(adjustments: ImageAdjustments | undefined): string[] {
-  const a = adjustments ?? {}
-  const lines: string[] = []
-  if (a.filter !== undefined) lines.push(`image-filter=${a.filter === '' ? 'none' : a.filter}`)
-  if (a.filterStrength !== undefined) lines.push(`image-filter-strength=${a.filterStrength}`)
-  if (a.brightness !== undefined) lines.push(`brightness=${a.brightness}`)
-  if (a.contrast !== undefined) lines.push(`contrast=${a.contrast}`)
-  if (a.saturation !== undefined) lines.push(`saturation=${a.saturation}`)
-  if (a.hue !== undefined) lines.push(`hue=${a.hue}`)
-  if (a.colorEnabled !== undefined) lines.push(`color-options=${a.colorEnabled ? 'on' : 'off'}`)
-  if (a.flip !== undefined) lines.push(`flip=${a.flip ? 'on' : 'off'}`)
-  return lines
+  return adjustmentValues(adjustments).map(([name, value]) => `${name}=${value}`)
 }

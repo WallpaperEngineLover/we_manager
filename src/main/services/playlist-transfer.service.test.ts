@@ -97,6 +97,23 @@ describe('import', () => {
     expect(playlists.getAllPlaylists()[0].items).toEqual([{ wallpaperId: '111' }, { wallpaperId: 'mine' }])
   })
 
+  it('names a day and night playlist that has one wallpaper in both lists', () => {
+    const day = '/s/431960/111/scene.pkg'
+    const night = (wallpaper: string) => ({ file: wallpaper, tag: 'night' })
+    const settings = { mode: 'daynight', sunrise: 360, sunset: 1200 }
+    const source = write('config.json', {
+      u: {
+        general: {
+          playlists: [
+            { name: 'Both', items: [day, night(day), night('/s/431960/222/clip.mp4')], settings },
+            { name: 'Loop', items: [day, day, night('/s/431960/222/clip.mp4')], settings }
+          ]
+        }
+      }
+    })
+    expect(transfer.importPlaylistFile(source).repeatTitles).toEqual(['Both'])
+  })
+
   it('names the schedules that lose a repeated entry', () => {
     const items = ['/s/431960/111/scene.pkg', '/s/431960/222/clip.mp4', '/s/431960/111/scene.pkg']
     const source = write('config.json', {
@@ -189,6 +206,13 @@ describe('config import', () => {
     expect(transfer.importConfigPlaylists(config({ delay: 5 })).report).toMatchObject({ imported: [], already: 1 })
     playlists.addItemsToPlaylist(playlists.getAllPlaylists()[0].id, ['222'])
     expect(transfer.importConfigPlaylists(config()).report.imported).toMatchObject([{ title: 'A (3)' }])
+  })
+
+  it('knows a day and night playlist it already imported', () => {
+    const settings = { mode: 'daynight', sunrise: 360, sunset: 1200 }
+    expect(transfer.importConfigPlaylists(config(settings)).report.imported).toHaveLength(1)
+    expect(transfer.importConfigPlaylists(config(settings)).report).toMatchObject({ imported: [], already: 1 })
+    expect(transfer.importConfigPlaylists(config({ ...settings, sunset: 1260 })).report.imported).toHaveLength(1)
   })
 
   it('tells which playlist now stands for each name of the config', () => {
@@ -356,6 +380,17 @@ describe('export', () => {
       'S:/steamapps/workshop/content/431960/222/clip.mp4',
       'S:/steamapps/workshop/content/431960/111/scene.pkg',
       `Z:${root}/extra/mine/index.html`
+    ])
+  })
+
+  it('keeps the title order of both lists of a day and night playlist', async () => {
+    const dayNight = { source: 'times' as const, sunrise: 360, sunset: 1200 }
+    const settings = { ...DEFAULT_PLAYLIST_SETTINGS, sortBy: 'title' as const, dayNight }
+    const { id } = playlists.addPlaylist('Both', settings, [{ wallpaperId: 'mine', night: true }, { wallpaperId: '222' }, { wallpaperId: '111' }])
+    await transfer.exportPlaylist(id, 'wallpaper-engine', file('both.json'))
+    const items: (string | { file: string; tag: string })[] = read('both.json')['~'].general.playlists[0].items
+    expect(items.map((item) => (typeof item === 'string' ? path.basename(item) : `${path.basename(item.file)} ${item.tag}`))).toEqual([
+      'scene.pkg', 'clip.mp4', 'index.html night'
     ])
   })
 

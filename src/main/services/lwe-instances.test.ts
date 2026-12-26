@@ -279,3 +279,31 @@ describe('killAllLweProcesses', () => {
     expect(fs.existsSync(path.join(m.runtime, 'lwe-instances.json'))).toBe(false)
   })
 })
+
+describe('how long a wallpaper has been playing', () => {
+  const put = (screen: string, extra: Record<string, unknown> = {}) => {
+    svc.instances.set(screen, {
+      screen, pid: process.pid, child: { exitCode: null, signalCode: null }, wallpaperPath: '/v', launchKey: '', split: false, span: null,
+      startedAt: 0, swappedAt: null, shownAt: null, pausedAt: null, stopping: false, log: [], history: [], controlFile: null, pauseFile: null,
+      paused: false, sandbox: null, hostPid: null, ...extra
+    } as never)
+  }
+
+  it('asks the engine of that screen, not another one with the same wallpaper', () => {
+    const now = Date.now()
+    vi.spyOn(Date, 'now').mockReturnValue(now)
+    put('DP-1', { shownAt: now - 50_000 })
+    put('DP-2', { shownAt: now - 1000, span: ['DP-2', 'DP-3'] })
+    expect(svc.playedMs('/v', 'DP-1')).toBe(50_000)
+    expect(svc.playedMs('/v', 'DP-2')).toBe(1000)
+    expect(svc.playedMs('/v', 'DP-3')).toBe(1000)
+    expect(svc.playedMs('/other', 'DP-1')).toBeNull()
+    vi.mocked(Date.now).mockRestore()
+  })
+
+  it('is at the start for one that was switched in during a pause', () => {
+    const now = Date.now()
+    put('DP-1', { shownAt: now - 1000, pausedAt: now - 60_000 })
+    expect(svc.playedMs('/v', 'DP-1')).toBe(0)
+  })
+})

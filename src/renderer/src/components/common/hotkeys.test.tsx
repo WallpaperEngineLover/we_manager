@@ -18,6 +18,7 @@ const order = { order: [], move: vi.fn<(id: string) => void>(), sortItems: <T,>(
 function fakeApi(hotkeys: Partial<HotkeyState> = {}) {
   let current = { ...state, ...hotkeys }
   return installElectronApi({
+    playlist: { getAll: playlists },
     hotkeys: {
       get: () => current,
       set: (action: HotkeyAction, combo: string) => (current = { ...current, bindings: assignHotkey(current.bindings, action, combo) }),
@@ -54,6 +55,20 @@ describe('playback shortcuts', () => {
     screen.getByLabelText('field').focus()
     fireEvent.keyDown(screen.getByLabelText('field'), { key: 'PageDown', ctrlKey: true, altKey: true })
     expect(fake.api.hotkeys.run).not.toHaveBeenCalled()
+  })
+})
+
+describe('a key for one playlist', () => {
+  it('is recorded next to its name and then plays it', async () => {
+    const fake = fakeApi()
+    renderWithProviders(<><HotkeyEditor /><PlaybackHotkeys /></>)
+    const second = await screen.findByRole('button', { name: 'Second' })
+    fireEvent.click(second)
+    fireEvent.keyDown(second, { key: '2', ctrlKey: true, altKey: true })
+    expect(fake.api.hotkeys.set).toHaveBeenCalledWith('playlist:b', 'Ctrl+Alt+2')
+    await waitFor(() => { expect(second.textContent).toBe('Ctrl+Alt+2') })
+    fireEvent.keyDown(document.body, { key: '2', ctrlKey: true, altKey: true })
+    expect(fake.api.hotkeys.run).toHaveBeenCalledWith('playlist:b')
   })
 })
 

@@ -15,7 +15,7 @@ vi.mock('./config.service', () => ({
   getLweCmakeArgs: () => null,
   getAudioScreen: () => null,
   getAmbientVolume: () => null,
-  getLeds: () => ({
+  getEngineLeds: () => ({
     enabled: false,
     server: '127.0.0.1:6742',
     brightness: 100,

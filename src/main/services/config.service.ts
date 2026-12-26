@@ -67,6 +67,7 @@ interface AppConfig {
   loader: LoaderSettings
   disableAnimations: boolean
   steamIdentity: SteamIdentity
+  steamBlocked: boolean
   ignoredCreators: string[]
   engineFlags: EngineFlags
   engineFlagPresets: EngineFlagPreset[]
@@ -122,6 +123,7 @@ const store = openStore<AppConfig>({
     loader: DEFAULT_LOADER,
     disableAnimations: false,
     steamIdentity: 'wallpaper-engine',
+    steamBlocked: false,
     ignoredCreators: [],
     engineFlags: {},
     engineFlagPresets: [],
@@ -356,6 +358,14 @@ export function setSteamIdentity(identity: SteamIdentity): void {
   store.set('steamIdentity', identity)
 }
 
+export function getSteamBlocked(): boolean {
+  return store.get('steamBlocked')
+}
+
+export function setSteamBlocked(blocked: boolean): void {
+  store.set('steamBlocked', blocked)
+}
+
 export function getIgnoredCreators(): string[] {
   return store.get('ignoredCreators')
 }
@@ -440,6 +450,11 @@ export function getLeds(): LedSettings {
   return normalizeLeds(store.get('leds'))
 }
 
+export function getEngineLeds(): LedSettings | null {
+  const leds = getLeds()
+  return leds.enabled && leds.source === 'wallpaper' ? leds : null
+}
+
 export function setLeds(leds: LedSettings): void {
   store.set('leds', normalizeLeds(leds))
 }
@@ -458,10 +473,6 @@ export function getLoader(): LoaderSettings {
 
 export function setLoader(loader: LoaderSettings): void {
   store.set('loader', normalizeLoader(loader))
-}
-
-export function getDisableAnimations(): boolean {
-  return store.get('disableAnimations')
 }
 
 export function getGlobalEngineFlags(): EngineFlags {
@@ -519,6 +530,7 @@ const RESETS_WITH_ENGINE_SETTINGS: Record<keyof AppConfig, boolean> = {
   loader: true,
   disableAnimations: true,
   steamIdentity: false,
+  steamBlocked: false,
   ignoredCreators: false,
   engineFlags: true,
   engineFlagPresets: false,

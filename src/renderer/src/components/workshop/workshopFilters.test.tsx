@@ -144,17 +144,17 @@ describe('published range', () => {
 
   it('turns a preset into a start counted like the trend window', () => {
     expect(publishedRangeSeconds('any', now)).toBeNull()
-    expect(publishedRangeSeconds(1, now)).toEqual({ start: at(2026, 11, 8) })
-    expect(publishedRangeSeconds(30, now)).toEqual({ start: at(2026, 10, 9) })
+    expect(publishedRangeSeconds(1, now)).toEqual({ start: at(2026, 11, 8), end: at(2026, 11, 9) - 1 })
+    expect(publishedRangeSeconds(30, now)).toEqual({ start: at(2026, 10, 9), end: at(2026, 11, 9) - 1 })
   })
 
-  it('takes the end date as a whole day and leaves an empty end open', () => {
+  it('takes the end date as a whole day and closes an empty end at today', () => {
     expect(publishedRangeSeconds({ from: '2025-03-01', to: '2025-03-31' }, now)).toEqual({
       start: at(2025, 2, 1),
       end: at(2025, 3, 1) - 1
     })
-    expect(publishedRangeSeconds({ from: '', to: '2025-03-31' }, now)).toEqual({ start: undefined, end: at(2025, 3, 1) - 1 })
-    expect(publishedRangeSeconds({ from: '2025-03-01', to: '' }, now)).toEqual({ start: at(2025, 2, 1), end: undefined })
+    expect(publishedRangeSeconds({ from: '', to: '2025-03-31' }, now)).toEqual({ start: 0, end: at(2025, 3, 1) - 1 })
+    expect(publishedRangeSeconds({ from: '2025-03-01', to: '' }, now)).toEqual({ start: at(2025, 2, 1), end: at(2026, 11, 9) - 1 })
   })
 
   it('loads presets and ranges, anything else is any time', () => {

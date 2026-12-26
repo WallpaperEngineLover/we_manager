@@ -3,6 +3,7 @@ import { DEFAULT_ENGINE_VOLUME } from '@shared/constants'
 import { t } from '../../i18n'
 import { useConfig } from '../../hooks/queries'
 import RangeInput from '../common/RangeInput'
+import { SettingField } from './SettingsCard'
 import { useDraftCommit } from '../common/sidebar/useDraftCommit'
 
 export default function DefaultVolumeSetting() {
@@ -14,11 +15,7 @@ export default function DefaultVolumeSetting() {
   })
 
   return (
-    <div>
-      <label className="block text-xs text-gray-400 mb-1">{t('settings.defaultWallpaperVolume')}</label>
-      <p className="text-xs text-gray-600 mb-2">
-        {t('settings.defaultWallpaperVolumeHint')}
-      </p>
+    <SettingField label={t('settings.defaultWallpaperVolume')} hint={t('settings.defaultWallpaperVolumeHint')}>
       <div className="flex items-center gap-3">
         <RangeInput
           min={0}
@@ -31,6 +28,6 @@ export default function DefaultVolumeSetting() {
         />
         <span className="w-10 text-sm text-gray-300">{Math.round((edit.value / 128) * 100)}%</span>
       </div>
-    </div>
+    </SettingField>
   )
 }

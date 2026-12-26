@@ -15,6 +15,7 @@ import {
   MoveRight,
   StretchHorizontal,
   ShieldCheck,
+  Tags,
   Trash2,
   Upload,
   User,
@@ -24,13 +25,14 @@ import type { Playlist, WallpaperMeta } from '@shared/types'
 import { MenuItem, MenuSeparator, SubMenu } from './ContextMenu'
 import { openOptimizeVideo } from './OptimizeVideoModal'
 import { openPublish } from '../workshop/PublishModal'
+import { openOwnTags } from '../library/OwnTagsModal'
 import { askSpanScreens } from './SpanScreensPrompt'
 import { runQuickOptimize, useQuickOptimizeRunning } from '../../hooks/useQuickOptimize'
 import { useToast } from './Toast'
 import { useConfig } from '../../hooks/queries'
 import { useOrderedPlaylists } from '../../hooks/useOrderedPlaylists'
 import { useDisplayTargets } from '../../hooks/useDisplayTargets'
-import { useShowSpan, useUnsubscribe, useVerifyFiles } from '../../hooks/useWallpaperActions'
+import { useDeleteLocal, useShowSpan, useUnsubscribe, useVerifyFiles } from '../../hooks/useWallpaperActions'
 import { copyIdList } from '../../utils/clipboard'
 import { formatFileSize } from '../../utils/format'
 import { openWorkshopPage } from '../../utils/steam'
@@ -42,15 +44,24 @@ import { backupWallpapers, removeBackups, transferWallpapers } from './wallpaper
 export type Run = (action: () => unknown) => () => void
 type Targets = ReturnType<typeof menuTargets>
 
-export function ManageItems({ ids, targets, run }: { ids: string[]; targets: Targets; run: Run }) {
+export function ManageItems({ targets, run }: { targets: Targets; run: Run }) {
   const queryClient = useQueryClient()
   const { showToast } = useToast()
   const isBackupConfigured = useConfig()?.isBackupConfigured ?? false
   const unsubscribe = useUnsubscribe()
+  const deleteLocal = useDeleteLocal()
   const verifyFiles = useVerifyFiles()
   const quickRunning = useQuickOptimizeRunning()
-  const { backupable, backups, publishable, optimizable, quickable, freedBytes } = targets
+  const { backupable, backups, deletable, unsubscribable, publishable, taggable, optimizable, quickable, freedBytes } = targets
   const menuContext = { queryClient, showToast }
+
+  function confirmDeleteLocal() {
+    const question =
+      deletable.length === 1
+        ? t('localDelete.confirmOne', { title: deletable[0].title })
+        : t('localDelete.confirmMany', { count: deletable.length })
+    if (confirm(question)) return deleteLocal(deletable.map((w) => w.id))
+  }
 
   return (
     <>
@@ -67,6 +78,11 @@ export function ManageItems({ ids, targets, run }: { ids: string[]; targets: Tar
       {publishable && (
         <MenuItem icon={Upload} onClick={run(() => { openPublish(publishable.localPath) })}>
           {t('publish.menu')}
+        </MenuItem>
+      )}
+      {taggable.length > 0 && (
+        <MenuItem icon={Tags} onClick={run(() => { openOwnTags(taggable) })}>
+          {t('ownTags.action')}
         </MenuItem>
       )}
       {optimizable && !quickRunning && (
@@ -87,12 +103,19 @@ export function ManageItems({ ids, targets, run }: { ids: string[]; targets: Tar
           {t('verify.action')}
         </MenuItem>
       )}
-      <MenuItem danger onClick={run(() => unsubscribe(ids))}>
-        {t('subscribe.unsubscribe')}
-        {ids.length > 1 && freedBytes > 0 && (
-          <span className="ml-auto pl-4 font-medium tabular-nums text-red-500">-{formatFileSize(freedBytes)}</span>
-        )}
-      </MenuItem>
+      {deletable.length > 0 && (
+        <MenuItem icon={Trash2} danger onClick={run(confirmDeleteLocal)}>
+          {t('localDelete.action')}
+        </MenuItem>
+      )}
+      {unsubscribable.length > 0 && (
+        <MenuItem danger onClick={run(() => unsubscribe(unsubscribable.map((w) => w.id)))}>
+          {t('subscribe.unsubscribe')}
+          {unsubscribable.length > 1 && freedBytes > 0 && (
+            <span className="ml-auto pl-4 font-medium tabular-nums text-red-500">-{formatFileSize(freedBytes)}</span>
+          )}
+        </MenuItem>
+      )}
     </>
   )
 }

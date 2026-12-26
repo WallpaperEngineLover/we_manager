@@ -23,23 +23,25 @@ let ugc: {
 } | null = null
 let isLoggedOn: (() => boolean) | null = null
 
+function loadKoffi(): Koffi {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require('koffi')
+}
+
 function getSteamLib(): ReturnType<Koffi['load']> {
   if (!steamLib) {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const koffi: Koffi = require('koffi')
     const libPath = path.join(
       path.dirname(require.resolve('steamworks.js')),
       'dist', 'linux64', 'libsteam_api.so'
     ).replace(/app\.asar(?!\.unpacked)/, 'app.asar.unpacked')
-    steamLib = koffi.load(libPath)
+    steamLib = loadKoffi().load(libPath)
   }
   return steamLib
 }
 
 function getUgc(): NonNullable<typeof ugc> {
   if (!ugc) {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const koffi: Koffi = require('koffi')
+    const koffi = loadKoffi()
     const lib = getSteamLib()
     const ugcPtrType = koffi.pointer(koffi.opaque('ISteamUGC'))
     ugc = {
@@ -78,8 +80,7 @@ function deleteItemRaw(itemId: bigint): bigint {
 
 function isOnline(): boolean {
   if (!isLoggedOn) {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const koffi: Koffi = require('koffi')
+    const koffi = loadKoffi()
     const lib = getSteamLib()
     const userPtrType = koffi.pointer(koffi.opaque('ISteamUser'))
     const userPtr = lib.func('SteamAPI_SteamUser_v023', userPtrType, [])()

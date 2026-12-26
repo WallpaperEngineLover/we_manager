@@ -107,12 +107,11 @@ describe('reading', () => {
     expect(lib.getAllWallpapers({ sortBy: 'duration' }).map((w) => w.id)).toEqual(['1', '2', '3'])
   })
 
-  it('filters by type, search text, rating, tags and categories', () => {
+  it('filters by type, search text and rating', () => {
     expect(lib.getAllWallpapers({ type: 'video' }).map((w) => w.id)).toEqual(['1'])
     expect(lib.getAllWallpapers({ searchText: 'FOREST' }).map((w) => w.id).sort()).toEqual(['1', '2'])
+    expect(lib.getAllWallpapers({ searchText: ' 3 ' }).map((w) => w.id)).toEqual(['3'])
     expect(lib.getAllWallpapers({ contentRating: 'mature' }).map((w) => w.id)).toEqual(['3'])
-    expect(lib.getAllWallpapers({ tags: ['Nature', 'Night'] }).map((w) => w.id)).toEqual(['2'])
-    expect(lib.getAllWallpapers({ categories: ['a', 'b'] }).map((w) => w.id).sort()).toEqual(['1', '2'])
   })
 
   it('adds the cached codec to videos only', () => {
@@ -138,6 +137,13 @@ describe('changing', () => {
     expect(() => lib.updateWallpaper('nope', {})).toThrow(/not found/)
   })
 
+  it('counts every launch of a wallpaper, also when two overlap', () => {
+    const before = lib.getWallpaper('1')!
+    lib.countApplied(before.id)
+    lib.countApplied(before.id)
+    expect(stored()['1']).toMatchObject({ appliedCount: 2, lastAppliedAt: expect.any(Number) })
+  })
+
   it('removes the engine flags that only make sense globally', () => {
     lib.updateWallpaper('1', { engineFlags: { disableParticles: true, windowed: true } as never })
     expect(stored()['1'].engineFlags).toEqual({ disableParticles: true })
@@ -145,7 +151,7 @@ describe('changing', () => {
 
   it('deletes an entry and its own thumbnail, but not a file somewhere else', () => {
     const own = path.join(h.thumbs, 'a.png')
-    const foreign = path.join(os.tmpdir(), `foreign-${Date.now()}.png`)
+    const foreign = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'foreign-')), 'foreign.png')
     fs.writeFileSync(own, 'x')
     fs.writeFileSync(foreign, 'x')
     seed(wp('1', { customPreview: own }), wp('2', { customPreview: foreign }))
@@ -155,6 +161,16 @@ describe('changing', () => {
     expect(fs.existsSync(own)).toBe(false)
     expect(fs.existsSync(foreign)).toBe(true)
     expect(h.forgotten).toEqual(['1', '2'])
+    fs.rmSync(path.dirname(foreign), { recursive: true, force: true })
+  })
+
+  it('drops an entry for every reader before the library is written', () => {
+    const before = Object.keys(stored()).length
+    lib.dropWallpaper('1')
+    expect(lib.getWallpaper('1')).toBeNull()
+    expect(lib.getAllWallpapers()).toHaveLength(before - 1)
+    lib.applyWallpaperChanges({})
+    expect(stored()).not.toHaveProperty('1')
   })
 
   it('applies several changes at once: upserts, patches and deletes', () => {
@@ -189,26 +205,6 @@ describe('changing', () => {
     expect(stored()['2'].compat).toBeUndefined()
     expect(stored()['3'].compat).toEqual({ note: 'only a note' })
     expect(lib.resetAllCompat()).toBe(0)
-  })
-})
-
-describe('tags', () => {
-  beforeEach(() => { seed(wp('1', { tags: ['A'] })) })
-
-  it('adds a tag to the wallpaper and the list once, keeping the list sorted', () => {
-    lib.addTag('1', 'Zed')
-    lib.addTag('1', 'Zed')
-    lib.addTag('1', 'Beta')
-    expect(stored()['1'].tags).toEqual(['A', 'Zed', 'Beta'])
-    expect(lib.getAllTags()).toEqual(['Beta', 'Zed'])
-    lib.addTag('missing', 'X')
-    expect(lib.getAllTags()).toEqual(['Beta', 'Zed'])
-  })
-
-  it('removes a tag from the wallpaper', () => {
-    lib.removeTag('1', 'A')
-    expect(stored()['1'].tags).toEqual([])
-    expect(() => lib.removeTag('missing', 'A')).not.toThrow()
   })
 })
 
@@ -254,6 +250,14 @@ describe('importing', () => {
     const meta = await lib.importWallpaperById('6')
     expect(meta).toMatchObject({ id: '6', source: 'workshop' })
     expect(meta!.downloading || meta!.downloadFailed).toBeTruthy()
+  })
+
+  it('keeps the settings of a wallpaper whose folder is only half there again', async () => {
+    fs.mkdirSync(path.join(h.workshop, '7'))
+    seed(wp('7', { volumeOverride: 20, engineFlags: { hdr: true } as never, propertyOverrides: { a: '1' }, customPreview: '/t/7.png', lastAppliedAt: 5, appliedCount: 4, verifyProblem: 'missing' as never }))
+    const meta = await lib.importWallpaperById('7')
+    expect(meta).toMatchObject({ volumeOverride: 20, engineFlags: { hdr: true }, propertyOverrides: { a: '1' }, customPreview: '/t/7.png', lastAppliedAt: 5, appliedCount: 4 })
+    expect(meta!.verifyProblem).toBeUndefined()
   })
 
   it('imports a local wallpaper by its id, and not over an entry from another source', async () => {

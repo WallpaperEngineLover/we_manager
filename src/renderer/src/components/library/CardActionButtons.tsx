@@ -4,6 +4,8 @@ import type { WallpaperMeta } from '@shared/types'
 import type { CardSteamState } from '../../hooks/useCardBorders'
 import { CardAction, LikeAction, SteamAction } from '../common/GridCard'
 import { t } from '../../i18n'
+import { isOwnFolder } from '@shared/ownWallpaper'
+import { canUnsubscribe } from '../../utils/wallpaper'
 import type { WallpaperCardState } from './useWallpaperCard'
 
 interface Props {
@@ -25,6 +27,8 @@ export default function CardActionButtons({ wallpaper, steam, compact, card, cur
     handleUnsubscribeClick,
     handleOpenLocally
   } = card
+  const local = isOwnFolder(wallpaper)
+  const removable = local || canUnsubscribe(wallpaper)
 
   return (
     <>
@@ -51,12 +55,12 @@ export default function CardActionButtons({ wallpaper, steam, compact, card, cur
         }
         onClick={() => void handleAddToPlaylist()}
       />
-      {unsubState === 'confirm' ? (
+      {removable && (unsubState === 'confirm' ? (
         <div className="flex items-center gap-1">
           {!compact && <span className="text-xs text-gray-400">{t('common.sure')}</span>}
           <button
             onClick={(e) => void handleUnsubscribeClick(e)}
-            title={t('subscribe.confirmUnsubscribe')}
+            title={local ? t('localDelete.action') : t('subscribe.confirmUnsubscribe')}
             className={clsx('rounded bg-red-600/80 text-xs text-white hover:bg-red-600', compact ? 'p-1.5' : 'px-2 py-1')}
           >
             {compact ? <Check size={11} /> : t('common.yes')}
@@ -72,15 +76,15 @@ export default function CardActionButtons({ wallpaper, steam, compact, card, cur
       ) : (
         <CardAction
           icon={Trash2}
-          label={t('subscribe.unsubShort')}
+          label={local ? t('common.delete') : t('subscribe.unsubShort')}
           busy={unsubState === 'pending'}
           compact={compact}
           tone="danger"
           disabled={unsubState === 'pending'}
-          title={t('subscribe.unsubscribeHint')}
+          title={local ? t('localDelete.hint') : t('subscribe.unsubscribeHint')}
           onClick={(e) => void handleUnsubscribeClick(e)}
         />
-      )}
+      ))}
       <SteamAction id={wallpaper.id} compact={compact} />
       <CardAction
         icon={FolderOpen}

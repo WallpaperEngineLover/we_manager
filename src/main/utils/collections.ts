@@ -8,3 +8,7 @@ export function findAndMutate<T extends { id: string }>(
   if (mutate(item) === false) return null
   return item
 }
+
+export function upsertById<T extends { id: string }>(items: readonly T[], saved: T): T[] {
+  return items.some((i) => i.id === saved.id) ? items.map((i) => (i.id === saved.id ? saved : i)) : [...items, saved]
+}

@@ -3,6 +3,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import type { WallpaperMeta } from '@shared/types'
 import { t } from '../i18n'
+import { presetBaseDir, presetDependency, readProjectJsonSync } from '../utils/projectJson'
 import { WorkshopLockedError } from '../utils/workshopLockState'
 
 type DependencyInstaller = (dependencyId: string) => Promise<boolean>
@@ -18,17 +19,10 @@ export function setDependencyInstaller(fn: DependencyInstaller): void {
 function getMissingDependency(wallpaper: WallpaperMeta): string | null {
   if (!wallpaper.localPath) return null
 
-  try {
-    const project = JSON.parse(fs.readFileSync(path.join(wallpaper.localPath, 'project.json'), 'utf8')) as { dependency?: unknown } | null
-    const dependency = project?.dependency
-    const dependencyId = typeof dependency === 'string' || typeof dependency === 'number' ? String(dependency) : ''
-    if (!/^\d+$/.test(dependencyId)) return null
-
-    const baseDir = path.join(path.dirname(path.resolve(wallpaper.localPath)), dependencyId)
-    return fs.existsSync(path.join(baseDir, 'project.json')) ? null : dependencyId
-  } catch {
-    return null
-  }
+  const project = readProjectJsonSync(wallpaper.localPath)
+  const dependencyId = project && presetDependency(project)
+  const baseDir = project && presetBaseDir(wallpaper.localPath, project)
+  return baseDir && !fs.existsSync(path.join(baseDir, 'project.json')) ? dependencyId : null
 }
 
 // throws unless the wallpaper can go ahead, since after "Install now" the download has only just started
@@ -42,9 +36,7 @@ export async function ensureDependencyInstalled(
   const title = wallpaper.title || wallpaper.id
 
   // 'never' is the startup restore, which must not open a dialog
-  if (mode === 'never') throw new Error(t('dependency.skipped', { title, id: dependencyId }))
-
-  if (mode === 'once' && alreadyAsked.has(dependencyId)) {
+  if (mode === 'never' || (mode === 'once' && alreadyAsked.has(dependencyId))) {
     throw new Error(t('dependency.skipped', { title, id: dependencyId }))
   }
   alreadyAsked.add(dependencyId)

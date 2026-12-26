@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { newWeConfig, readWeFolders, weWorkshopDirectory } from './weConfig'
+import { newWeConfig, readWeFolders, weWorkshopDirectory, workshopFolderInsteadOfInstall } from './weConfig'
 
 describe('readWeFolders', () => {
   const folder = (title: string, keys: string[], subfolders: unknown[] = []) => ({
@@ -27,5 +27,20 @@ describe('weWorkshopDirectory', () => {
       '/mnt/x/steamapps/workshop/content/431960'
     )
     expect(weWorkshopDirectory(newWeConfig())).toBeNull()
+  })
+})
+
+describe('workshopFolderInsteadOfInstall', () => {
+  it('points the install folder at the workshop folder next to it', () => {
+    expect(workshopFolderInsteadOfInstall('/media/a/Moar Stuff/SteamLibrary/steamapps/common/wallpaper_engine')).toBe(
+      '/media/a/Moar Stuff/SteamLibrary/steamapps/workshop/content/431960'
+    )
+    expect(workshopFolderInsteadOfInstall(' /s/steamapps/common/Wallpaper_Engine/ ')).toBe('/s/steamapps/workshop/content/431960')
+  })
+
+  it('leaves other folders alone', () => {
+    expect(workshopFolderInsteadOfInstall('/s/steamapps/workshop/content/431960')).toBeNull()
+    expect(workshopFolderInsteadOfInstall('/s/steamapps/common/wallpaper_engine/projects/myprojects')).toBeNull()
+    expect(workshopFolderInsteadOfInstall('')).toBeNull()
   })
 })

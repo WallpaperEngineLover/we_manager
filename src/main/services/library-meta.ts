@@ -4,7 +4,7 @@ import type { WallpaperMeta, WallpaperType, ContentRating } from '@shared/types'
 import { resolutionsFromTags } from '@shared/resolutions'
 import { containedPath } from '../utils/contained'
 import { readProjectJsonSync, type ProjectJson } from '../utils/projectJson'
-import { getDirSize, getDirSizeAsync } from './library-disk'
+import { getDirSizeAsync } from './library-disk'
 import { getWorkshopDetails, type WorkshopDetails } from './workshop.service'
 import { isSteamRunning, getItemDownloadStatus } from './steam.service'
 
@@ -73,40 +73,38 @@ export async function safeGetWorkshopDetails(ids: string[]): Promise<Map<string,
 export function buildMeta(
   workshopId: string,
   localPath: string,
-  pj: ProjectJson | null,
+  pj: ProjectJson,
+  fileSize: number,
   existing?: WallpaperMeta,
-  workshopTimeUpdated?: number,
-  authorSteamId?: string,
-  liveWorkshopTags?: string[],
-  fileSize?: number
+  details?: WorkshopDetails
 ): WallpaperMeta {
   const now = Date.now()
   const { downloading: _d, downloadFailed: _df, ...existingRest } = existing ?? { appliedCount: 0, categories: [] }
   // the preview can still be downloading, the next scan picks it up
-  const previewPath = containedPath(localPath, pj?.preview)
+  const previewPath = containedPath(localPath, pj.preview)
   // Steam can flag an item Mature later, only the live tags show that
-  const fromProject = stricterRating(normalizeRating(pj?.contentrating), deriveRatingFromTags(pj?.tags ?? []))
-  const contentRating = stricterRating(fromProject, deriveRatingFromTags(liveWorkshopTags ?? []))
+  const fromProject = stricterRating(normalizeRating(pj.contentrating), deriveRatingFromTags(pj.tags ?? []))
+  const contentRating = stricterRating(fromProject, deriveRatingFromTags(details?.tags ?? []))
   return {
     ...existingRest,
     id: workshopId,
-    title: pj?.title ?? `Wallpaper ${workshopId}`,
-    type: normalizeType(pj?.type, pj?.file),
+    title: pj.title ?? `Wallpaper ${workshopId}`,
+    type: normalizeType(pj.type, pj.file),
     contentRating,
-    description: pj?.description,
+    description: pj.description,
     previewLocal: previewPath && fs.existsSync(previewPath) ? previewPath : undefined,
     previewUrl: undefined,
     localPath,
-    file: pj?.file,
-    fileSize: fileSize ?? getDirSize(localPath),
+    file: pj.file,
+    fileSize,
     createdAt: existing?.createdAt ?? now,
-    updatedAt: workshopTimeUpdated ? workshopTimeUpdated * 1000 : (existing?.updatedAt ?? now),
+    updatedAt: details?.timeUpdated ? details.timeUpdated * 1000 : (existing?.updatedAt ?? now),
     subscribed: true,
     source: 'workshop',
     backupDir: existing?.backupDir ?? (existing?.source === 'backup' ? existing.localPath : undefined),
-    tags: pj?.tags ?? existing?.tags ?? [],
-    resolutions: liveWorkshopTags ? resolutionsFromTags(liveWorkshopTags) : existing?.resolutions,
-    authorSteamId: authorSteamId ?? existing?.authorSteamId,
+    tags: pj.tags ?? existing?.tags ?? [],
+    resolutions: details ? resolutionsFromTags(details.tags) : existing?.resolutions,
+    authorSteamId: existing?.authorSteamId ?? details?.authorSteamId,
     // content may have changed, detect features and verify again
     hdr: undefined,
     hrtf: undefined,
@@ -118,10 +116,10 @@ export async function buildIncompleteMeta(
   workshopId: string,
   localPath: string,
   existing?: WallpaperMeta,
-  workshopTags?: string[],
-  authorSteamId?: string
+  details?: WorkshopDetails
 ): Promise<WallpaperMeta> {
   const now = Date.now()
+  const workshopTags = details?.tags
   const { downloading, failed } = isSteamRunning()
     ? await getItemDownloadStatus(BigInt(workshopId))
     : { downloading: true, failed: false }
@@ -129,6 +127,7 @@ export async function buildIncompleteMeta(
     ? [...new Set([...(existing?.tags ?? []), ...workshopTags])]
     : (existing?.tags ?? [])
   return {
+    ...existing,
     id: workshopId,
     title: existing?.title ?? `Wallpaper ${workshopId}`,
     type: (workshopTags && deriveTypeFromTags(workshopTags)) ?? existing?.type ?? 'scene',
@@ -145,10 +144,9 @@ export async function buildIncompleteMeta(
     categories: existing?.categories ?? [],
     downloading,
     downloadFailed: failed,
-    authorSteamId: authorSteamId ?? existing?.authorSteamId,
-    backedUp: existing?.backedUp,
-    backupOutdated: existing?.backupOutdated,
-    backupDir: existing?.backupDir ?? (existing?.source === 'backup' ? existing.localPath : undefined)
+    authorSteamId: existing?.authorSteamId ?? details?.authorSteamId,
+    backupDir: existing?.backupDir ?? (existing?.source === 'backup' ? existing.localPath : undefined),
+    verifyProblem: undefined
   }
 }
 
@@ -161,9 +159,8 @@ export async function buildLocalMeta(
   const pj = readProjectJson(localPath)
   if (!pj) return null
   const fileSize = await getDirSizeAsync(localPath, true)
-  const authorSteamId = existing?.authorSteamId ?? details?.authorSteamId
   return {
-    ...buildMeta(id, localPath, pj, existing, details?.timeUpdated, authorSteamId, details?.tags, fileSize),
+    ...buildMeta(id, localPath, pj, fileSize, existing, details),
     subscribed: false,
     source: 'local'
   }

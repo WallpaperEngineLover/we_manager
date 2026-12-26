@@ -11,6 +11,7 @@ import WallpaperPickerModal from '../playlist/WallpaperPickerModal'
 import { useToast } from '../common/Toast'
 import { useBusy } from '../../hooks/useBusy'
 import { t } from '../../i18n'
+import { SectionTitle } from './SettingsCard'
 
 const LAYOUTS: { layout: SplitLayout; label: MessageKey }[] = [
   { layout: 'aspect', label: 'split.layoutAspect' },
@@ -55,8 +56,7 @@ export default function SplitScreenSettings() {
   if (!perScreen || !screen) {
     return (
       <div>
-        <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">{t('split.title')}</label>
-        <p className="mt-1 text-xs text-gray-600">{t('split.needsPerScreen')}</p>
+        <SectionTitle title={t('split.title')} hint={t('split.needsPerScreen')} />
       </div>
     )
   }
@@ -92,8 +92,7 @@ export default function SplitScreenSettings() {
 
   return (
     <div>
-      <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">{t('split.title')}</label>
-      <p className="mt-1 text-xs text-gray-600">{t('split.description')}</p>
+      <SectionTitle title={t('split.title')} hint={t('split.description')} />
 
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <select

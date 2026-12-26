@@ -8,6 +8,8 @@ import type { CardBorders } from './cardBorders'
 import type { CardBadges } from './cardBadges'
 import type { WeTransitionMode } from './weTransitions'
 
+import type { DayNightSettings } from './dayNight'
+
 export type { ImageAdjustments } from './imageAdjustments'
 
 export type WallpaperType = 'scene' | 'video' | 'web' | 'application' | 'image'
@@ -20,18 +22,6 @@ export function playsInEngine(type: WallpaperType | undefined): boolean {
 export type XrayMode = 'normal' | 'full' | 'disabled'
 
 export type ScalingMode = 'default' | 'stretch' | 'fit' | 'fill' | 'center'
-
-export type WallpaperBackend =
-  | 'swww'
-  | 'hyprpaper'
-  | 'swaybg'
-  | 'feh'
-  | 'xwallpaper'
-  | 'gsettings'
-  | 'qdbus'
-  | 'windows'
-  | 'macos'
-  | 'auto'
 
 export type WorkshopQueryType =
   | 'RankedByVote'
@@ -55,6 +45,33 @@ export interface LedSettings {
   scene: boolean
   video: boolean
   sourceMonitor: string
+  /** by OpenRGB name: turned off, or never written to; any other device gets the wallpaper's colors */
+  devices: Record<string, LedDeviceMode>
+  /** 'effect': this app sends colors of its own and the engine none */
+  source: 'wallpaper' | 'effect'
+  effect: LedEffect
+}
+
+export interface LedEffect {
+  kind: 'static' | 'gradient' | 'breathing' | 'cycle' | 'wave'
+  /** #rrggbb */
+  color: string
+  color2: string
+  /** 0-100 */
+  speed: number
+}
+
+export interface LedEffectStatus {
+  /** waiting: an engine started with LED output still feeds the devices */
+  state: 'off' | 'connecting' | 'running' | 'waiting' | 'noServer' | 'oldServer'
+  devices: number
+}
+
+export type LedDeviceMode = 'off' | 'skip'
+
+export interface LedDeviceList {
+  names: string[]
+  supported: boolean
 }
 
 export interface LoaderSettings {
@@ -113,7 +130,6 @@ export interface WallpaperMeta {
   appliedCount: number
   lastAppliedAt?: number
   authorSteamId?: string
-  authorName?: string
   source: 'workshop' | 'local' | 'backup'
   tags: string[]
   resolutions?: string[]
@@ -214,6 +230,8 @@ export interface EngineFlags {
   postProcessing?: PostProcessingQuality
   volumetrics?: LightingQuality
   shadows?: LightingQuality
+  ssao?: LightingQuality
+  pcss?: boolean
   msaa?: MsaaQuality
   ssaa?: SsaaQuality
   hwdec?: HwdecBackend
@@ -402,6 +420,10 @@ export interface LweProperty {
     | 'file'
     | 'textinput'
     | 'usershortcut'
+    | 'divider'
+    | 'image'
+    | 'button'
+    | 'quickeffect'
     | 'unknown'
   text?: string
   value: string
@@ -409,6 +431,20 @@ export interface LweProperty {
   max?: number
   step?: number
   options?: { value: string; label: string }[]
+  layout?: PropertyLayout
+}
+
+/** What WE 2.9 shows of a design-only property: alert boxes, icons, dividers, images, Markdown text */
+export interface PropertyLayout {
+  /** the text as safe HTML (only strong / em / s / br / links with data-user-property-url) */
+  html?: string
+  alertType?: 'info' | 'success' | 'warning' | 'danger'
+  /** a Font Awesome class name like fa-info-circle */
+  icon?: string
+  /** image: an absolute path inside the wallpaper folder */
+  imagePath?: string
+  fit?: boolean
+  url?: string
 }
 
 export interface DesktopApplication {
@@ -429,7 +465,6 @@ export interface WorkshopItem {
   previewUrl: string
   creatorSteamId: string
   tags: string[]
-  timeCreated: number
   timeUpdated: number
   subscriptions: number
   upvotes: number
@@ -439,11 +474,9 @@ export interface WorkshopItem {
 }
 
 export interface WorkshopQueryParams {
-  appId?: number
   source?: WorkshopSource
   searchText?: string
   tags?: string[]
-  excludedTags?: string[]
   queryType?: WorkshopQueryType
   /** time window for RankedByTrend, ignored by every other sort */
   trendDays?: number
@@ -462,7 +495,6 @@ export interface WorkshopQueryResult {
 export interface CreatorWorkshopQueryParams {
   searchText?: string
   tags?: string[]
-  excludedTags?: string[]
   queryType?: WorkshopQueryType
   page?: number
 }
@@ -470,7 +502,6 @@ export interface CreatorWorkshopQueryParams {
 export interface ApplyWallpaperOptions {
   wallpaperId: string
   screen?: ScreenTarget
-  backend?: WallpaperBackend
 }
 
 // write failed, or Steam's favorites list never showed it
@@ -494,9 +525,12 @@ export interface DownloadProgressEvent {
   status: 'downloading' | 'completed' | 'error'
 }
 
+export interface SubscriptionChange {
+  id: string
+  subscribed: boolean
+}
+
 export interface LibraryFilters {
-  tags?: string[]
-  categories?: string[]
   type?: WallpaperType
   contentRating?: ContentRating
   searchText?: string
@@ -509,14 +543,6 @@ export interface WallpaperFolder {
   title: string
   items: string[]
   parentId?: string
-}
-
-export interface WallpaperEnvironment {
-  displayServer: 'wayland' | 'x11' | 'unknown'
-  desktopEnv: DesktopEnvironment
-  availableBackends: WallpaperBackend[]
-  recommendedBackend: WallpaperBackend
-  linuxWallpaperEngine: LweStatus
 }
 
 export interface GnomeExtensionStatus {
@@ -617,12 +643,16 @@ export interface UpdateStatus {
 
 export interface BackupProgressEvent {
   itemId: string
-  bytesCopied: number
-  bytesTotal: number
   percentage: number
   status: 'copying' | 'verifying' | 'completed' | 'error'
   message?: string
   action?: 'backup' | 'copy' | 'move'
+}
+
+export interface TransferFailure {
+  id: string
+  title: string
+  reason: string
 }
 
 export interface PlaylistItem {
@@ -631,7 +661,10 @@ export interface PlaylistItem {
   durationSec?: number
   /** daytime mode: the time of day this item runs until, as minutes since midnight. Items without one share the time */
   endMinute?: number
+  night?: boolean
 }
+
+export type PlaylistItemPatch = Partial<Omit<PlaylistItem, 'wallpaperId'>>
 
 export const PLAYLIST_MODES = ['timer', 'daytime', 'dayofweek', 'logon'] as const
 
@@ -646,6 +679,8 @@ export interface PlaylistSettings {
   defaultDurationSec: number
   finishVideos?: boolean
   favoritesOnly?: boolean
+  /** Wallpaper Engine 2.9 day / night playlist: the mode then times or holds each list (timer or logon) */
+  dayNight?: DayNightSettings
   transition?: TransitionMode
   transitionDuration?: TransitionDuration
   /** 0-100 */
@@ -750,8 +785,8 @@ export interface AppConfigSnapshot {
   leds: LedSettings
   fullscreenPauseIgnore: string[]
   loader: LoaderSettings
-  disableAnimations: boolean
   steamIdentity: SteamIdentity
+  steamBlocked: boolean
   ignoredCreators: string[]
   engineFlags: EngineFlags
   engineFlagPresets: EngineFlagPreset[]
@@ -765,6 +800,7 @@ export interface AppConfigSnapshot {
   appearanceRestartNeeded: boolean
   windowTranslucent: boolean
   desktopEnv: DesktopEnvironment
+  displayServer: 'wayland' | 'x11' | 'unknown'
 }
 
 /** position and x/y are 0 to 100 (50 is centred), zoom 0 to 200 (100 is native size) */

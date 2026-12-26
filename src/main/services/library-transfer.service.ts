@@ -1,10 +1,11 @@
 import { BrowserWindow } from 'electron'
 import * as path from 'path'
-import type { WallpaperMeta } from '@shared/types'
+import type { TransferFailure, WallpaperMeta } from '@shared/types'
 import * as library from './library.service'
 import { copyWallpaperFolder, hasBackupFiles, recoverInterruptedCopy, sameFileList, verifyOnDisk } from './backup.service'
 import { getWallpapersInUse } from './display.service'
 import { unsubscribeFromItem } from './steam.service'
+import { leaveToBackup } from './steam-unsubscribe'
 import { reportBlocked } from './workshop-lock.service'
 import { exists } from '../utils/fsutil'
 import { fsyncPath } from '../utils/fsync'
@@ -14,10 +15,10 @@ import { t } from '../i18n'
 
 export type TransferMode = 'copy' | 'move'
 
- interface TransferResult {
+interface TransferResult {
   done: number
   alreadyThere: number
-  failed: { id: string; title: string; reason: string }[]
+  failed: TransferFailure[]
 }
 
 const inFlight = new Set<string>()
@@ -37,6 +38,39 @@ function refuseWhileLocked(id: string, sourcePath: string): void {
   if (isInLockedWorkshop(sourcePath)) refuseMove(id)
 }
 
+function refuseWhileInUse(id: string): void {
+  if (getWallpapersInUse().has(id)) {
+    throw new Error('it is on a screen, or a playlist or schedule is switching to it right now')
+  }
+}
+
+export async function forEachExclusively(
+  ids: string[],
+  busyReason: string,
+  failedTo: (id: string) => string,
+  work: (wallpaper: WallpaperMeta) => Promise<void>
+): Promise<TransferFailure[]> {
+  const failed: TransferFailure[] = []
+  for (const id of ids) {
+    const wallpaper = library.getWallpaper(id)
+    if (!wallpaper) continue
+    if (inFlight.has(id)) {
+      failed.push({ id, title: wallpaper.title, reason: busyReason })
+      continue
+    }
+    inFlight.add(id)
+    try {
+      await work(wallpaper)
+    } catch (err) {
+      console.error(`[Library] ${failedTo(id)} failed:`, err)
+      failed.push({ id, title: wallpaper.title, reason: (err as Error).message })
+    } finally {
+      inFlight.delete(id)
+    }
+  }
+  return failed
+}
+
 async function transferOne(
   wallpaper: WallpaperMeta,
   root: string,
@@ -48,10 +82,10 @@ async function transferOne(
     throw new Error('no complete local files')
   }
   if (path.dirname(sourcePath) === root) return false
-  if (mode === 'move' && getWallpapersInUse().has(wallpaper.id)) {
-    throw new Error('it is on a screen, or a playlist or schedule is switching to it right now')
+  if (mode === 'move') {
+    refuseWhileInUse(wallpaper.id)
+    refuseWhileLocked(wallpaper.id, sourcePath)
   }
-  if (mode === 'move') refuseWhileLocked(wallpaper.id, sourcePath)
 
   const destDir = path.join(root, path.basename(sourcePath))
   await recoverInterruptedCopy(destDir)
@@ -70,7 +104,8 @@ async function transferOne(
     throw new Error(`the copy at ${destDir} does not match the original, nothing was deleted`)
   }
 
-  // the copy can take long enough for the folder to be locked in the meantime, nothing is changed then
+  // the copy can take long enough for the folder to be locked or shown in the meantime, nothing is changed then
+  refuseWhileInUse(wallpaper.id)
   refuseWhileLocked(wallpaper.id, sourcePath)
 
   // Steam would download a moved item again while subscribed
@@ -123,24 +158,40 @@ export async function transferWallpapers(
   if (!getExtraLibraryRoots().includes(root)) throw new Error(`${libraryPath} is not a library folder`)
   if (!(await exists(root))) throw new Error(`${libraryPath} is not available, is the drive mounted?`)
 
-  const result: TransferResult = { done: 0, alreadyThere: 0, failed: [] }
-  for (const id of ids) {
-    const wallpaper = library.getWallpaper(id)
-    if (!wallpaper) continue
-    if (inFlight.has(id)) {
-      result.failed.push({ id, title: wallpaper.title, reason: 'already being copied' })
-      continue
-    }
-    inFlight.add(id)
-    try {
-      if (await transferOne(wallpaper, root, mode, win)) result.done++
-      else result.alreadyThere++
-    } catch (err) {
-      console.error(`[Library] ${mode} of ${id} to ${root} failed:`, err)
-      result.failed.push({ id, title: wallpaper.title, reason: (err as Error).message })
-    } finally {
-      inFlight.delete(id)
-    }
+  let done = 0
+  let alreadyThere = 0
+  const failed = await forEachExclusively(ids, 'already being copied', (id) => `${mode} of ${id} to ${root}`, async (wallpaper) => {
+    if (await transferOne(wallpaper, root, mode, win)) done++
+    else alreadyThere++
+  })
+  return { done, alreadyThere, failed }
+}
+
+// only the user's own folders in a library folder, Workshop items go through unsubscribe and backups through the backup
+async function deleteLocalOne(wallpaper: WallpaperMeta, remove: (id: string) => void): Promise<void> {
+  if (wallpaper.source !== 'local' || !wallpaper.localPath) throw new Error('not a wallpaper of a library folder')
+  const dir = path.resolve(wallpaper.localPath)
+  const root = path.dirname(dir)
+  if (!getExtraLibraryRoots().includes(root)) throw new Error(`${dir} is not in a library folder`)
+  if (!(await exists(root))) throw new Error(`${root} is not available, is the drive mounted?`)
+  refuseWhileInUse(wallpaper.id)
+  await removeWallpaperDir(dir)
+  await fsyncPath(root).catch(() => {})
+  await leaveToBackup(wallpaper.id, wallpaper, remove)
+}
+
+export async function deleteLocalWallpapers(ids: string[]): Promise<{ removed: number; failed: TransferFailure[] }> {
+  let removed = 0
+  let unsaved = false
+  const drop = (id: string): void => {
+    library.dropWallpaper(id)
+    unsaved = true
   }
-  return result
+  const failed = await forEachExclusively(ids, 'it is being copied or moved', (id) => `deleting ${id}`, async (wallpaper) => {
+    await deleteLocalOne(wallpaper, drop)
+    removed++
+  })
+  // the whole library is one file of megabytes, so it is written once for all of them
+  if (unsaved) library.applyWallpaperChanges({})
+  return { removed, failed }
 }

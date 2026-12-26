@@ -3,9 +3,11 @@ import { Download, ExternalLink, Loader2, MessageCircle, Play, Trash2, User, typ
 import clsx from 'clsx'
 import { playsInEngine, type ScreenTarget, type WallpaperMeta } from '@shared/types'
 import { useBusy } from '../../../hooks/useBusy'
-import { useShowSpan } from '../../../hooks/useWallpaperActions'
+import { useDeleteLocal, useShowSpan } from '../../../hooks/useWallpaperActions'
 import { t } from '../../../i18n'
 import { openProfilePage, openWorkshopPage } from '../../../utils/steam'
+import { isOwnFolder } from '@shared/ownWallpaper'
+import { canUnsubscribe } from '../../../utils/wallpaper'
 import ScreenSelect from '../ScreenSelect'
 import SpanSection from './SpanSection'
 import VoteButtons from './VoteButtons'
@@ -23,7 +25,7 @@ function SidebarButton({ icon: Icon, onClick, children }: { icon: LucideIcon; on
 }
 
 // the first click only arms it
-function UnsubscribeButton({ onUnsubscribe }: { onUnsubscribe: () => void | Promise<void> }) {
+function ConfirmButton({ label, onConfirm }: { label: string; onConfirm: () => void | Promise<void> }) {
   const [confirming, setConfirming] = useState(false)
   const [working, setWorking] = useState(false)
 
@@ -34,7 +36,7 @@ function UnsubscribeButton({ onUnsubscribe }: { onUnsubscribe: () => void | Prom
     }
     setWorking(true)
     try {
-      await onUnsubscribe()
+      await onConfirm()
     } finally {
       setWorking(false)
       setConfirming(false)
@@ -51,7 +53,7 @@ function UnsubscribeButton({ onUnsubscribe }: { onUnsubscribe: () => void | Prom
       )}
     >
       {working ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
-      {confirming ? t('detail.clickToConfirm') : t('subscribe.unsubscribe')}
+      {confirming ? t('detail.clickToConfirm') : label}
     </button>
   )
 }
@@ -97,6 +99,8 @@ export default function ActionsSection({
 }: Props) {
   const [isApplying, runApply] = useBusy()
   const showSpan = useShowSpan()
+  const deleteLocal = useDeleteLocal()
+  const local = !!meta && isOwnFolder(meta)
   const realScreens = targets.filter((screen) => screen !== '*')
   const spannable = playsInEngine(meta?.type)
 
@@ -129,13 +133,15 @@ export default function ActionsSection({
       )}
 
       <div className="flex flex-wrap gap-1.5">
-        {isSubscribed ? (
-          <UnsubscribeButton onUnsubscribe={onUnsubscribe} />
-        ) : (
+        {workshopId && !isSubscribed && (
           <SidebarButton icon={Download} onClick={onSubscribe}>
             {t('subscribe.subscribe')}
           </SidebarButton>
         )}
+        {(isSubscribed || (meta && canUnsubscribe(meta))) && (
+          <ConfirmButton key={id} label={t('subscribe.unsubscribe')} onConfirm={onUnsubscribe} />
+        )}
+        {local && <ConfirmButton key={`delete-${id}`} label={t('localDelete.action')} onConfirm={() => deleteLocal([id])} />}
 
         {workshopId && (
           <>

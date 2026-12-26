@@ -98,6 +98,28 @@ describe('parsePlaylistFile', () => {
     expect(settingsOf({}).transition).toBeUndefined()
   })
 
+  it('reads a Wallpaper Engine 2.9 day and night playlist with its place', () => {
+    const parsed = parsePlaylistFile(
+      weConfig(
+        [
+          {
+            name: 'DN',
+            items: [weFile('1'), { file: weFile('2'), tag: 'night' }],
+            settings: { mode: 'daynight', daynighttiming: 'logon', daynightsource: 'location', sunrise: 360.5, sunset: -60 }
+          }
+        ],
+        { user: { geolocation: { latitude: 52.5, longitude: 13.4, timestamp: 1 } } }
+      )
+    )
+    expect(parsed.playlists[0].items).toEqual([{ file: weFile('1') }, { file: weFile('2'), night: true }])
+    expect(parsed.playlists[0].settings).toMatchObject({
+      mode: 'logon',
+      dayNight: { source: 'location', sunrise: 360, sunset: 1380, latitude: 52.5, longitude: 13.4 }
+    })
+    expect(settingsOf({ mode: 'daynight', daynightsource: 'theme' })).toMatchObject({ mode: 'timer', dayNight: { source: 'theme' } })
+    expect(parsePlaylistFile(weConfig([{ name: 'N', items: [], settings: { mode: 'daynight', daynighttiming: 'never' } }])).playlists[0].neverChanges).toBe(true)
+  })
+
   it('notes a playlist that never changes in Wallpaper Engine', () => {
     const [playlist] = parsePlaylistFile(weConfig([{ name: 'N', items: [], settings: { mode: 'never' } }])).playlists
     expect(playlist).toMatchObject({ neverChanges: true, settings: { mode: 'timer' } })
@@ -148,6 +170,17 @@ describe('Wallpaper Engine export', () => {
       { file: 'a', daytimeend: 0.5 },
       'b'
     ])
+  })
+
+  it('writes a day and night playlist with its night items tagged', () => {
+    const written = toWePlaylist('DN', { ...settings, mode: 'logon', dayNight: { source: 'theme', sunrise: 360, sunset: 1200 } }, [
+      { file: 'a' },
+      { file: 'b', night: true }
+    ])
+    expect(written.items).toEqual(['a', { file: 'b', tag: 'night' }])
+    expect(written.settings).toMatchObject({ mode: 'daynight', daynighttiming: 'logon', daynightsource: 'theme', sunrise: 360, sunset: 1200 })
+    const times = toWePlaylist('T', { ...settings, dayNight: { source: 'times', sunrise: 1, sunset: 2 } }, []).settings
+    expect(times).not.toHaveProperty('daynightsource')
   })
 
   it('maps every transition of its own onto one Wallpaper Engine has', () => {

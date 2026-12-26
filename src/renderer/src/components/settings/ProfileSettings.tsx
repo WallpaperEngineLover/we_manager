@@ -5,6 +5,7 @@ import { useProfiles } from '../../hooks/queries'
 import { inputClass } from '../common/inputClass'
 import { useToast } from '../common/Toast'
 import { t } from '../../i18n'
+import { SectionTitle } from './SettingsCard'
 
 export default function ProfileSettings() {
   const queryClient = useQueryClient()
@@ -48,8 +49,7 @@ export default function ProfileSettings() {
 
   return (
     <div>
-      <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">{t('profiles.title')}</label>
-      <p className="mt-1 text-xs text-gray-600">{t('profiles.description')}</p>
+      <SectionTitle title={t('profiles.title')} hint={t('profiles.description')} />
 
       <div className="mt-3 space-y-1.5">
         {profiles.map((profile) => (

@@ -13,6 +13,7 @@ import { downloadStarts, startDownloadPoll, subscribeAndDownload } from './steam
 import { exists } from '../utils/fsutil'
 import { notifyWindow } from '../utils/notifyWindow'
 import { getWorkshopPath } from '../utils/paths'
+import { presetDependency } from '../utils/projectJson'
 import { isWorkshopLocked } from '../utils/workshopLockState'
 import { t } from '../i18n'
 
@@ -46,7 +47,7 @@ export async function repairItem(win: BrowserWindow, itemId: string): Promise<Re
 
 // a preset whose base item is missing gets the base item instead of a new copy of itself
 async function repairDependency(win: BrowserWindow, itemId: string, entry: WallpaperMeta): Promise<boolean> {
-  const dependency = verify.presetDependency(library.readProjectJson(entry.localPath!) ?? {})
+  const dependency = presetDependency(library.readProjectJson(entry.localPath!) ?? {})
   if (!dependency) return false
   if (!(await isWallpaperEngineItem(dependency))) {
     throw new Error(`Dependency ${dependency} is not a Wallpaper Engine workshop item, not subscribing to it`)

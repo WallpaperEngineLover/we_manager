@@ -322,11 +322,12 @@ describe('scanBackupFolder', () => {
   it('re-imports a backup entry that pointed at a folder in the old backup location', async () => {
     writeFiles(path.join(backupRoot, 'moved'), { 'project.json': '{}' })
     fs.mkdirSync(path.join(tmp, 'old-backups'))
-    wallpapers.set('moved', { ...base, id: 'moved', source: 'backup', localPath: path.join(tmp, 'old-backups', 'moved'), backedUp: true, fileSize: 1 })
+    wallpapers.set('moved', { ...base, id: 'moved', source: 'backup', localPath: path.join(tmp, 'old-backups', 'moved'), backedUp: true, fileSize: 1, volumeOverride: 25, propertyOverrides: { speed: '2' }, downloadFailed: true })
     const result = await backup.scanBackupFolder()
     expect(result.removed).toBe(0)
     expect(result.imported).toBe(1)
-    expect(wallpapers.get('moved')?.localPath).toBe(path.join(backupRoot, 'moved'))
+    expect(wallpapers.get('moved')).toMatchObject({ localPath: path.join(backupRoot, 'moved'), volumeOverride: 25, propertyOverrides: { speed: '2' } })
+    expect(wallpapers.get('moved')?.downloadFailed).toBeUndefined()
   })
 
   it('fixes the thumbnail of a backup entry that still points into the deleted workshop folder', async () => {

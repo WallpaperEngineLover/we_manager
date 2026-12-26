@@ -1,9 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Loader2, Lock, LockOpen } from 'lucide-react'
-import Toggle from '../common/Toggle'
+import ToggleRow from '../common/ToggleRow'
 import { useBusy } from '../../hooks/useBusy'
 import { useWorkshopLock } from '../../hooks/useWorkshopLock'
 import { t } from '../../i18n'
+import { SectionTitle } from './SettingsCard'
 
 export default function WorkshopLockSettings() {
   const state = useWorkshopLock()
@@ -25,18 +26,14 @@ export default function WorkshopLockSettings() {
 
   return (
     <div>
-      <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">
-        {t('workshopLock.title')}
-      </label>
-      <p className="mt-1 text-xs text-gray-600">{t('workshopLock.hint')}</p>
+      <SectionTitle title={t('workshopLock.title')} hint={t('workshopLock.hint')} />
 
-      <label className="mt-3 flex cursor-pointer items-center gap-3">
-        <Toggle on={state.enabled} disabled={inProgress} onClick={() => void run(() => api.setEnabled(!state.enabled))} />
+      <ToggleRow on={state.enabled} disabled={inProgress} onToggle={() => void run(() => api.setEnabled(!state.enabled))}>
         <span className="flex items-center gap-2 text-sm text-gray-300">
           <Lock size={16} />
           {t('workshopLock.enable')}
         </span>
-      </label>
+      </ToggleRow>
 
       {state.enabled && (
         <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">

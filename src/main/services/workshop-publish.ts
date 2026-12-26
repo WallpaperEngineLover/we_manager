@@ -4,7 +4,7 @@ import {
   VISIBILITY_VALUE,
   draftFrom,
   isBlocking,
-  isGenreName,
+  genresOf,
   problemsFor,
   ratingTag,
   tagsFor,
@@ -23,10 +23,8 @@ import { isDir, listFilesWithSizes } from '../utils/fsutil'
 import { writeJsonAtomic } from '../utils/fsync'
 import { listPkgEntries, readPkgEntries, readPkgEntry } from '../utils/pkg'
 import { stampScriptIds } from '@shared/workshop-script-id'
-import { parseProjectText } from '../utils/projectJson'
+import { parseProjectText, readStrictJson } from '../utils/projectJson'
 import { english, type MessageKey, type Translator } from '@shared/i18n'
-
-export type { PublishInspection, PublishRequest, PublishResult }
 
  interface WorkshopUploader {
   createItem(): Promise<{ itemId: bigint; needsToAcceptAgreement: boolean }>
@@ -107,7 +105,7 @@ export async function inspectPublishFolder(folder: string, deps: PublishDeps): P
       folder: resolved,
       draft,
       tags: [],
-      problems: [{ code: 'no-folder', message: 'This is not a folder.', level: 'error' }],
+      problems: [{ code: 'no-folder', level: 'error' }],
       canPublish: false
     }
   }
@@ -147,11 +145,7 @@ export async function inspectPublishFolder(folder: string, deps: PublishDeps): P
   }
 }
 
-async function readStrictJson(file: string): Promise<unknown> {
-  return JSON.parse((await fs.promises.readFile(file, 'utf8')).replace(/^\uFEFF/, ''))
-}
-
-function writeJsonTabbed(file: string, value: unknown): Promise<void> {
+export function writeJsonTabbed(file: string, value: unknown): Promise<void> {
   return writeJsonAtomic(file, value, { indent: '\t', trailingNewline: true, tmpSuffix: '.partial', fsync: false })
 }
 
@@ -182,15 +176,6 @@ async function rememberItemId(folder: string, itemId: bigint): Promise<void> {
   await writeJsonTabbed(file, project)
 }
 
-function clean(list: string[]): string[] {
-  const out: string[] = []
-  for (const tag of list) {
-    const name = tag.trim()
-    if (isGenreName(name) && !out.some((seen) => seen.toLowerCase() === name.toLowerCase())) out.push(name)
-  }
-  return out
-}
-
 export async function publishFolder(
   request: PublishRequest,
   deps: PublishDeps,
@@ -217,7 +202,7 @@ export async function publishFolder(
       rating: ratingTag(request.rating) || draft.rating,
       // an asset has no resolution
       resolution: draft.type === 'Asset' ? '' : canonicalResolutionTag(request.resolution) || draft.resolution,
-      genres: clean(request.genres),
+      genres: genresOf({ tags: request.genres }),
       features: draft.features
     }),
     visibility: VISIBILITY_VALUE[request.visibility] ?? VISIBILITY_VALUE.private

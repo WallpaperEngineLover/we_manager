@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import type { ScreenTarget } from '@shared/types'
+import type { ScreenAssignment, ScreenTarget } from '@shared/types'
 
 export function useDisplayTargets(): { targets: ScreenTarget[]; perScreen: boolean } {
   const queryClient = useQueryClient()
@@ -19,6 +19,8 @@ export function useDisplayTargets(): { targets: ScreenTarget[]; perScreen: boole
   return { targets, perScreen: targets.length > 1 || targets[0] !== '*' }
 }
 
+const NO_ASSIGNMENTS: ScreenAssignment[] = []
+
 export function useScreenAssignments() {
   const queryClient = useQueryClient()
   const query = useQuery({
@@ -33,5 +35,5 @@ export function useScreenAssignments() {
     })
   }, [queryClient])
 
-  return query.data ?? []
+  return query.data ?? NO_ASSIGNMENTS
 }

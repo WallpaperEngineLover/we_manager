@@ -4,6 +4,7 @@ import { MAX_LOADER_THREADS, clampLoaderThreads } from '@shared/loader'
 import ToggleRow from '../common/ToggleRow'
 import { useConfigSection } from '../../hooks/queries'
 import { t } from '../../i18n'
+import { SectionTitle, textInputClass } from './SettingsCard'
 import { blurOnEnter } from '../../utils/dom'
 
 export default function LoaderSettings() {
@@ -25,8 +26,7 @@ export default function LoaderSettings() {
 
   return (
     <div>
-      <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">{t('settings.loader')}</label>
-      <p className="mt-1 text-xs text-gray-600">{t('settings.loaderHint')}</p>
+      <SectionTitle title={t('settings.loader')} hint={t('settings.loaderHint')} />
       <ToggleRow on={loader.textures} onToggle={() => { change({ textures: !loader.textures }) }}>
         <span className="flex items-center gap-2 text-sm text-gray-300">
           <Gauge size={16} />
@@ -55,7 +55,7 @@ export default function LoaderSettings() {
           onChange={(e) => { setThreadsText(e.target.value) }}
           onBlur={commitThreads}
           onKeyDown={blurOnEnter}
-          className="w-28 rounded-lg bg-fg/5 px-3 py-2 text-sm text-gray-200 outline-none focus:ring-1 focus:ring-accent-500 disabled:opacity-50"
+          className={`w-28 ${textInputClass} disabled:opacity-50`}
         />
       </div>
     </div>

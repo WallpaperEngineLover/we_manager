@@ -1,7 +1,7 @@
 import { ipcMain } from 'electron'
 import { IpcChannels } from '@shared/ipc-channels'
 import * as path from 'path'
-import type { DisplayMode, EngineFlagPreset, EngineFlags, ExtraLibrary, LedSettings, LoaderSettings, SteamIdentity } from '@shared/types'
+import type { DisplayMode, EngineFlags, ExtraLibrary, LedDeviceList, LedSettings } from '@shared/types'
 import { BUILT_IN_PRESETS } from '@shared/engineFlags'
 import { isTranslucent, type Appearance } from '@shared/appearance'
 import type { CardBorders } from '@shared/cardBorders'
@@ -75,9 +75,10 @@ import {
   setFullscreenPauseIgnore,
   getLoader,
   setLoader,
-  getDisableAnimations,
   getSteamIdentity,
   setSteamIdentity,
+  getSteamBlocked,
+  setSteamBlocked,
   getIgnoredCreators,
   ignoreCreator,
   unignoreCreator,
@@ -95,12 +96,17 @@ import {
   resetEngineSettings,
   DEFAULT_DISPLAY_MODE
 } from '../services/config.service'
-import { pushDefaultVolume, pushGlobalEngineFlags, resetDisplays } from '../services/display.service'
-import { hotswapLweSettings } from '../services/lwe-hotswap'
+import { pushToEngines, resetDisplays } from '../services/display.service'
 import { syncEnginePause } from '../services/playlist-pause.service'
-import { restoreVolume, stopPlaylist } from '../services/playlist-player.service'
+import { stopPlaylist } from '../services/playlist-player.service'
+import { sendToRenderer } from '../utils/notifyWindow'
+import { supports } from '../services/lwe-features'
+import { validLedServer } from '@shared/leds'
+import { listOpenRgbDevices } from '../services/openrgb'
+import { getLedEffectStatus, ledSettingsChanged } from '../services/led-effect.service'
+import { applySteamBlock, isSteamRunning } from '../services/steam.service'
 import { getDefaultWorkshopPath } from '../utils/paths'
-import { detectDesktopEnv } from '../utils/platform'
+import { detectDesktopEnv, detectDisplayServer } from '../utils/platform'
 import { DEFAULT_LWE_REPO } from '@shared/constants'
 import { restartWatcher } from '../services/watcher.service'
 import { importWeConfig } from '../services/playlist-transfer.service'
@@ -116,6 +122,13 @@ async function switchDisplayMode(mode: DisplayMode): Promise<void> {
   stopPlaylist()
   await resetDisplays()
   setDisplayMode(mode)
+}
+
+function handleSetter<T>(channel: string, set: (value: T) => void): void {
+  ipcMain.handle(channel, (_e, value: T) => {
+    set(value)
+    return { ok: true }
+  })
 }
 
 export function registerConfigHandlers(): void {
@@ -157,8 +170,8 @@ export function registerConfigHandlers(): void {
     leds: getLeds(),
     fullscreenPauseIgnore: getFullscreenPauseIgnore(),
     loader: getLoader(),
-    disableAnimations: getDisableAnimations(),
     steamIdentity: getSteamIdentity(),
+    steamBlocked: getSteamBlocked(),
     ignoredCreators: getIgnoredCreators(),
     engineFlags: getGlobalEngineFlags(),
     engineFlagPresets: [...BUILT_IN_PRESETS, ...getEngineFlagPresets()],
@@ -171,10 +184,31 @@ export function registerConfigHandlers(): void {
     uiLanguage: uiLanguage(),
     appearanceRestartNeeded: isAppearanceRestartNeeded(),
     windowTranslucent: isTranslucent(getLaunchAppearance()),
-    desktopEnv: detectDesktopEnv()
+    desktopEnv: detectDesktopEnv(),
+    displayServer: detectDisplayServer()
   }))
 
-  ipcMain.handle(IpcChannels.CONFIG_GET_AUTOSTART_SUPPORTED, () => isAutostartSupported())
+  handleSetter(IpcChannels.CONFIG_SET_KILL_LWE_ON_QUIT, setKillLweOnQuit)
+  handleSetter(IpcChannels.CONFIG_SET_SKIP_PLAYLIST_RESUME, setSkipPlaylistResume)
+  handleSetter(IpcChannels.CONFIG_SET_FRESH_PROCESS_ON_PATH_CHANGE, setFreshProcessOnPathChange)
+  handleSetter(IpcChannels.CONFIG_SET_STOP_PLAYLISTS_ON_KILL_ALL, setStopPlaylistsOnKillAll)
+  handleSetter(IpcChannels.CONFIG_SET_FORGET_ON_KILL_ALL, setForgetOnKillAll)
+  handleSetter(IpcChannels.CONFIG_SET_STEAM_IDENTITY, setSteamIdentity)
+  handleSetter(IpcChannels.CONFIG_IGNORE_CREATOR, ignoreCreator)
+  handleSetter(IpcChannels.CONFIG_UNIGNORE_CREATOR, unignoreCreator)
+  handleSetter(IpcChannels.CONFIG_SET_BACKUP_PATH, setConfiguredBackupPath)
+  handleSetter(IpcChannels.CONFIG_SET_AUTO_UNSUBSCRIBE, setAutoUnsubscribeAfterBackup)
+  handleSetter(IpcChannels.CONFIG_SET_DEFAULT_FPS, setDefaultFps)
+  handleSetter(IpcChannels.CONFIG_SET_RECOMMENDED_FPS, setRecommendedFpsEnabled)
+  handleSetter(IpcChannels.CONFIG_SET_RECOMMENDED_WEB_FPS, setRecommendedWebFpsEnabled)
+  handleSetter(IpcChannels.CONFIG_SET_AUDIO_SCREEN, setAudioScreen)
+  handleSetter(IpcChannels.CONFIG_SET_AMBIENT_VOLUME, setAmbientVolume)
+  handleSetter(IpcChannels.CONFIG_SET_DEFAULT_AUDIO_SENSITIVITY, setDefaultAudioSensitivity)
+  handleSetter(IpcChannels.CONFIG_SET_DISABLE_PUPPET_ANIMATION, setDisablePuppetAnimation)
+  handleSetter(IpcChannels.CONFIG_SET_SCRIPT_LIMITS, setScriptLimits)
+  handleSetter(IpcChannels.CONFIG_SET_LOADER, setLoader)
+  handleSetter(IpcChannels.CONFIG_SET_ENGINE_PRESETS, setEngineFlagPresets)
+  handleSetter(IpcChannels.CONFIG_SET_LWE_CMAKE_ARGS, setLweCmakeArgs)
 
   ipcMain.handle(IpcChannels.CONFIG_SET_TRAY_ENABLED, (_e, enabled: boolean) => {
     setTrayEnabled(enabled)
@@ -193,34 +227,9 @@ export function registerConfigHandlers(): void {
     }
   )
 
-  ipcMain.handle(IpcChannels.CONFIG_SET_KILL_LWE_ON_QUIT, (_e, enabled: boolean) => {
-    setKillLweOnQuit(enabled)
-    return { ok: true }
-  })
-
-  ipcMain.handle(IpcChannels.CONFIG_SET_SKIP_PLAYLIST_RESUME, (_e, enabled: boolean) => {
-    setSkipPlaylistResume(enabled)
-    return { ok: true }
-  })
-
   ipcMain.handle(IpcChannels.CONFIG_SET_PAUSE_WALLPAPER_WITH_PLAYLIST, (_e, enabled: boolean) => {
     setPauseWallpaperWithPlaylist(enabled)
     syncEnginePause()
-    return { ok: true }
-  })
-
-  ipcMain.handle(IpcChannels.CONFIG_SET_FRESH_PROCESS_ON_PATH_CHANGE, (_e, enabled: boolean) => {
-    setFreshProcessOnPathChange(enabled)
-    return { ok: true }
-  })
-
-  ipcMain.handle(IpcChannels.CONFIG_SET_STOP_PLAYLISTS_ON_KILL_ALL, (_e, enabled: boolean) => {
-    setStopPlaylistsOnKillAll(enabled)
-    return { ok: true }
-  })
-
-  ipcMain.handle(IpcChannels.CONFIG_SET_FORGET_ON_KILL_ALL, (_e, enabled: boolean) => {
-    setForgetOnKillAll(enabled)
     return { ok: true }
   })
 
@@ -244,88 +253,33 @@ export function registerConfigHandlers(): void {
     return uiLanguage()
   })
 
-  ipcMain.handle(IpcChannels.CONFIG_SET_STEAM_IDENTITY, (_e, identity: SteamIdentity) => {
-    setSteamIdentity(identity)
+  ipcMain.handle(IpcChannels.CONFIG_SET_STEAM_BLOCKED, (_e, blocked: boolean) => {
+    setSteamBlocked(blocked === true)
+    applySteamBlock()
+    sendToRenderer(IpcChannels.EVENT_STEAM_STATUS, isSteamRunning())
     return { ok: true }
   })
 
-  ipcMain.handle(IpcChannels.CONFIG_IGNORE_CREATOR, (_e, steamId: string) => {
-    ignoreCreator(steamId)
-    return { ok: true }
-  })
-
-  ipcMain.handle(IpcChannels.CONFIG_UNIGNORE_CREATOR, (_e, steamId: string) => {
-    unignoreCreator(steamId)
-    return { ok: true }
-  })
-
-  ipcMain.handle(IpcChannels.CONFIG_SET_BACKUP_PATH, (_e, newPath: string) => {
-    setConfiguredBackupPath(newPath)
-    return { ok: true }
-  })
-
-  ipcMain.handle(IpcChannels.CONFIG_SET_AUTO_UNSUBSCRIBE, (_e, enabled: boolean) => {
-    setAutoUnsubscribeAfterBackup(enabled)
-    return { ok: true }
-  })
-
-  ipcMain.handle(IpcChannels.CONFIG_SET_DEFAULT_FPS, (_e, fps: number | null) => {
-    setDefaultFps(fps)
-    return { ok: true }
-  })
-
-  ipcMain.handle(IpcChannels.CONFIG_SET_RECOMMENDED_FPS, (_e, enabled: boolean) => {
-    setRecommendedFpsEnabled(enabled)
-    return { ok: true }
-  })
-
-  ipcMain.handle(IpcChannels.CONFIG_SET_RECOMMENDED_WEB_FPS, (_e, enabled: boolean) => {
-    setRecommendedWebFpsEnabled(enabled)
-    return { ok: true }
-  })
-
-  ipcMain.handle(IpcChannels.CONFIG_SET_AUDIO_SCREEN, (_e, screen: string | null) => {
-    setAudioScreen(screen)
-    return { ok: true }
-  })
-
-  ipcMain.handle(IpcChannels.CONFIG_SET_AMBIENT_VOLUME, (_e, volume: number | null) => {
-    setAmbientVolume(volume)
-    return { ok: true }
-  })
+  ipcMain.handle(IpcChannels.CONFIG_LIST_LED_DEVICES, async (_e, server: string): Promise<LedDeviceList> => ({
+    names: await listOpenRgbDevices(validLedServer(String(server))),
+    supported: supports('ledsDevices')
+  }))
 
   ipcMain.handle(IpcChannels.CONFIG_SET_DEFAULT_WALLPAPER_VOLUME, async (_e, volume: number) => {
     if (typeof volume !== 'number' || !Number.isFinite(volume)) return { ok: false }
     const level = Math.min(128, Math.max(0, Math.round(volume)))
     setDefaultWallpaperVolume(level)
-    await pushDefaultVolume(level, restoreVolume)
-    return { ok: true }
-  })
-
-  ipcMain.handle(IpcChannels.CONFIG_SET_DEFAULT_AUDIO_SENSITIVITY, (_e, multiplier: number) => {
-    setDefaultAudioSensitivity(multiplier)
-    return { ok: true }
-  })
-
-  ipcMain.handle(IpcChannels.CONFIG_SET_DISABLE_PUPPET_ANIMATION, (_e, disabled: boolean) => {
-    setDisablePuppetAnimation(disabled)
-    return { ok: true }
-  })
-
-  ipcMain.handle(IpcChannels.CONFIG_SET_SCRIPT_LIMITS, (_e, enabled: boolean) => {
-    setScriptLimits(enabled)
-    return { ok: true }
-  })
-
-  ipcMain.handle(IpcChannels.CONFIG_SET_LOADER, (_e, loader: LoaderSettings) => {
-    setLoader(loader)
+    await pushToEngines({ volume: level })
     return { ok: true }
   })
 
   ipcMain.handle(IpcChannels.CONFIG_SET_LEDS, (_e, leds: LedSettings) => {
     setLeds(leds)
+    ledSettingsChanged()
     return { ok: true }
   })
+
+  ipcMain.handle(IpcChannels.CONFIG_LED_EFFECT_STATUS, () => getLedEffectStatus())
 
   ipcMain.handle(IpcChannels.CONFIG_SET_FULLSCREEN_PAUSE_IGNORE, (_e, ids: string[]) => {
     setFullscreenPauseIgnore(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : [])
@@ -335,12 +289,7 @@ export function registerConfigHandlers(): void {
   ipcMain.handle(IpcChannels.CONFIG_SET_ENGINE_FLAGS, async (_e, flags: EngineFlags) => {
     const before = getGlobalEngineFlags()
     setGlobalEngineFlags(flags)
-    await pushGlobalEngineFlags(before, flags)
-    return { ok: true }
-  })
-
-  ipcMain.handle(IpcChannels.CONFIG_SET_ENGINE_PRESETS, (_e, presets: EngineFlagPreset[]) => {
-    setEngineFlagPresets(presets)
+    await pushToEngines({ flags: { before, after: flags } })
     return { ok: true }
   })
 
@@ -352,11 +301,17 @@ export function registerConfigHandlers(): void {
 
   ipcMain.handle(IpcChannels.CONFIG_RESET_ENGINE_SETTINGS, async () => {
     const flagsBefore = getGlobalEngineFlags()
+    const volumeBefore = getDefaultWallpaperVolume()
     await switchDisplayMode(DEFAULT_DISPLAY_MODE)
     resetEngineSettings()
-    await pushGlobalEngineFlags(flagsBefore, getGlobalEngineFlags())
+    ledSettingsChanged()
+    const volume = getDefaultWallpaperVolume()
     // ambient volume has no "unset" to send, it applies on the next start
-    await hotswapLweSettings({ audioScreen: '', audioSensitivity: { '*': getDefaultAudioSensitivity() } })
+    await pushToEngines({
+      flags: { before: flagsBefore, after: getGlobalEngineFlags() },
+      volume: volume === volumeBefore ? undefined : volume,
+      everywhere: { audioScreen: '', audioSensitivity: { '*': getDefaultAudioSensitivity() } }
+    })
     return { ok: true }
   })
 
@@ -372,11 +327,6 @@ export function registerConfigHandlers(): void {
 
   ipcMain.handle(IpcChannels.CONFIG_SET_LWE_REPO, (_e, url: string | null, branch: string | null) => {
     setLweRepo(url, branch)
-    return { ok: true }
-  })
-
-  ipcMain.handle(IpcChannels.CONFIG_SET_LWE_CMAKE_ARGS, (_e, args: string | null) => {
-    setLweCmakeArgs(args)
     return { ok: true }
   })
 

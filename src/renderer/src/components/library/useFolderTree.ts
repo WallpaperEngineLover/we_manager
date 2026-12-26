@@ -103,9 +103,9 @@ export function useFolderTree() {
   }
 
   async function handleRename(id: string) {
+    setRenamingId(null)
     if (!renameValue.trim()) return
     await window.electronAPI.folders.rename(id, renameValue.trim())
-    setRenamingId(null)
     void refetchFolders()
   }
 

@@ -43,11 +43,9 @@ export default function CutRangesEditor({ parts, duration, previewUrl, onChange 
   const valid = parsed.filter((r): r is CutRange => r !== null && r.end > r.start)
   const kept = valid.reduce((sum, r) => sum + Math.min(r.end, duration) - r.start, 0)
   const validRef = useRef<CutRange[]>([])
-  const validKey = valid.map((r) => `${r.start}-${r.end}`).join(',')
   useEffect(() => {
     validRef.current = valid
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [validKey])
+  })
 
   function setPart(i: number, patch: Partial<CutPartText>) {
     onChange(parts.map((p, j) => (j === i ? { ...p, ...patch } : p)))
@@ -74,7 +72,6 @@ export default function CutRangesEditor({ parts, duration, previewUrl, onChange 
     void el.play().catch(() => { setPlayError(true) })
   }
 
-  // playback that starts in a cut-out stretch jumps to the next kept one
   function skipCutOut() {
     const el = video.current
     const jump = el ? nextKeptStart(valid, el.currentTime) : null

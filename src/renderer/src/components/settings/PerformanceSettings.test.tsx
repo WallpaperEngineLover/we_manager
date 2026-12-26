@@ -11,8 +11,7 @@ let fake: FakeElectronApi
 
 function arrange(config: Record<string, unknown> = {}, environment: Record<string, unknown> = { desktopEnv: 'sway', displayServer: 'wayland' }) {
   fake = installElectronApi({
-    config: { get: { engineFlags: {}, engineFlagPresets: [], ...config } },
-    wallpaper: { detectEnvironment: environment },
+    config: { get: { engineFlags: {}, engineFlagPresets: [], ...environment, ...config } },
     lwe: { inputFiles: [{ screen: 'DP-1', path: '/run/input-DP-1.json' }] }
   })
 }
@@ -129,6 +128,24 @@ describe('presets', () => {
     await waitFor(() => { expect(fake.api.config.setDefaultFps).toHaveBeenCalledWith(24) })
     expect(fake.api.config.setEngineFlags).toHaveBeenCalledWith({ disableParticles: true })
     expect(onFps).toHaveBeenCalledWith(24)
+  })
+
+  it('turns off what was not on when a preset of its own was saved', async () => {
+    arrange({ engineFlags: { disableMouse: true, audioInput: 'mic' }, engineFlagPresets: [preset] })
+    render()
+    await waitFor(() => { expect(switchFor(t('flags.disableMouse.label')).getAttribute('aria-checked')).toBe('true') })
+    const row = (await screen.findByText('Mine')).closest('div.flex')!
+    fireEvent.click(within(row as HTMLElement).getByRole('button', { name: t('common.apply') }))
+    await waitFor(() => { expect(fake.api.config.setEngineFlags).toHaveBeenLastCalledWith({ audioInput: 'mic', disableParticles: true }) })
+  })
+
+  it('keeps the other settings with a built-in preset', async () => {
+    arrange({ engineFlags: { disableMouse: true }, engineFlagPresets: [{ id: 'b', name: 'Saver', flags: { shadows: 'disabled' }, builtIn: true }] })
+    render()
+    await waitFor(() => { expect(switchFor(t('flags.disableMouse.label')).getAttribute('aria-checked')).toBe('true') })
+    const row = (await screen.findByText('Saver')).closest('div.flex')!
+    fireEvent.click(within(row as HTMLElement).getByRole('button', { name: t('common.apply') }))
+    await waitFor(() => { expect(fake.api.config.setEngineFlags).toHaveBeenLastCalledWith({ disableMouse: true, shadows: 'disabled' }) })
   })
 
   it('creates a preset from the current flags and fps', async () => {

@@ -14,6 +14,7 @@ import { DISLIKED_IDS_KEY, VOTED_IDS_KEY } from './useVotes'
 import { FAILED_VOTES_KEY } from './useCardBorders'
 import { HOTKEYS_KEY } from './useHotkeys'
 import { useStableCallback } from './useStableCallback'
+import { markWorkshopSubscribed } from './useWallpaperActions'
 
 function useQueryCacheEvents(): void {
   const queryClient = useQueryClient()
@@ -25,6 +26,7 @@ function useQueryCacheEvents(): void {
       on.dislikedIdsChanged((ids) => { queryClient.setQueryData(DISLIKED_IDS_KEY, ids) }),
       on.favoriteIdsChanged((ids) => { queryClient.setQueryData(FAVORITE_IDS_KEY, ids) }),
       on.failedVotesChanged((failed) => { queryClient.setQueryData(FAILED_VOTES_KEY, failed) }),
+      on.subscriptionChanged(({ id, subscribed }) => { markWorkshopSubscribed(queryClient, id, subscribed) }),
       on.updateStatus((status) => { queryClient.setQueryData(UPDATE_STATUS_KEY, status) }),
       on.hotkeysChanged((state) => { queryClient.setQueryData(HOTKEYS_KEY, state) }),
       on.playlistsSynced(() => { void queryClient.invalidateQueries({ queryKey: ['playlists'] }) })

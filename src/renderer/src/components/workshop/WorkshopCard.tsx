@@ -1,9 +1,9 @@
-import { useState } from 'react'
 import clsx from 'clsx'
 import { Download, Check, Loader2, Clock, AlertTriangle } from 'lucide-react'
 import type { WorkshopItem } from '@shared/types'
 import type { CardBorders } from '@shared/cardBorders'
 import type { CardSteamState } from '../../hooks/useCardBorders'
+import { useBusy } from '../../hooks/useBusy'
 import { isSubscribedState, type SubscribeState } from '../../hooks/useSubscriptionQueue'
 import type { PreviewSize } from '../../hooks/usePreviewSize'
 import { formatFileSize } from '../../utils/format'
@@ -113,7 +113,7 @@ export default function WorkshopCard({
   onPlay,
   onSubscribe
 }: WorkshopCardProps) {
-  const [isApplying, setIsApplying] = useState(false)
+  const [isApplying, runPlay] = useBusy()
   const fileSizeLabel = formatFileSize(item.fileSize)
   const tiny = previewSize === 'small'
   const subscribed = item.isSubscribed || isSubscribedState(subscribeState)
@@ -121,16 +121,6 @@ export default function WorkshopCard({
   function handleSubscribe(e: React.MouseEvent) {
     e.stopPropagation()
     onSubscribe()
-  }
-
-  async function handlePlay() {
-    if (isApplying) return
-    setIsApplying(true)
-    try {
-      await onPlay()
-    } finally {
-      setIsApplying(false)
-    }
   }
 
   const downloadBar =
@@ -147,7 +137,7 @@ export default function WorkshopCard({
         ready={lweInstalled}
         disabled={isApplying || !lweInstalled}
         title={lweInstalled ? t('play.wallpaper') : t('play.installFirst')}
-        onClick={() => void handlePlay()}
+        onClick={() => void runPlay(onPlay)}
       />
     )}
     <SubscribeBadge subscribed={subscribed} state={subscribeState} onSubscribe={handleSubscribe} />

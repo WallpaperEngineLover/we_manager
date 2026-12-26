@@ -54,7 +54,6 @@ export function useOptimizeSession(id: string, onClose: () => void) {
   const [downloading, setDownloading] = useState(false)
   const [finishing, setFinishing] = useState(false)
   const form = useOptimizeForm()
-  const { encoder, crf, force, convert, scaleOn, target, customW, customH, mode, audioOff, fpsOn, fpsPick, fpsText, cutOn, cutParts, fastCut } = form
   // the job's promise and the unmount cleanup read the phase outside a render, so it is kept beside the state
   const phaseRef = useRef<Phase>('loading')
   const jobRef = useRef<Promise<OptimizeResult> | null>(null)
@@ -98,20 +97,14 @@ export function useOptimizeSession(id: string, onClose: () => void) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
 
-  const choices = useMemo(() => scaleChoices(probe, mode), [probe, mode])
+  const choices = useMemo(() => scaleChoices(probe, form.mode), [probe, form.mode])
 
-  const plan = optimizePlan(
-    { mode, target, customW, customH, scaleOn, cutOn, cutParts, fastCut, force, convert, audioOff, fpsOn, fpsPick, fpsText },
-    choices,
-    probe,
-    status,
-    phase
-  )
+  const plan = optimizePlan(form, choices, probe, status, phase)
   const { info } = plan
 
   async function runJob() {
     if (!info) return
-    const options = buildOptimizeOptions({ ...plan, encoder, crf, force, scaleOn, mode, cutOn, cutParts, fastCut }, info.duration)
+    const options = buildOptimizeOptions({ ...form, ...plan }, info.duration)
     setProgress(null)
     setError('')
     enter('running')

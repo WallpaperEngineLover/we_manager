@@ -1,6 +1,7 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import { screen } from 'electron'
+import { fileSrc } from '@shared/fileSrc'
 import type { WallpaperMeta } from '@shared/types'
 import { type QuickTrim, type ScreenSize, type VideoInfo, type VideoProbe } from '@shared/video-tools'
 import { getWallpaper, normalizeType, readProjectJson, updateWallpaper } from './library.service'
@@ -113,7 +114,7 @@ export async function probeWallpaper(id: string): Promise<VideoProbe> {
   const { file, wallpaper } = requireVideo(id)
   const info = await probeFile(file)
   const playable = ['.mp4', '.webm'].includes(path.extname(file).toLowerCase())
-  const previewUrl = playable ? `wallpaper://${file.split(path.sep).map(encodeURIComponent).join('/')}` : null
+  const previewUrl = playable ? fileSrc(file) : null
   return { info, screens: screenSizes(), trim: trimAsCuts(wallpaper, info.duration), previewUrl }
 }
 

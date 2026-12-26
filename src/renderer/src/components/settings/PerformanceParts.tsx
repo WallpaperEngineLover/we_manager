@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, Plus, Save, Trash2, TriangleAlert } from 'lucide-react'
+import { globalOnlyFlags } from '@shared/engineFlags'
 import type { EngineFlagPreset, EngineFlags } from '@shared/types'
 import { BOOLEAN_FLAGS, CHOICE_FLAGS, FULLSCREEN_PAUSE_OPTIONS, optionLabel, presetName, isChanged } from '../../constants/engineFlags'
 import { useTransientValue } from '../../hooks/useTransientFlag'
 import { t, inSentence } from '../../i18n'
-import Toggle from '../common/Toggle'
+import ToggleRow from '../common/ToggleRow'
+import { textInputClass } from './SettingsCard'
 
 function describePreset(preset: EngineFlagPreset): string {
   const parts = BOOLEAN_FLAGS.filter((f) => preset.flags[f.key]).map((f) => inSentence(t(f.label)))
@@ -25,10 +27,9 @@ function describePreset(preset: EngineFlagPreset): string {
 export function FlagSwitch({ on, onToggle, label, hint, children }: { on: boolean; onToggle: () => void; label: string; hint?: string; children?: ReactNode }) {
   return (
     <div>
-      <label className="flex cursor-pointer items-center gap-3">
-        <Toggle on={on} onClick={onToggle} />
+      <ToggleRow on={on} onToggle={onToggle} margin="">
         <span className="text-sm text-gray-300">{label}</span>
-      </label>
+      </ToggleRow>
       {hint && <p className="ml-12 mt-1 text-xs text-gray-600">{hint}</p>}
       {children}
     </div>
@@ -116,7 +117,8 @@ export function PresetsSection({ flags, presets, defaultFps, saveFlags, onDefaul
   }
 
   async function applyPreset(preset: EngineFlagPreset) {
-    await saveFlags({ ...flags, ...preset.flags })
+    // one of the user's own is a copy of the settings, and what was not set then is not in it
+    await saveFlags({ ...(preset.builtIn ? flags : globalOnlyFlags(flags)), ...preset.flags })
     if (preset.fps !== undefined) {
       await window.electronAPI.config.setDefaultFps(preset.fps)
       onDefaultFpsChanged(preset.fps)
@@ -153,7 +155,7 @@ export function PresetsSection({ flags, presets, defaultFps, saveFlags, onDefaul
           onChange={(e) => { setNewName(e.target.value) }}
           onKeyDown={(e) => void (e.key === 'Enter' && createPreset())}
           placeholder={t('perf.newPreset')}
-          className="flex-1 rounded-lg bg-fg/5 px-3 py-2 text-sm text-gray-200 outline-none focus:ring-1 focus:ring-accent-500"
+          className={`flex-1 ${textInputClass}`}
         />
         <button
           onClick={() => void createPreset()}

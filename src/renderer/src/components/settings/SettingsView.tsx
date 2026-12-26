@@ -1,4 +1,4 @@
-import { useState, useEffect, useEffectEvent } from 'react'
+import { useState, useEffect, useEffectEvent, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import AppearanceSettings from './AppearanceSettings'
 import CardBadgeSettings from './CardBadgeSettings'
@@ -7,11 +7,13 @@ import DisplayPanel from './DisplayPanel'
 import EnginePanel from './EnginePanel'
 import LibraryPanel from './LibraryPanel'
 import PerformancePanel from './PerformancePanel'
+import SettingsSearch from './SettingsSearch'
 import SettingsTabs, { loadSettingsTab, saveSettingsTab, type SettingsTab } from './SettingsTabs'
 import SystemPanel from './SystemPanel'
 import TroubleshootingPanel from './TroubleshootingPanel'
 import VideoDefaultsSettings from './VideoDefaultsSettings'
 import type { AppConfigSnapshot as AppConfig } from '@shared/types'
+import { SearchInput } from '../common/GridControls'
 import { useConfigImport } from './useConfigImport'
 import { useDesktopIconsSettings } from './useDesktopIconsSettings'
 import { useDisplaySettings } from './useDisplaySettings'
@@ -61,19 +63,18 @@ function SettingsPanels({ onReset }: { onReset: () => void }) {
 
   const [tab, setTab] = useState<SettingsTab>(loadSettingsTab)
 
+  const [query, setQuery] = useState('')
+
   function changeTab(next: SettingsTab) {
+    setQuery('')
     setTab(next)
     saveSettingsTab(next)
   }
 
-  return (
-    <div className="flex h-full flex-col md:flex-row">
-      <SettingsTabs active={tab} onChange={changeTab} />
-
-      <div className="flex-1 overflow-y-auto p-6">
-        <h2 className="mb-6 text-lg font-semibold text-gray-100 md:hidden">{t('nav.settings')}</h2>
-
-        {tab === 'appearance' && (
+  function renderPanel(id: SettingsTab): ReactNode {
+    switch (id) {
+      case 'appearance':
+        return (
           <div className="settings-sections max-w-lg">
             <AppearanceSettings />
 
@@ -81,28 +82,42 @@ function SettingsPanels({ onReset }: { onReset: () => void }) {
 
             <CardBadgeSettings />
           </div>
-        )}
-
-        {tab === 'videoDefaults' && (
+        )
+      case 'videoDefaults':
+        return (
           <div className="settings-sections max-w-lg">
             <VideoDefaultsSettings />
           </div>
-        )}
+        )
+      case 'library':
+        return <LibraryPanel library={library} />
+      case 'engine':
+        return <EnginePanel lwe={lwe} fpsSettings={fpsSettings} configImport={configImport} desktopIcons={desktopIcons} />
+      case 'display':
+        return <DisplayPanel display={display} />
+      case 'performance':
+        return <PerformancePanel fpsSettings={fpsSettings} />
+      case 'system':
+        return <SystemPanel system={system} />
+      case 'troubleshooting':
+        return <TroubleshootingPanel troubleshooting={troubleshooting} />
+    }
+  }
 
-        {tab === 'library' && <LibraryPanel library={library} />}
+  const searching = query.trim() !== ''
 
-        {tab === 'engine' && (
-          <EnginePanel lwe={lwe} fpsSettings={fpsSettings} configImport={configImport} desktopIcons={desktopIcons} />
-        )}
+  return (
+    <div className="flex h-full flex-col md:flex-row">
+      <SettingsTabs active={searching ? null : tab} onChange={changeTab} />
 
-        {tab === 'display' && <DisplayPanel display={display} />}
+      <div className="flex-1 overflow-y-auto p-6">
+        <h2 className="mb-6 text-lg font-semibold text-gray-100 md:hidden">{t('nav.settings')}</h2>
 
-        {tab === 'performance' && <PerformancePanel fpsSettings={fpsSettings} />}
+        <div className="mb-4 flex max-w-lg">
+          <SearchInput value={query} placeholder={t('settings.search')} onChange={setQuery} />
+        </div>
 
-        {tab === 'system' && <SystemPanel system={system} />}
-
-        {tab === 'troubleshooting' && <TroubleshootingPanel troubleshooting={troubleshooting} />}
-
+        {searching ? <SettingsSearch query={query} panel={renderPanel} /> : renderPanel(tab)}
       </div>
     </div>
   )

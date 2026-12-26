@@ -29,24 +29,29 @@ export function usePlaylistPlayback(playlist: Playlist | null, screen: ScreenTar
     if (!playlist) return
     const playingIt = thisStates.filter((s) => s.isPlaying && s.currentItemId === wallpaperId)
     if (playingIt.length > 0) {
-      for (const s of playingIt) await window.electronAPI.playlist.pause(s.screen)
+      await window.electronAPI.playlist.pause(playingIt.map((s) => s.screen))
       refreshState()
       return
     }
     await attempt(() => window.electronAPI.playlist.playItem(playlist.id, wallpaperId, isThisPlaylistActive ? undefined : screen))
   }
 
-  async function forEachScreen(action: (target: ScreenTarget) => Promise<unknown>) {
-    for (const s of thisStates) await action(s.screen)
+  async function onItsScreens(action: (screens: ScreenTarget[]) => Promise<unknown>) {
+    await action(thisStates.map((s) => s.screen))
     refreshState()
   }
 
-  const pauseResume = () => forEachScreen((s) => (isPlaying ? window.electronAPI.playlist.pause(s) : window.electronAPI.playlist.resume(s)))
+  async function stop() {
+    for (const s of thisStates) await window.electronAPI.playlist.stop(s.screen)
+    refreshState()
+  }
+
+  const pauseResume = () => onItsScreens(isPlaying ? window.electronAPI.playlist.pause : window.electronAPI.playlist.resume)
 
   // starting a playlist that is already on a screen would restart it and take the other screens too
   function playOrResume() {
     if (!isThisPlaylistActive) return play()
-    return isPlaying ? Promise.resolve() : forEachScreen((s) => window.electronAPI.playlist.resume(s))
+    return isPlaying ? Promise.resolve() : onItsScreens(window.electronAPI.playlist.resume)
   }
 
   return {
@@ -59,8 +64,8 @@ export function usePlaylistPlayback(playlist: Playlist | null, screen: ScreenTar
     playItem,
     pauseResume,
     playOrResume,
-    stop: () => forEachScreen((s) => window.electronAPI.playlist.stop(s)),
-    next: () => forEachScreen((s) => window.electronAPI.playlist.next(s)),
-    previous: () => forEachScreen((s) => window.electronAPI.playlist.previous(s))
+    stop,
+    next: () => onItsScreens(window.electronAPI.playlist.next),
+    previous: () => onItsScreens(window.electronAPI.playlist.previous)
   }
 }

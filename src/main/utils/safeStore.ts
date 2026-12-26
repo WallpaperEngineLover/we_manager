@@ -18,28 +18,22 @@ export function setAsideUnreadable(file: string, now = new Date()): string {
   return target
 }
 
-export function openStore<T extends Record<string, any>>(options?: Options<T>): Store<T> {
+function openOrReset<T extends Record<string, any>>(options: Options<T> | undefined, onReset: (reset: ResetStore) => void): Store<T> {
   try {
     return new Store<T>(options)
   } catch (err) {
     if (!(err instanceof SyntaxError)) throw err
     const file = path.join(app.getPath('userData'), `${options?.name ?? 'config'}.json`)
-    const keptAs = setAsideUnreadable(file)
-    console.error(`[Store] ${file} is not valid JSON, starting with defaults. The old file is kept as ${keptAs}`)
-    resetStores.push({ file, keptAs })
+    onReset({ file, keptAs: setAsideUnreadable(file) })
     return new Store<T>(options)
   }
 }
 
-function openRegenerable<T extends Record<string, any>>(options: Options<T>): Store<T> {
-  try {
-    return new Store<T>(options)
-  } catch (err) {
-    if (!(err instanceof SyntaxError)) throw err
-    const file = path.join(app.getPath('userData'), `${options.name ?? 'config'}.json`)
-    console.warn(`[Store] ${file} is not valid JSON, starting empty. The old file is kept as ${setAsideUnreadable(file)}`)
-    return new Store<T>(options)
-  }
+export function openStore<T extends Record<string, any>>(options?: Options<T>): Store<T> {
+  return openOrReset(options, (reset) => {
+    console.error(`[Store] ${reset.file} is not valid JSON, starting with defaults. The old file is kept as ${reset.keptAs}`)
+    resetStores.push(reset)
+  })
 }
 
 export interface CacheStore<T> {
@@ -52,7 +46,9 @@ export function openCacheStore<T extends Record<string, any>>(options: Options<T
   const unsaved = new Set<keyof T>()
   let store: Store<T> | null = null
   try {
-    store = openRegenerable<T>(options)
+    store = openOrReset<T>(options, ({ file, keptAs }) => {
+      console.warn(`[Store] ${file} is not valid JSON, starting empty. The old file is kept as ${keptAs}`)
+    })
   } catch (err) {
     console.warn(`[Store] ${options.name ?? 'config'} is unavailable, keeping it in memory only:`, err)
   }

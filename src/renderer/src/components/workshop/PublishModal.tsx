@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Upload, X } from 'lucide-react'
+import { Upload } from 'lucide-react'
 import {
   FORM_TEXT_CODES,
   formTextProblems,
@@ -9,6 +9,7 @@ import {
   type PublishProgress,
   type PublishResult
 } from '@shared/workshop-publish'
+import ModalFrame from '../common/ModalFrame'
 import { createOpenable } from '../../hooks/createOpenable'
 import { t } from '../../i18n'
 import {
@@ -118,35 +119,12 @@ function PublishModal({ initialFolder, onClose }: { initialFolder: string | null
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div role="dialog" aria-modal="true" className="flex max-h-full w-full max-w-xl flex-col rounded-2xl bg-card shadow-xl">
-        <div className="flex items-center justify-between border-b border-fg/5 px-4 py-3">
-          <h2 className="text-base font-medium text-gray-100">{t('publish.title')}</h2>
-          <button onClick={onClose} disabled={uploading} className="rounded p-1 text-gray-400 hover:bg-fg/10">
-            <X size={16} />
-          </button>
-        </div>
-
-        <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
-          <FolderPicker folder={inspection?.folder} looking={looking} disabled={uploading} onChoose={() => void choose()} />
-
-          {inspection && (
-            <>
-              <ProblemList problems={[...inspection.problems.filter((problem) => !FORM_TEXT_CODES.has(problem.code)), ...formProblems]} />
-              <PublishFields form={form} isAsset={isAsset} onChange={change} />
-              <p className="text-xs text-gray-500">{inspectionSummary(inspection, tags)}</p>
-              <label className="flex items-start gap-2 text-xs text-gray-300">
-                <input type="checkbox" checked={rights} onChange={(e) => { setRights(e.target.checked) }} className="mt-0.5" />
-                <span>{t('publish.rights')}</span>
-              </label>
-            </>
-          )}
-
-          {uploading && <UploadProgress progress={progress} />}
-          {result && <PublishOutcome result={result} />}
-        </div>
-
-        <div className="flex justify-end gap-2 border-t border-fg/5 px-4 py-3">
+    <ModalFrame
+      title={t('publish.title')}
+      onClose={onClose}
+      busy={uploading}
+      footer={
+        <>
           <button onClick={onClose} disabled={uploading} className="rounded-lg bg-fg/5 px-4 py-2 text-sm text-gray-300 hover:bg-fg/10">
             {t('common.close')}
           </button>
@@ -157,8 +135,25 @@ function PublishModal({ initialFolder, onClose }: { initialFolder: string | null
           >
             <Upload size={14} /> {t('publish.start')}
           </button>
-        </div>
-      </div>
-    </div>
+        </>
+      }
+    >
+      <FolderPicker folder={inspection?.folder} looking={looking} disabled={uploading} onChoose={() => void choose()} />
+
+      {inspection && (
+        <>
+          <ProblemList problems={[...inspection.problems.filter((problem) => !FORM_TEXT_CODES.has(problem.code)), ...formProblems]} />
+          <PublishFields form={form} isAsset={isAsset} onChange={change} />
+          <p className="text-xs text-gray-500">{inspectionSummary(inspection, tags)}</p>
+          <label className="flex items-start gap-2 text-xs text-gray-300">
+            <input type="checkbox" checked={rights} onChange={(e) => { setRights(e.target.checked) }} className="mt-0.5" />
+            <span>{t('publish.rights')}</span>
+          </label>
+        </>
+      )}
+
+      {uploading && <UploadProgress progress={progress} />}
+      {result && <PublishOutcome result={result} />}
+    </ModalFrame>
   )
 }

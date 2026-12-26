@@ -3,6 +3,7 @@ import { BellOff, X } from 'lucide-react'
 import { useAutomuteIgnored, useConfig } from '../../hooks/queries'
 import { normalizeWallpaperFlags } from '@shared/engineFlags'
 import { t } from '../../i18n'
+import { SectionTitle } from './SettingsCard'
 
 export default function AutomuteIgnoreSettings() {
   const queryClient = useQueryClient()
@@ -20,10 +21,7 @@ export default function AutomuteIgnoreSettings() {
 
   return (
     <div>
-      <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">
-        {t('automuteIgnore.title')}
-      </label>
-      <p className="mt-1 text-xs text-gray-600">{t('automuteIgnore.description')}</p>
+      <SectionTitle title={t('automuteIgnore.title')} hint={t('automuteIgnore.description')} />
       {config && !config.engineFlags?.automute && (
         <p className="mt-1 text-xs text-amber-300">{t('automuteIgnore.globalOff')}</p>
       )}

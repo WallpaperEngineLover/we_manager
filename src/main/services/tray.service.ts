@@ -1,11 +1,6 @@
-import { Tray, Menu, nativeImage } from 'electron'
-import { app } from 'electron'
-import {
-  getPlaybackState,
-  togglePlayback,
-  nextItem,
-  onPlaybackStateChanged
-} from './playlist-player.service'
+import { app, dialog, Tray, Menu, nativeImage } from 'electron'
+import { getPlaybackState, onPlaybackStateChanged } from './playlist-player.service'
+import { userCommand, userToggle } from './playback-control'
 import { getAllPlaylists } from './playlist.service'
 import { findEditorBinary, launchEditor } from './editor.service'
 import { t } from '../i18n'
@@ -41,7 +36,7 @@ function buildMenu(): Menu {
       label: state.isPlaying ? t('common.pause') : t('common.resume'),
       enabled: state.playlistId !== null,
       click: () => {
-        togglePlayback()
+        userToggle()
         refreshTray()
       }
     },
@@ -49,7 +44,7 @@ function buildMenu(): Menu {
       label: t('tray.next'),
       enabled: state.playlistId !== null,
       click: () => {
-        void nextItem().then(refreshTray)
+        void userCommand('next').then(refreshTray)
       }
     },
     { type: 'separator' },
@@ -59,7 +54,9 @@ function buildMenu(): Menu {
             label: t('settings.editorOpen'),
             click: () => {
               void launchEditor().then((result) => {
-                if (!result.ok) console.error('[Tray] The wallpaper editor did not start:', result.message)
+                if (result.ok) return
+                console.error('[Tray] The wallpaper editor did not start:', result.message)
+                void dialog.showMessageBox({ type: 'error', title: 'WE Manager', message: t('settings.editorFailed', { error: result.message ?? '' }) })
               })
             }
           },

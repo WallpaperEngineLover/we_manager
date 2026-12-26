@@ -1,7 +1,8 @@
-import { execFileSync, spawn, type ChildProcess } from 'child_process'
+import { execFileSync, type ChildProcess } from 'child_process'
 import { setTimeout as sleep } from 'timers/promises'
 import { hostCommand, isHostCommandAvailable } from '../utils/flatpak'
-import { execFileAsync } from '../utils/exec'
+import { runHost } from '../utils/hostRun'
+import { spawnDetached } from '../utils/spawnDetached'
 
 export interface CommandResult {
   ok: boolean
@@ -11,19 +12,9 @@ export interface CommandResult {
 export type CommandRunner = (cmd: string, args: string[]) => Promise<CommandResult>
 export type DaemonStarter = (cmd: string, args: string[]) => ChildProcess | void
 
-const runHostCommand: CommandRunner = async (cmd, args) => {
-  try {
-    const { stdout, stderr } = await execFileAsync(...hostCommand(cmd, args), { timeout: 10000 })
-    return { ok: true, output: `${stdout}${stderr}`.trim() }
-  } catch (error) {
-    const failed = error as { stdout?: string; stderr?: string; message: string }
-    return { ok: false, output: `${failed.stdout ?? ''}${failed.stderr ?? ''}`.trim() || failed.message }
-  }
-}
-
 const startHostDaemon: DaemonStarter = (cmd, args) => {
   const [file, fileArgs] = hostCommand(cmd, args)
-  const child = spawn(file, fileArgs, { detached: true, stdio: 'ignore' })
+  const child = spawnDetached(file, fileArgs, { stdio: 'ignore' })
   child.on('error', () => {})
   child.unref()
   return child
@@ -39,7 +30,7 @@ export function swwwCommand(has: (cmd: string) => boolean = isHostCommandAvailab
 export async function applySwww(
   imagePath: string,
   command = swwwCommand(),
-  run: CommandRunner = runHostCommand,
+  run: CommandRunner = runHost,
   start: DaemonStarter = startHostDaemon
 ): Promise<void> {
   if (!command) throw new Error('Neither awww nor swww is installed')
@@ -64,7 +55,7 @@ const hyprpaperAccepted = (result: CommandResult) => result.ok && (result.output
 /** 0.8: "monitor,path,fit" in one request; 0.7: preload, no fit. Empty monitor = all */
 export async function applyHyprpaper(
   imagePath: string,
-  run: CommandRunner = runHostCommand,
+  run: CommandRunner = runHost,
   start: DaemonStarter = startHostDaemon
 ): Promise<void> {
   const current = () => run('hyprctl', ['hyprpaper', 'wallpaper', `,${imagePath},cover`])
@@ -132,8 +123,6 @@ function isHostProcessRunning(name: string): boolean {
     return false
   }
 }
-
-/** a running awww/swww daemon wins over hyprpaper, they would fight */
 
 export function prefersHyprpaper(
   has: (cmd: string) => boolean = isHostCommandAvailable,

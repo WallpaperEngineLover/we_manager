@@ -19,7 +19,7 @@ function useWideLayout(): boolean {
 
 export type SettingsTab = 'appearance' | 'library' | 'engine' | 'display' | 'performance' | 'videoDefaults' | 'system' | 'troubleshooting'
 
-const TABS: { id: SettingsTab; icon: LucideIcon }[] = [
+export const TABS: { id: SettingsTab; icon: LucideIcon }[] = [
   { id: 'appearance', icon: Palette },
   { id: 'library', icon: Library },
   { id: 'engine', icon: Cpu },
@@ -42,7 +42,7 @@ export function saveSettingsTab(tab: SettingsTab): void {
   writeStored(STORAGE_KEY, tab)
 }
 
-export default function SettingsTabs({ active, onChange }: { active: SettingsTab; onChange: (tab: SettingsTab) => void }) {
+export default function SettingsTabs({ active, onChange }: { active: SettingsTab | null; onChange: (tab: SettingsTab) => void }) {
   const wide = useWideLayout()
   const showAdvanced = useShowAdvanced()
   const advanced = (

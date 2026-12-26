@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronUp, Type, X } from 'lucide-react'
 import { useFontAdd } from '../../hooks/useFontAdd'
 import { t } from '../../i18n'
+import { SectionTitle } from './SettingsCard'
 
 const COLLAPSED_COUNT = 2
 
@@ -26,10 +27,7 @@ export default function FontSettings() {
 
   return (
     <div>
-      <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">
-        {t('fonts.title')}
-      </label>
-      <p className="mt-1 text-xs text-gray-600">{t('fonts.description')}</p>
+      <SectionTitle title={t('fonts.title')} hint={t('fonts.description')} />
       {fonts.length > 0 && (
         <ul className="mt-2 space-y-1">
           {shown.map((font) => (

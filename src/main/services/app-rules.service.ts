@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto'
+import { isDeepStrictEqual } from 'util'
 import fs from 'fs'
 import { IpcChannels } from '@shared/ipc-channels'
 import type { AppRule, ScreenAction } from '@shared/types'
@@ -11,6 +12,7 @@ import {
   type ScreenLayers
 } from '@shared/appRules'
 import { openStore } from '../utils/safeStore'
+import { upsertById } from '../utils/collections'
 import { listProcessNames } from '../utils/processes'
 import { isAudioPlaying } from '../utils/audio-activity'
 import { hostPidOf, isFlatpak } from '../utils/flatpak'
@@ -45,10 +47,11 @@ const TICK_MS = isFlatpak() ? 5000 : 2000
 const MAX_RESTORE_ATTEMPTS = 3
 
 let timer: ReturnType<typeof setInterval> | null = null
-let states: RuleStates = Object.fromEntries(store.get('active').map((id) => [id, { active: true, unmetSince: null }]))
+const activeAtClose = store.get('active')
+let states: RuleStates = Object.fromEntries(activeAtClose.map((id) => [id, { active: true, unmetSince: null }]))
 let ticking = false
 let rulesCache: AppRule[] = store.get('rules')
-let savedActive = store.get('active').join()
+let savedActive = activeAtClose.join()
 let layersCache = store.get('layers')
 
 function setLayers(layers: ScreenLayers<ScreenAction>): void {
@@ -56,7 +59,7 @@ function setLayers(layers: ScreenLayers<ScreenAction>): void {
   store.set('layers', layers)
 }
 
-let resumePending = new Set(store.get('active'))
+let resumePending = new Set(activeAtClose)
 const restoreAttempts = new Map<string, number>()
 const reapply = new Set<string>()
 
@@ -72,16 +75,9 @@ function setRules(rules: AppRule[]): void {
 
 export function saveAppRule(rule: Omit<AppRule, 'id'> & { id?: string }): AppRule {
   const saved: AppRule = { ...rule, id: rule.id ?? randomUUID() }
-  const rules = [...rulesCache]
-  const index = rules.findIndex((r) => r.id === saved.id)
-  if (index === -1) {
-    rules.push(saved)
-  } else {
-    const old = rules[index]
-    if (states[saved.id]?.active && (!sameAction(old, saved) || old.revert !== saved.revert)) reapply.add(saved.id)
-    rules[index] = saved
-  }
-  setRules(rules)
+  const old = rulesCache.find((r) => r.id === saved.id)
+  if (old && states[saved.id]?.active && (!sameAction(old, saved) || old.revert !== saved.revert)) reapply.add(saved.id)
+  setRules(upsertById(rulesCache, saved))
   return saved
 }
 
@@ -216,6 +212,30 @@ function notify(name: string, state: 'started' | 'ended' | 'restoreFailed' | 'fa
   sendToRenderer(IpcChannels.EVENT_APP_RULE, { name, state })
 }
 
+async function restoreScreens(restore: Record<string, ScreenAction>): Promise<string[]> {
+  const failed: string[] = []
+  for (const [screen, action] of Object.entries(restore)) {
+    try {
+      await runScreenAction(action, screen)
+    } catch (err) {
+      console.error(`[AppRules] going back on ${screen} failed:`, err)
+      failed.push(screen)
+    }
+  }
+  return failed
+}
+
+// an action that fails may have stopped the playlist or the engine already
+async function undoFailed(id: string): Promise<void> {
+  const { layers, restore } = popLayers(layersCache, id)
+  setLayers(layers)
+  const now = captureScreens(Object.keys(restore))
+  const lost = Object.entries(restore).filter(
+    ([screen, action]) => !isDeepStrictEqual(now[screen], action) || (action.type !== 'stop' && !isLweRunning(screen))
+  )
+  await restoreScreens(Object.fromEntries(lost))
+}
+
 async function fire(rule: AppRule): Promise<void> {
   console.log(`[AppRules] "${rule.name}" started`)
   if (rule.revert) {
@@ -237,7 +257,7 @@ async function fire(rule: AppRule): Promise<void> {
     await runAction(rule.action, rule.screen)
   } catch (err) {
     console.error(`[AppRules] "${rule.name}" failed:`, err)
-    if (rule.revert) setLayers(popLayers(layersCache, rule.id).layers)
+    if (rule.revert) await undoFailed(rule.id)
     notify(rule.name, 'failed')
     return
   }
@@ -264,16 +284,7 @@ async function release(id: string): Promise<void> {
   console.log(`[AppRules] rule ${id} ended`)
   const before = layersCache
   const { layers, restore } = popLayers(before, id)
-
-  const failed: string[] = []
-  for (const [screen, action] of Object.entries(restore)) {
-    try {
-      await runScreenAction(action, screen)
-    } catch (err) {
-      console.error(`[AppRules] going back on ${screen} failed:`, err)
-      failed.push(screen)
-    }
-  }
+  const failed = await restoreScreens(restore)
 
   const attempts = (restoreAttempts.get(id) ?? 0) + 1
   let kept = layers

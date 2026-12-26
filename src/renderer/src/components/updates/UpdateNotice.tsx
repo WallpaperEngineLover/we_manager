@@ -71,6 +71,33 @@ export function pendingProgress(status: UpdateStatus): AppUpdateProgress | null 
   return progress.version === undefined || progress.version === status.app.version ? progress : null
 }
 
+export function progressText(progress: AppUpdateProgress): string {
+  switch (progress.stage) {
+    case 'downloading':
+      return t('update.downloading', { percent: progress.percentage })
+    case 'installing':
+      return t('update.installing')
+    case 'ready':
+      return t('update.ready')
+    case 'error':
+      return t('update.installFailed', { error: progress.message ?? '' })
+  }
+}
+
+export function useEngineInstall() {
+  const { progress, run } = useLweInstallProgress()
+
+  function install(tag?: string) {
+    return run(
+      { stage: 'downloading', message: t('lwe.startingDownload'), percentage: 0 },
+      () => window.electronAPI.lwe.installPrebuilt(tag),
+      'lwe.installFailed'
+    )
+  }
+
+  return { progress, busy: progress !== null && progress.stage !== 'done' && progress.stage !== 'error', install }
+}
+
 export function AppAction({ status }: { status: UpdateStatus }) {
   const queryClient = useQueryClient()
   const progress = pendingProgress(status)
@@ -82,16 +109,14 @@ export function AppAction({ status }: { status: UpdateStatus }) {
     return (
       <span className="flex items-center gap-1.5 text-xs text-gray-400">
         <Loader2 size={12} className="animate-spin" />
-        {progress.stage === 'downloading'
-          ? t('update.downloading', { percent: progress.percentage })
-          : t('update.installing')}
+        {progressText(progress)}
       </span>
     )
   }
   if (progress?.stage === 'ready') {
     return (
       <>
-        <span className="text-xs text-gray-400">{t('update.ready')}</span>
+        <span className="text-xs text-gray-400">{progressText(progress)}</span>
         <button onClick={() => void window.electronAPI.updates.restart()} className={PRIMARY}>
           <RotateCw size={12} />
           {t('update.restart')}
@@ -102,7 +127,7 @@ export function AppAction({ status }: { status: UpdateStatus }) {
   return (
     <>
       {progress?.stage === 'error' && (
-        <span className="text-xs text-red-400">{t('update.installFailed', { error: progress.message ?? '' })}</span>
+        <span className="text-xs text-red-400">{progressText(progress)}</span>
       )}
       <button
         onClick={() => void window.electronAPI.updates.installApp().then((status) => queryClient.setQueryData(UPDATE_STATUS_KEY, status)).catch(console.error)}
@@ -116,24 +141,13 @@ export function AppAction({ status }: { status: UpdateStatus }) {
 }
 
 export function EngineAction({ status }: { status: UpdateStatus }) {
-  const queryClient = useQueryClient()
-  const { progress, run } = useLweInstallProgress()
-  const busy = progress !== null && progress.stage !== 'done' && progress.stage !== 'error'
+  const { progress, busy, install } = useEngineInstall()
 
   if (status.engineInstall === 'package') {
     return <span className="text-xs text-gray-500">{t('update.hintEnginePackage', { owner: status.engineManagedBy ?? '' })}</span>
   }
   if (status.engineInstall !== 'prebuilt') {
     return <span className="text-xs text-gray-500">{t('update.hintEngineBuild')}</span>
-  }
-
-  async function install() {
-    await run(
-      { stage: 'downloading', message: t('lwe.startingDownload'), percentage: 0 },
-      () => window.electronAPI.lwe.installPrebuilt(),
-      'lwe.installFailed'
-    )
-    void queryClient.invalidateQueries({ queryKey: ['lwe-status'] })
   }
 
   return (

@@ -114,5 +114,5 @@ modules:
       - for size in 16 22 24 32 48 64 128 256 512; do install -Dm644 usr/share/icons/hicolor/${size}x${size}/apps/we-manager.png
         /app/share/icons/hicolor/${size}x${size}/apps/${FLATPAK_ID}.png; done
       - install -Dm644 ${FLATPAK_ID}.metainfo.xml /app/share/metainfo/${FLATPAK_ID}.metainfo.xml
-      # the editor's launcher is only in the Flathub build
+      # the editor's menu entry is only in the Flathub build
       - '[ -e /app/share/applications/${FLATPAK_ID}.Editor.desktop ] || sed -i "/\.Editor\.desktop<\/launchable>/d" /app/share/metainfo/${FLATPAK_ID}.metainfo.xml'

@@ -1,5 +1,8 @@
 import * as fs from 'fs'
 import * as path from 'path'
+import { isDeepStrictEqual } from 'util'
+import { activeDayNight, isNightItem } from '@shared/dayNight'
+import { isScheduledMode } from '@shared/playlistSchedule'
 import type { Playlist, PlaylistItem, WallpaperFolder, WallpaperMeta } from '@shared/types'
 import {
   PlaylistFileError,
@@ -71,7 +74,7 @@ function resolveItems(playlist: IncomingPlaylist, match: Matcher, unmatched?: (i
 
 function sameValues(a: object, b: object): boolean {
   const [left, right] = [a, b] as Record<string, unknown>[]
-  return Object.keys({ ...left, ...right }).every((key) => left[key] === right[key])
+  return Object.keys({ ...left, ...right }).every((key) => isDeepStrictEqual(left[key], right[key]))
 }
 
 const titleOf = (incoming: IncomingPlaylist): string => incoming.title || t('playlist.unnamed')
@@ -102,9 +105,15 @@ export interface ConfigPlaylists {
   idsByName: Map<string, string>
 }
 
+const itemKey = (item: IncomingItem): string | undefined => item.wallpaperId ?? item.file
+
 function losesSlots({ settings, items }: IncomingPlaylist): boolean {
-  if (settings.mode !== 'daytime' && settings.mode !== 'dayofweek') return false
-  return new Set(items.map((item) => item.wallpaperId ?? item.file)).size < items.length
+  if (activeDayNight(settings)) {
+    const byDay = new Set(items.filter((item) => !isNightItem(item)).map(itemKey))
+    return items.some((item) => isNightItem(item) && byDay.has(itemKey(item)))
+  }
+  if (!isScheduledMode(settings.mode)) return false
+  return new Set(items.map(itemKey)).size < items.length
 }
 
 function createPlaylists({ kind, playlists }: ParsedPlaylistFile, skipCopies: boolean): ConfigPlaylists {
@@ -302,12 +311,16 @@ async function exportToWe(playlist: Playlist, file: string): Promise<PlaylistExp
     workshop: weWorkshopDirectory(config) ?? getWorkshopPath().replace(/\/+$/, ''),
     install: weInstallDirectory(config)
   }
-  const order = playlist.settings.randomize ? playlist.items.map((i) => i.wallpaperId) : buildOrder(playlist)
+  // a day / night playlist takes both of its lists along, each in its order
+  const whole = { ...playlist, settings: { ...playlist.settings, dayNight: undefined } }
+  const order = playlist.settings.randomize ? playlist.items.map((i) => i.wallpaperId) : buildOrder(whole)
   const items: ExportItem[] = []
   for (const id of order) {
     const wallpaper = getWallpaper(id)
     const target = wallpaper && weFile(wallpaper, paths)
-    if (target) items.push({ file: target, endMinute: findItem(playlist, id)?.endMinute })
+    if (!target) continue
+    const item = findItem(playlist, id)
+    items.push({ file: target, endMinute: item?.endMinute, night: item?.night })
   }
   if (items.length === 0) throw new Error(t('playlist.errNothingToExport'))
 

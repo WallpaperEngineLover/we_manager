@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Loader2, Search, SlidersHorizontal, X, type LucideIcon } from 'lucide-react'
 import clsx from 'clsx'
 import type { MarqueeRect } from '../../utils/gridSelection'
+import { PAGE_SIZES } from '../../hooks/usePersistentState'
 import { t, inSentence } from '../../i18n'
 
 
@@ -169,8 +170,6 @@ export function Pagination({
     </div>
   )
 }
-
-export const PAGE_SIZES = [50, 100, 200] as const
 
 export function PageSizeSelect({
   value,

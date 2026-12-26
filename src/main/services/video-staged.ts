@@ -5,6 +5,7 @@ import { getAllWallpapers, getDirSizeAsync, refreshVideoProbe, updateWallpaper }
 import { getWallpapersInUse } from './display.service'
 import { getVideoToolSettings } from './config.service'
 import { fsyncPath, writeJsonAtomic } from '../utils/fsync'
+import { readStrictJson } from '../utils/projectJson'
 import { forgetVideoProbe } from '../utils/video'
 import { t } from '../i18n'
 import { isInsideDir } from '../utils/contained'
@@ -13,12 +14,12 @@ import { cancelOptimize } from './video-optimize'
 
 const LEFTOVER_TEMP = /^\..+\.optimizing\.[^.]+$/
 
-/** temp files of an encode that never got to clean up (crash, kill, power loss) */
 function isBeingOptimized(root: string): boolean {
   const inside = (file: string): boolean => isInsideDir(root, file)
   return (!!state.job?.temp && inside(state.job.temp)) || (!!state.staged && path.resolve(state.staged.root) === root)
 }
 
+/** temp files of an encode that never got to clean up (crash, kill, power loss) */
 export async function sweepOptimizeLeftovers(): Promise<void> {
   for (const w of getAllWallpapers()) {
     if (w.source === 'workshop' || w.type !== 'video' || !w.localPath || !w.file) continue
@@ -80,19 +81,23 @@ async function finishStaged(id: string, keep: boolean): Promise<void> {
   if (getWallpapersInUse().has(id)) throw new OptimizeError('skip', t('optimize.errInUse'))
   const projectFile = path.join(pending.root, 'project.json')
   const renamed = pending.final !== pending.original
-  const project = renamed ? (JSON.parse(await fs.promises.readFile(projectFile, 'utf8')) as Record<string, unknown>) : null
+  const fileInProject = path.relative(pending.root, pending.final).split(path.sep).join('/')
+  const readProject = async () => (await readStrictJson(projectFile)) as Record<string, unknown>
+  // one that cannot be read stops this before anything is touched
+  if (renamed) await readProject()
   // nothing is replaced until the copy is on disk, a failure here leaves the result staged and the video untouched
   const originalCopy = getVideoToolSettings().backupOriginal ? await copyOriginal(pending.original) : null
 
   const sameName = pending.final.toLowerCase() === pending.original.toLowerCase()
   let movedToFinal = false
   try {
-    if (project) {
+    if (renamed) {
       await fs.promises.rename(pending.temp, pending.final)
       movedToFinal = true
+      // read again, copying the original takes a while and the tags can have been edited meanwhile
       await writeJsonAtomic(projectFile, {
-        ...project,
-        file: path.relative(pending.root, pending.final).split(path.sep).join('/')
+        ...(await readProject()),
+        file: fileInProject
       })
       if (!sameName) {
         await fs.promises.rm(pending.original, { force: true }).catch((err: unknown) => {
@@ -115,7 +120,7 @@ async function finishStaged(id: string, keep: boolean): Promise<void> {
   forgetVideoProbe(pending.original)
   forgetVideoProbe(pending.final)
   const patch: Partial<WallpaperMeta> = {
-    file: path.relative(pending.root, pending.final).split(path.sep).join('/'),
+    file: fileInProject,
     fileSize: await getDirSizeAsync(pending.root, true)
   }
   if (pending.cutApplied) {

@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { Move } from 'lucide-react'
 import { DEFAULT_ALIGNMENT, isDefaultAlignment } from '@shared/alignment'
 import type { MessageKey } from '@shared/i18n'
@@ -8,6 +7,7 @@ import { useAdvancedVisible } from '../Advanced'
 import RangeInput from '../RangeInput'
 import SidebarSection, { LiveBadge } from './SidebarSection'
 import type { SceneSectionProps } from './sidebarPersist'
+import { useDraftCommit } from './useDraftCommit'
 
 const ALIGNMENT_ROWS: { key: keyof WallpaperAlignment; label: MessageKey; max: number }[] = [
   { key: 'position', label: 'detail.alignmentPosition', max: 100 },
@@ -17,20 +17,11 @@ const ALIGNMENT_ROWS: { key: keyof WallpaperAlignment; label: MessageKey; max: n
 ]
 
 export default function AlignmentSection({ meta, localPath, lweInstalled, live, persist, preview }: SceneSectionProps) {
-  const [alignmentDraft, setAlignmentDraft] = useState<WallpaperAlignment | null>(null)
-  const [isCommittingAlignment, setIsCommittingAlignment] = useState(false)
-  const alignment = alignmentDraft ?? meta?.alignment ?? DEFAULT_ALIGNMENT
+  const edit = useDraftCommit(meta?.alignment ?? DEFAULT_ALIGNMENT, (next) =>
+    persist({ alignment: isDefaultAlignment(next) ? undefined : next })
+  )
+  const alignment = edit.value
   const showClamp = useAdvancedVisible(!!meta?.clampMode)
-
-  async function commitAlignment(next: WallpaperAlignment) {
-    setIsCommittingAlignment(true)
-    try {
-      await persist({ alignment: isDefaultAlignment(next) ? undefined : next })
-    } finally {
-      setAlignmentDraft(null)
-      setIsCommittingAlignment(false)
-    }
-  }
 
   const clampMode: ClampMode = meta?.clampMode ?? 'border'
 
@@ -41,7 +32,7 @@ export default function AlignmentSection({ meta, localPath, lweInstalled, live, 
       icon={Move}
       title={t('detail.alignment')}
       hint={t('detail.alignmentHint')}
-      busy={isCommittingAlignment}
+      busy={edit.committing}
       badge={live && <LiveBadge label={t('image.live')} />}
     >
       <div className="mt-1.5 space-y-1">
@@ -53,13 +44,13 @@ export default function AlignmentSection({ meta, localPath, lweInstalled, live, 
               max={max}
               step={1}
               value={alignment[key]}
-              disabled={isCommittingAlignment}
+              disabled={edit.committing}
               onLive={(v) => {
                 const next = { ...alignment, [key]: v }
-                setAlignmentDraft(next)
+                edit.setDraft(next)
                 preview({ alignment: next })
               }}
-              onCommit={(v) => { void commitAlignment({ ...alignment, [key]: v }) }}
+              onCommit={(v) => { void edit.commit({ ...alignment, [key]: v }) }}
             />
             <span className="w-8 shrink-0 text-right text-[10px] text-gray-400">{alignment[key]}</span>
           </div>
@@ -70,7 +61,7 @@ export default function AlignmentSection({ meta, localPath, lweInstalled, live, 
             <button
               type="button"
               className="text-[10px] text-gray-400 hover:text-gray-200"
-              onClick={() => { void commitAlignment(DEFAULT_ALIGNMENT) }}
+              onClick={() => { void edit.commit(DEFAULT_ALIGNMENT) }}
             >
               {t('common.reset')}
             </button>

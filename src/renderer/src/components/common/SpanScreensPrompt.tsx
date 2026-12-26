@@ -4,7 +4,7 @@ import { usePromptHost } from '../../hooks/usePromptHost'
 import { t } from '../../i18n'
 import { screenLabel } from '../../utils/screens'
 import { toggle as toggled } from '../../utils/array'
-import PromptDialog from './PromptDialog'
+import PromptDialog, { PromptButton } from './PromptDialog'
 
 let openPrompt: ((targets: ScreenTarget[], checked: ScreenTarget[]) => Promise<ScreenTarget[] | null>) | null = null
 
@@ -32,8 +32,7 @@ export default function SpanScreensPrompt() {
   const enough = checked.length >= 2
 
   return (
-    <PromptDialog titleId="span-screens-title" onCancel={() => { finish(null) }}>
-      <h3 id="span-screens-title" className="text-sm font-semibold text-gray-100">{t('span.title')}</h3>
+    <PromptDialog title={t('span.title')} onCancel={() => { finish(null) }}>
       <p className="mt-1 text-xs text-gray-500">{t('span.hint')}</p>
       <div className="mt-3 space-y-1">
         {pending.targets.map((screen) => (
@@ -45,22 +44,20 @@ export default function SpanScreensPrompt() {
       </div>
       {!enough && <p className="mt-2 text-xs text-gray-500">{t('span.needsTwo')}</p>}
       <div className="mt-4 flex justify-end gap-2">
-        <button
-          type="button"
+        <PromptButton
           onClick={() => { finish(null) }}
-          className="rounded-lg px-3 py-1.5 text-sm text-gray-300 hover:bg-fg/5"
         >
           {t('common.cancel')}
-        </button>
-        <button
-          type="button"
+        </PromptButton>
+        <PromptButton
+          primary
           autoFocus
           disabled={!enough}
           onClick={() => { finish(pending.targets.filter((screen) => checked.includes(screen))) }}
-          className="rounded-lg bg-accent-600 px-3 py-1.5 text-sm text-white hover:bg-accent-500 disabled:opacity-40"
+          className="disabled:opacity-40"
         >
           {t('span.apply')}
-        </button>
+        </PromptButton>
       </div>
     </PromptDialog>
   )

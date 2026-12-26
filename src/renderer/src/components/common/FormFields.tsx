@@ -22,9 +22,10 @@ export function Select({ value, onChange, children }: { value: string; onChange:
   )
 }
 
-export function RatingSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+export function RatingSelect({ value, onChange, children }: { value: string; onChange: (value: string) => void; children?: ReactNode }) {
   return (
     <Select value={value} onChange={onChange}>
+      {children}
       {RATING_TAGS.map((tag) => (
         <option key={tag} value={tag}>{t(`tag.${tag}` as MessageKey)}</option>
       ))}

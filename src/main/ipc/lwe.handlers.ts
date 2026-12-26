@@ -3,25 +3,35 @@ import { IpcChannels } from '@shared/ipc-channels'
 import { getLweStatus } from '../services/lwe-binary'
 import { detectDistro, installLweDeps } from '../services/lwe-deps'
 import { installLwe, uninstallLwe } from '../services/lwe-install'
-import { launchLweAsync } from '../services/lwe-launch'
-import { isLweRunning, listInputFiles } from '../services/lwe-instances'
+import { listInputFiles } from '../services/lwe-instances'
 import { supports } from '../services/lwe-features'
 import { hotswapLweSettings, type HotswapOptions } from '../services/lwe-hotswap'
 import { listLweObjects, listLweProperties, listLweAudioObjects, listLweEffects, listLweFonts, listAudioInputs } from '../services/lwe-list'
 import { getPrebuiltTarget, installLwePrebuilt } from '../services/lwe-prebuilt.service'
 import { installLibnode, libnodeNeeded } from '../services/lwe-libnode.service'
 import { addUserFonts, listUserFonts, removeUserFont } from '../services/fonts.service'
-import { stopDisplay } from '../services/display.service'
-import { stopPlaylist } from '../services/playlist-player.service'
 import { killAllEngines } from '../services/kill-all.service'
-import type { ScreenTarget } from '@shared/types'
-import { invalidateEnvCache } from '../services/wallpaper.service'
+import { getWallpaper } from '../services/library-store'
+import { liveFpsOf } from '../services/wallpaper.service'
 import { refreshEngineUpdate } from '../services/update.service'
 import { getConnectedScreens, getMirroredScreens } from '../utils/platform'
 import { listDesktopApplications } from '../services/shortcuts.service'
-import { findWallpaperVideoFile, getVideoDurationSec } from '../utils/video'
+import { wallpaperVideoDuration } from '../utils/video'
+import { wallpaperStamp } from '../services/wallpaper-stamp'
 import { pickFiles, pickOne } from '../utils/dialogs'
 import { t } from '../i18n'
+import { withPropertyLayout } from '../services/property-layout'
+
+function handleList<T>(channel: string, name: string, list: (wallpaperPath: string) => Promise<T[]>): void {
+  ipcMain.handle(channel, async (_e, wallpaperPath: string) => {
+    try {
+      return await list(wallpaperPath)
+    } catch (err) {
+      console.warn(`[LWE] ${name} failed for`, wallpaperPath, ':', (err as Error).message)
+      return []
+    }
+  })
+}
 
 export function registerLweHandlers(win: BrowserWindow): void {
   ipcMain.handle(IpcChannels.LWE_STATUS, () => {
@@ -41,15 +51,6 @@ export function registerLweHandlers(win: BrowserWindow): void {
       return await listAudioInputs()
     } catch (err) {
       console.warn('[LWE] list-audio-inputs failed:', (err as Error).message)
-      return []
-    }
-  })
-
-  ipcMain.handle(IpcChannels.LWE_LIST_FONTS, async (_e, wallpaperPath: string) => {
-    try {
-      return await listLweFonts(wallpaperPath)
-    } catch (err) {
-      console.warn('[LWE] list-fonts failed for', wallpaperPath, ':', (err as Error).message)
       return []
     }
   })
@@ -82,7 +83,6 @@ export function registerLweHandlers(win: BrowserWindow): void {
 
   ipcMain.handle(IpcChannels.LWE_INSTALL, async () => {
     await installLwe(win)
-    invalidateEnvCache()
     refreshEngineUpdate()
     return getLweStatus()
   })
@@ -92,42 +92,23 @@ export function registerLweHandlers(win: BrowserWindow): void {
   ipcMain.handle(IpcChannels.LWE_INSTALL_PREBUILT, async (_e, tag?: string) => {
     if (tag !== undefined && typeof tag !== 'string') throw new Error('The version has to be a release tag.')
     await installLwePrebuilt(win, tag)
-    invalidateEnvCache()
     refreshEngineUpdate()
     return getLweStatus()
   })
 
   ipcMain.handle(IpcChannels.LWE_UNINSTALL, async () => {
     const result = await uninstallLwe()
-    invalidateEnvCache()
     refreshEngineUpdate()
     return result
   })
 
-  ipcMain.handle(IpcChannels.LWE_LAUNCH, async (_e, wallpaperPath: string, options?: { screen?: ScreenTarget; fps?: number }) => {
-    await launchLweAsync(wallpaperPath, options)
-    return { ok: true, running: isLweRunning() }
-  })
-
-  ipcMain.handle(IpcChannels.LWE_STOP, async () => {
-    stopPlaylist()
-    await stopDisplay()
-    return { ok: true }
-  })
-
   ipcMain.handle(IpcChannels.LWE_KILL_ALL, () => killAllEngines())
 
-  ipcMain.handle(IpcChannels.LWE_LIST_OBJECTS, async (_e, wallpaperPath: string) => {
-    try {
-      return await listLweObjects(wallpaperPath)
-    } catch (err) {
-      console.warn('[LWE] list-objects failed for', wallpaperPath, ':', (err as Error).message)
-      return []
-    }
-  })
-
-  ipcMain.handle(IpcChannels.LWE_HOTSWAP_SETTINGS, async (_e, options: HotswapOptions, wallpaperPath?: string) => {
-    return { ok: await hotswapLweSettings(options, { wallpaperPath }) }
+  ipcMain.handle(IpcChannels.LWE_HOTSWAP_SETTINGS, async (_e, options: HotswapOptions, wallpaperPath?: string, fpsOfId?: string) => {
+    const wallpaper = fpsOfId ? getWallpaper(fpsOfId) : null
+    if (!wallpaper) return { ok: await hotswapLweSettings(options, { wallpaperPath }) }
+    const fps = await liveFpsOf(wallpaper)
+    return { ok: fps !== null && (await hotswapLweSettings({ ...options, fps }, { wallpaperPath })) }
   })
 
   ipcMain.handle(IpcChannels.LWE_LIST_SCREENS, () => {
@@ -142,10 +123,10 @@ export function registerLweHandlers(win: BrowserWindow): void {
 
   ipcMain.handle(IpcChannels.LWE_LIST_APPLICATIONS, () => listDesktopApplications())
 
-  // null when there is no video file or no ffprobe to measure it
+  ipcMain.handle(IpcChannels.LWE_WALLPAPER_STAMP, (_e, wallpaperPath: string) => wallpaperStamp(wallpaperPath))
+
   ipcMain.handle(IpcChannels.LWE_VIDEO_DURATION, async (_e, wallpaperPath: string, projectFile?: string) => {
-    const videoFile = findWallpaperVideoFile(wallpaperPath, projectFile)
-    return videoFile ? ((await getVideoDurationSec(videoFile)) ?? null) : null
+    return (await wallpaperVideoDuration(wallpaperPath, projectFile)) ?? null
   })
 
   ipcMain.handle(IpcChannels.LWE_PICK_SHORTCUT_PATH, async (_e, kind: 'file' | 'directory') => {
@@ -158,31 +139,9 @@ export function registerLweHandlers(win: BrowserWindow): void {
     )
   })
 
-  ipcMain.handle(IpcChannels.LWE_LIST_PROPERTIES, async (_e, wallpaperPath: string) => {
-    try {
-      return await listLweProperties(wallpaperPath)
-    } catch (err) {
-      console.warn('[LWE] list-properties failed for', wallpaperPath, ':', (err as Error).message)
-      return []
-    }
-  })
-
-  ipcMain.handle(IpcChannels.LWE_LIST_AUDIO_OBJECTS, async (_e, wallpaperPath: string) => {
-
-    try {
-      return await listLweAudioObjects(wallpaperPath)
-    } catch (err) {
-      console.warn('[LWE] list-audio-objects failed for', wallpaperPath, ':', (err as Error).message)
-      return []
-    }
-  })
-
-  ipcMain.handle(IpcChannels.LWE_LIST_EFFECTS, async (_e, wallpaperPath: string) => {
-    try {
-      return await listLweEffects(wallpaperPath)
-    } catch (err) {
-      console.warn('[LWE] list-effects failed for', wallpaperPath, ':', (err as Error).message)
-      return []
-    }
-  })
+  handleList(IpcChannels.LWE_LIST_FONTS, 'list-fonts', listLweFonts)
+  handleList(IpcChannels.LWE_LIST_OBJECTS, 'list-objects', listLweObjects)
+  handleList(IpcChannels.LWE_LIST_PROPERTIES, 'list-properties', async (wallpaperPath) => withPropertyLayout(wallpaperPath, await listLweProperties(wallpaperPath)))
+  handleList(IpcChannels.LWE_LIST_AUDIO_OBJECTS, 'list-audio-objects', listLweAudioObjects)
+  handleList(IpcChannels.LWE_LIST_EFFECTS, 'list-effects', listLweEffects)
 }

@@ -91,6 +91,27 @@ describe('finishOptimize', () => {
     expect(m.updateWallpaper).toHaveBeenCalledWith('1', expect.objectContaining({ file: 'video-hevc.mp4' }))
   })
 
+  it('reads a project.json that starts with a byte order mark', async () => {
+    fs.writeFileSync(path.join(root, 'project.json'), '\uFEFF' + JSON.stringify({ file: 'video.mp4', title: 'T' }))
+    stage({ final: path.join(root, 'video-hevc.mp4') })
+    await staged.finishOptimize('1', true)
+    expect(JSON.parse(fs.readFileSync(path.join(root, 'project.json'), 'utf8'))).toEqual({ file: 'video-hevc.mp4', title: 'T' })
+  })
+
+  it('keeps the tags edited while the original was copied', async () => {
+    m.backupOriginal = true
+    const final = path.join(root, 'video-hevc.mp4')
+    stage({ final })
+    const copyFile = fs.promises.copyFile.bind(fs.promises)
+    const copying = vi.spyOn(fs.promises, 'copyFile').mockImplementation(async (...args) => {
+      await copyFile(...args)
+      fs.writeFileSync(path.join(root, 'project.json'), JSON.stringify({ file: 'video.mp4', title: 'T', tags: ['Anime'] }))
+    })
+    await staged.finishOptimize('1', true)
+    copying.mockRestore()
+    expect(JSON.parse(fs.readFileSync(path.join(root, 'project.json'), 'utf8'))).toEqual({ file: 'video-hevc.mp4', title: 'T', tags: ['Anime'] })
+  })
+
   it('clears the trim when the cut was applied', async () => {
     stage({ cutApplied: true })
     await staged.finishOptimize('1', true)

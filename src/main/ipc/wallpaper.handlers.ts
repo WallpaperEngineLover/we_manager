@@ -1,8 +1,6 @@
 import { ipcMain } from 'electron'
 import { IpcChannels } from '@shared/ipc-channels'
-import { detectEnvironment } from '../services/wallpaper.service'
-import { getWallpaper, updateWallpaper } from '../services/library.service'
-import { getActiveWallpaperId } from '../services/wallpaper-state.service'
+import { countApplied, getWallpaper } from '../services/library.service'
 import { releasePlaylistScreen } from '../services/playlist-player.service'
 import {
   expandScreen,
@@ -12,51 +10,35 @@ import {
   showSpan,
   showSplitScreen,
   showWallpaper,
-  stopDisplay,
   testFreshLaunch
 } from '../services/display.service'
-import type { ApplyWallpaperOptions, ScreenTarget, SplitScreen } from '@shared/types'
+import type { ApplyWallpaperOptions, ScreenTarget, SplitScreen, WallpaperMeta } from '@shared/types'
 import { setSplitScreen } from '../services/config.service'
 import { deleteThumbnail, generateThumbnail, useThumbnailFile } from '../services/thumbnail.service'
 import { pickThumbnail } from './pickThumbnail'
 
+function requireWallpaper(id: string): WallpaperMeta {
+  const wallpaper = getWallpaper(id)
+  if (!wallpaper) throw new Error(`Wallpaper ${id} not found in library`)
+  return wallpaper
+}
+
 export function registerWallpaperHandlers(): void {
-  ipcMain.handle(IpcChannels.WALLPAPER_DETECT_ENV, () => {
-    return detectEnvironment()
-  })
-
-  ipcMain.handle(IpcChannels.WALLPAPER_GET_ACTIVE, () => {
-    const id = getActiveWallpaperId()
-    return id ? getWallpaper(id) : null
-  })
-
   ipcMain.handle(IpcChannels.WALLPAPER_GET_ASSIGNMENTS, () => getScreenAssignments())
 
   ipcMain.handle(IpcChannels.WALLPAPER_GET_TARGETS, () => getDisplayTargets())
 
   ipcMain.handle(IpcChannels.WALLPAPER_APPLY, async (_e, options: ApplyWallpaperOptions) => {
-    const wallpaper = getWallpaper(options.wallpaperId)
-    if (!wallpaper) throw new Error(`Wallpaper ${options.wallpaperId} not found in library`)
+    const wallpaper = requireWallpaper(options.wallpaperId)
 
     // a playlist would replace it again on its next switch
     for (const target of expandScreen(options.screen)) releasePlaylistScreen(target)
 
-    const appliedPath = await showWallpaper(wallpaper, options.screen, { backend: options.backend })
+    const appliedPath = await showWallpaper(wallpaper, options.screen)
 
-    if (isShownOn(options.wallpaperId, options.screen)) {
-      updateWallpaper(options.wallpaperId, {
-        appliedCount: (wallpaper.appliedCount ?? 0) + 1,
-        lastAppliedAt: Date.now()
-      })
-    }
+    if (isShownOn(options.wallpaperId, options.screen)) countApplied(wallpaper.id)
 
     return { ok: true, appliedPath }
-  })
-
-  ipcMain.handle(IpcChannels.WALLPAPER_STOP, async (_e, screen?: ScreenTarget) => {
-    for (const s of expandScreen(screen)) releasePlaylistScreen(s)
-    await stopDisplay(screen)
-    return { ok: true }
   })
 
   ipcMain.handle(IpcChannels.WALLPAPER_SET_SPLIT, (_e, screen: ScreenTarget, split: SplitScreen | null) => {
@@ -70,11 +52,10 @@ export function registerWallpaperHandlers(): void {
   })
 
   ipcMain.handle(IpcChannels.WALLPAPER_SHOW_SPAN, async (_e, wallpaperId: string, screens: ScreenTarget[]) => {
-    const wallpaper = getWallpaper(wallpaperId)
-    if (!wallpaper) throw new Error(`Wallpaper ${wallpaperId} not found in library`)
+    const wallpaper = requireWallpaper(wallpaperId)
     const shown = await showSpan(wallpaper, screens, { beforeLaunch: (group) => { for (const s of group) releasePlaylistScreen(s) } })
     if (!shown) return { ok: false }
-    updateWallpaper(wallpaperId, { appliedCount: (wallpaper.appliedCount ?? 0) + 1, lastAppliedAt: Date.now() })
+    countApplied(wallpaper.id)
     return { ok: true }
   })
 

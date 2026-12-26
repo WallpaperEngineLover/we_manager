@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type { DownloadProgressEvent } from '@shared/types'
-import { markWorkshopSubscribed } from './useWallpaperActions'
 
 export type SubscribeState =
   | 'queued'
@@ -24,14 +22,6 @@ export interface SubscribeEntry {
   percentage?: number
 }
 
-// Subscribing on Steam and downloading the item locally are separate concerns:
-// a full disk (or any other download failure) shouldn't stop someone from
-// being subscribed. So there are two independent queues. Subscribing is a
-// quick Steam API call and races ahead for every selected item; downloads are
-// drained one at a time in their own queue (concurrent downloads is what made
-// "subscribe 4+ items" unreliable), decoupled from how fast items get
-// subscribed. A 'download-error' still leaves the item subscribed - only
-// 'subscribe-error' means the item never actually got subscribed.
 const SETTLE_TIMEOUT_MS = 90_000
 
 type Outcome = 'completed' | 'error'
@@ -55,20 +45,27 @@ function waitForSettled(id: string, waiters: Map<string, Waiter>, ended: Map<str
       waiters.delete(id)
       resolve(outcome)
     }
-    const timer = setTimeout(() => { resolveWith('error') }, SETTLE_TIMEOUT_MS)
-    waiters.set(id, { onProgress, resolve: resolveWith })
+    const giveUp = () => { resolveWith('error') }
+    let timer = setTimeout(giveUp, SETTLE_TIMEOUT_MS)
+    waiters.set(id, {
+      onProgress: (percentage) => {
+        clearTimeout(timer)
+        timer = setTimeout(giveUp, SETTLE_TIMEOUT_MS)
+        onProgress(percentage)
+      },
+      resolve: resolveWith
+    })
   })
 }
 
 // where the item stands after the subscribe call; only 'download-queued' still has a download to wait for
-async function subscribeItem(id: string, queryClient: QueryClient): Promise<SubscribeState> {
+async function subscribeItem(id: string): Promise<SubscribeState> {
   let result: { locked: boolean; installed: boolean }
   try {
     result = await window.electronAPI.steam.subscribe(id)
   } catch {
     return 'subscribe-error'
   }
-  markWorkshopSubscribed(queryClient, [id], true)
   if (result.installed) return 'done'
   return result.locked ? 'download-error' : 'download-queued'
 }
@@ -84,8 +81,9 @@ async function drain(running: RefObject<boolean>, queue: RefObject<string[]>, wo
   }
 }
 
+// two queues: a failed download (full disk) must not keep an item from being subscribed. Subscribing is quick and runs
+// ahead, downloads go one at a time, several at once were unreliable
 export function useSubscriptionQueue(onSettled?: () => void) {
-  const queryClient = useQueryClient()
   const [entries, setEntries] = useState<Map<string, SubscribeEntry>>(new Map())
   const subscribeQueueRef = useRef<string[]>([])
   const downloadQueueRef = useRef<string[]>([])
@@ -121,7 +119,6 @@ export function useSubscriptionQueue(onSettled?: () => void) {
     })
   }, [])
 
-  // the item is out of the queues, whatever state it ended in
   const finishItem = useCallback(
     (id: string) => {
       forget(id)
@@ -145,7 +142,7 @@ export function useSubscriptionQueue(onSettled?: () => void) {
     () =>
       drain(subscribingRef, subscribeQueueRef, async (id) => {
         setEntry(id, { state: 'subscribing' })
-        const state = await subscribeItem(id, queryClient)
+        const state = await subscribeItem(id)
         setEntry(id, { state })
         if (state === 'download-queued') {
           downloadQueueRef.current.push(id)
@@ -154,7 +151,7 @@ export function useSubscriptionQueue(onSettled?: () => void) {
           finishItem(id)
         }
       }),
-    [setEntry, processDownloadQueue, finishItem, queryClient]
+    [setEntry, processDownloadQueue, finishItem]
   )
 
   const enqueue = useCallback(

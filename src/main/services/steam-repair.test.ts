@@ -15,7 +15,6 @@ const m = vi.hoisted(() => ({
   },
   backup: { exists: vi.fn<(p: string) => Promise<boolean>>() },
   verify: {
-    presetDependency: vi.fn<(pj: unknown) => string | null>(),
     settleRepairStash: vi.fn<(dir: string, stash: string) => Promise<boolean>>(() => Promise.resolve(false)),
     repairStashOf: (dir: string, id: string) => `${dir}.${id}.stash`,
     checkItem: vi.fn<(w: unknown) => Promise<{ problem: string | null; detail?: string }>>()
@@ -157,7 +156,6 @@ describe('repairItem', () => {
   it('fetches the base item of a preset with a missing dependency', async () => {
     m.library.getWallpaper.mockReturnValue({ id: '7', source: 'workshop', localPath: '/ws/7', verifyProblem: 'missingDependency' })
     m.library.readProjectJson.mockReturnValue({ dependency: '99' })
-    m.verify.presetDependency.mockReturnValue('99')
     m.isWallpaperEngineItem.mockResolvedValue(true)
     const started = await repair.repairItem(win, '7')
     await started!.done
@@ -168,7 +166,7 @@ describe('repairItem', () => {
 
   it('does not subscribe to a dependency that is not a wallpaper', async () => {
     m.library.getWallpaper.mockReturnValue({ id: '7', source: 'workshop', localPath: '/ws/7', verifyProblem: 'missingDependency' })
-    m.verify.presetDependency.mockReturnValue('99')
+    m.library.readProjectJson.mockReturnValue({ dependency: '99' })
     m.isWallpaperEngineItem.mockResolvedValue(false)
     await expect(repair.repairItem(win, '7')).rejects.toThrow(/not a Wallpaper Engine workshop item/)
     expect(m.subscribeAndDownload).not.toHaveBeenCalled()

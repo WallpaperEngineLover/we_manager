@@ -3,6 +3,7 @@
 <script>
 const v = document.getElementById('v'); v.crossOrigin = 'anonymous'
 const url = new URLSearchParams(location.search).get('url')
+if (!url || !url.startsWith('wallpaper://')) throw new Error('url must be a wallpaper:// address')
 v.onerror = () => console.log('ERROR code', v.error && v.error.code, v.error && v.error.message)
 v.onloadedmetadata = () => { console.log('META duration', v.duration, v.videoWidth + 'x' + v.videoHeight); v.currentTime = 100 }
 v.onseeked = () => console.log('SEEKED to', v.currentTime)

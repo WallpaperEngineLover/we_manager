@@ -12,6 +12,7 @@ vi.mock('child_process', () => ({ execFile }))
 vi.mock('./platform', () => ({ isCommandAvailable }))
 
 import { detectFeatures } from './hdr'
+import { setFfprobe } from './video'
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hdr-features-'))
 afterAll(() => { fs.rmSync(root, { recursive: true, force: true }) })
@@ -167,6 +168,13 @@ describe('detectFeatures for videos and the rest', () => {
     isCommandAvailable.mockReturnValue(true)
     execFile.mockImplementation((_c: string, _a: string[], _o: unknown, done: (e: Error) => void) => { done(new Error('boom')) })
     expect(await detectFeatures(meta(video(), { type: 'video' }))).toEqual({ hdr: undefined, hrtf: false })
+  })
+
+  it('asks the ffprobe of the app when none is on the PATH', async () => {
+    isCommandAvailable.mockReturnValue(false)
+    setFfprobe(async () => 'smpte2084\n')
+    expect((await detectFeatures(meta(video(), { type: 'video' }))).hdr).toBe(true)
+    setFfprobe(undefined)
   })
 
   it('cannot tell when the folder has no video', async () => {

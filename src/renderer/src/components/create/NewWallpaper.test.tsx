@@ -3,12 +3,14 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { installElectronApi, type FakeElectronApi } from '../../test-utils/electronApi'
 import { renderWithProviders } from '../../test-utils/render'
+import { formTextProblems } from '@shared/workshop-publish'
 import { t } from '../../i18n'
 
 const openPublish = vi.fn<(folder: string) => void>()
 vi.mock('../workshop/PublishModal', () => ({ openPublish: (folder: string) => { openPublish(folder) } }))
 
 const { NewWallpaperHost } = await import('./NewWallpaperHost')
+const { titleFor } = await import('./useNewWallpaperBatch')
 
 const draft = { token: 'tk', fileName: 'sea.png', kind: 'image', suggestedTitle: 'sea', size: 100, width: 10, height: 10, preview: '/cache/p.jpg', defaultLibrary: '/data/wallpapers' }
 
@@ -133,5 +135,71 @@ describe('the form', () => {
     fireEvent.change(title, { target: { value: 'x' } })
     fireEvent.click(add)
     expect((await screen.findByRole('alert')).textContent).toBe('disk full')
+  })
+})
+
+describe('adding all waiting files', () => {
+  const addAll = (count: number) => screen.getByText(t('create.addAll', { count })).closest('button')!
+
+  async function openThree() {
+    fake.api.newWallpaper.draft.mockImplementation((async (path: string) => {
+      const fileName = path.split('/').at(-1)!
+      return { ...draft, token: `tk-${fileName}`, fileName, suggestedTitle: fileName.split('.')[0], preview: fileName === 'b.mp4' ? null : draft.preview }
+    }) as never)
+    renderWithProviders(<NewWallpaperHost />)
+    drag('drop', ['a.png', 'b.mp4', 'c.png'])
+    await screen.findByDisplayValue('a')
+    fireEvent.click(screen.getByText('Anime'))
+    chooseLibrary()
+  }
+
+  it('uses the tags of the first form and the names of the files, and lists what failed', async () => {
+    fake.api.newWallpaper.create.mockImplementation((async ({ token }: { token: string }) =>
+      token === 'tk-b.mp4' ? { ok: false, error: 'no preview' } : { ok: true, folder: '/f' }) as never)
+    await openThree()
+    fireEvent.change(screen.getByDisplayValue('a'), { target: { value: 'First' } })
+    fireEvent.click(addAll(3))
+    await screen.findByText(t('create.batchRest'))
+    expect(document.body.textContent).toContain(t('create.batchAdded', { added: 2, total: 3 }))
+    expect(document.body.textContent).toContain('b.mp4: no preview')
+    const sent = fake.api.newWallpaper.create.mock.calls.map(([request]) => request as unknown as Record<string, unknown>)
+    expect(sent.map((r) => r.title)).toEqual(['First', 'b', 'c'])
+    expect(sent.every((r) => (r.genres as string[])[0] === 'Anime' && r.libraryPath === '/data/wallpapers')).toBe(true)
+    expect(fake.api.newWallpaper.discard).toHaveBeenCalledWith('tk-b.mp4')
+
+    fireEvent.click(screen.getByText(t('create.batchRest')))
+    expect(await screen.findByDisplayValue('b')).toBeTruthy()
+  })
+
+  it('stays on the form when the first file cannot be added', async () => {
+    arrange({ create: { ok: false, error: 'disk full' } })
+    await openThree()
+    fireEvent.click(addAll(3))
+    expect((await screen.findByRole('alert')).textContent).toBe('disk full')
+    expect(fake.api.newWallpaper.create).toHaveBeenCalledOnce()
+    expect(screen.getByDisplayValue('a')).toBeTruthy()
+  })
+
+  it('stops after the file it is on and offers the rest', async () => {
+    let finish: (result: unknown) => void = () => {}
+    await openThree()
+    fake.api.newWallpaper.create.mockResolvedValueOnce({ ok: true, folder: '/f' } as never)
+    fake.api.newWallpaper.create.mockImplementationOnce((() => new Promise((resolve) => { finish = resolve })) as never)
+    fireEvent.click(addAll(3))
+    fireEvent.click(await screen.findByText(t('create.batchStop')))
+    await waitFor(() => { expect(fake.api.newWallpaper.create).toHaveBeenCalledTimes(2) })
+    await act(async () => { finish({ ok: true, folder: '/f' }) })
+    fireEvent.click(await screen.findByText(t('create.batchRest')))
+    expect(await screen.findByDisplayValue('c')).toBeTruthy()
+    expect(fake.api.newWallpaper.create).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('titles from file names', () => {
+  it('fall back to the file name and are cut to what the Workshop takes', () => {
+    expect(titleFor({ suggestedTitle: '', fileName: '.mp4' })).toBe('.mp4')
+    const long = titleFor({ suggestedTitle: 'ж'.repeat(200), fileName: 'x' })
+    expect(formTextProblems(long, '')).toEqual([])
+    expect(long.length).toBeGreaterThan(50)
   })
 })

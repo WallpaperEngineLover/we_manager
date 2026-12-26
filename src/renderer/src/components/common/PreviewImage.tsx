@@ -102,7 +102,6 @@ export default function PreviewImage({ src, alt, className }: { src: string; alt
   return <HoverAnimatedImage key={src} src={src} alt={alt} className={className} />
 }
 
-// true once the element has come within 300px of the viewport, then it stays true
 function useNearViewport(ref: RefObject<HTMLElement | null>): boolean {
   const [near, setNear] = useState(false)
   useEffect(() => {
@@ -123,7 +122,6 @@ function useNearViewport(ref: RefObject<HTMLElement | null>): boolean {
   return near
 }
 
-// paints the first frame of the picture into the canvas and keeps it fitted when the canvas is resized
 function useStillFrame(canvasRef: RefObject<HTMLCanvasElement | null>, src: string, enabled: boolean): void {
   useEffect(() => {
     if (!enabled) return
@@ -154,7 +152,6 @@ function useStillFrame(canvasRef: RefObject<HTMLCanvasElement | null>, src: stri
   }, [canvasRef, enabled, src])
 }
 
-// true while the pointer rests on the card (or the page is visible), the picture then plays
 function useHoverPlay(ref: RefObject<HTMLElement | null>) {
   const [live, setLive] = useState(false)
   const [loaded, setLoaded] = useState(false)

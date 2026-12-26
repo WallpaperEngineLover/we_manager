@@ -4,7 +4,8 @@ import { IpcChannels } from '@shared/ipc-channels'
 type Handler = (...args: unknown[]) => unknown
 const handlers = new Map<string, Handler>()
 
-vi.mock('electron', () => ({ ipcMain: { handle: (c: string, fn: Handler) => handlers.set(c, fn) }, BrowserWindow: {} }))
+const openExternal = vi.hoisted(() => vi.fn<(url: string) => Promise<void>>(async () => {}))
+vi.mock('electron', () => ({ ipcMain: { handle: (c: string, fn: Handler) => handlers.set(c, fn) }, shell: { openExternal }, BrowserWindow: {} }))
 vi.mock('../services/steam.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/library.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/workshop-verify.service', async () => (await import('../test-utils/autoMock')).auto())
@@ -20,6 +21,7 @@ vi.mock('../i18n', async () => (await import('../test-utils/autoMock')).auto({ t
 
 const { spy } = await import('../test-utils/autoMock')
 const steam = await import('../services/steam.service')
+const config = await import('../services/config.service')
 const library = await import('../services/library.service')
 const verify = await import('../services/workshop-verify.service')
 const lock = await import('../services/workshop-lock.service')
@@ -124,14 +126,19 @@ describe('repairing and verifying', () => {
 })
 
 describe('votes and lookups', () => {
-  it('votes and favorites with the confirmation of Steam', async () => {
-    spy(steam.voteOnItemAndConfirm).mockResolvedValue(true)
-    await expect(call(IpcChannels.STEAM_VOTE, '7', true)).resolves.toEqual({ ok: true, confirmed: true })
+  it('votes and favorites', async () => {
+    await expect(call(IpcChannels.STEAM_VOTE, '7', true)).resolves.toEqual({ ok: true })
     expect(steam.voteOnItemAndConfirm).toHaveBeenCalledWith(7n, true)
-    spy(steam.setFavorite).mockResolvedValue(false)
-    await expect(call(IpcChannels.STEAM_FAVORITE, '7', false)).resolves.toEqual({ ok: true, confirmed: false })
+    await expect(call(IpcChannels.STEAM_FAVORITE, '7', false)).resolves.toEqual({ ok: true })
     await call(IpcChannels.STEAM_OPEN_WORKSHOP, '7')
     expect(steam.openWorkshopItemOverlay).toHaveBeenCalledWith(7n)
+  })
+
+  it('opens the page in the browser while Steam is blocked', async () => {
+    spy(config.getSteamBlocked).mockReturnValueOnce(true)
+    await call(IpcChannels.STEAM_OPEN_WORKSHOP, '7')
+    expect(openExternal).toHaveBeenCalledWith('https://steamcommunity.com/sharedfiles/filedetails/?id=7')
+    expect(steam.openWorkshopItemOverlay).not.toHaveBeenCalled()
   })
 
   it('answers the list lookups from the Steam service', async () => {
@@ -139,18 +146,13 @@ describe('votes and lookups', () => {
     spy(steam.getFavoriteItemIds).mockReturnValue(['2'])
     await expect(call(IpcChannels.STEAM_GET_VOTED_IDS)).resolves.toEqual(['1'])
     await expect(call(IpcChannels.STEAM_GET_FAVORITE_IDS)).resolves.toEqual(['2'])
-    for (const channel of [IpcChannels.STEAM_IS_RUNNING, IpcChannels.STEAM_GET_DISLIKED_IDS, IpcChannels.STEAM_GET_FAVORITE_STATUS, IpcChannels.STEAM_GET_FAILED_VOTES, IpcChannels.STEAM_GET_SUBSCRIBED]) {
+    for (const channel of [IpcChannels.STEAM_IS_RUNNING, IpcChannels.STEAM_GET_DISLIKED_IDS, IpcChannels.STEAM_GET_FAVORITE_STATUS, IpcChannels.STEAM_GET_FAILED_VOTES]) {
       await call(channel)
     }
   })
 
   it('looks up one item by its id', async () => {
-    spy(steam.getItemState).mockResolvedValue(5)
-    await expect(call(IpcChannels.STEAM_ITEM_STATE, '12')).resolves.toBe(5)
-    expect(steam.getItemState).toHaveBeenCalledWith(12n)
     await call(IpcChannels.STEAM_CHECK_VOTE, '12')
-    await call(IpcChannels.STEAM_DOWNLOAD_INFO, '12')
-    await call(IpcChannels.STEAM_INSTALL_INFO, '12')
     await call(IpcChannels.STEAM_GET_AUTHOR_INFO, '765')
     expect(steam.refreshItemVote).toHaveBeenCalledWith(12n)
     expect(steam.getAuthorInfo).toHaveBeenCalledWith('765')

@@ -85,6 +85,22 @@ describe('startDownloadPoll', () => {
     await vi.advanceTimersByTimeAsync(30)
   })
 
+  it('also reports a download whose percentage stays the same', async () => {
+    vi.useFakeTimers()
+    m.steam.fetchItemState.mockResolvedValue(16)
+    const info = { itemId: '6', bytesDownloaded: 10, bytesTotal: 1000, percentage: 1, status: 'downloading' }
+    m.steam.getDownloadInfo.mockResolvedValue(info)
+    void dl.startDownloadPoll(win, '6', 10)
+    await vi.advanceTimersByTimeAsync(25)
+    expect(m.notify).toHaveBeenCalledTimes(1)
+    m.steam.getDownloadInfo.mockResolvedValue({ ...info, bytesDownloaded: 14 })
+    await vi.advanceTimersByTimeAsync(20)
+    expect(m.notify).toHaveBeenCalledTimes(2)
+    m.steam.fetchItemState.mockResolvedValue(4)
+    m.library.importWallpaperById.mockResolvedValue(null)
+    await vi.advanceTimersByTimeAsync(30)
+  })
+
   it('stops polling when the window is gone', async () => {
     vi.useFakeTimers()
     const result = dl.startDownloadPoll({ isDestroyed: () => true } as never, '4', 10)

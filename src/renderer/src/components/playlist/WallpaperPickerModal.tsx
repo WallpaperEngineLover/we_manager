@@ -2,7 +2,12 @@ import { useCallback, useState } from 'react'
 import type { WallpaperMeta } from '@shared/types'
 import { useWallpaperPicker } from '../../hooks/queries'
 import { Plus } from 'lucide-react'
+import { FiltersToggle, ResetFiltersButton } from '../common/GridControls'
+import LibraryFilterPanel from '../library/LibraryFilterPanel'
+import { useWallpaperFilters } from '../library/useWallpaperFilters'
+import { usePersistentState } from '../../hooks/usePersistentState'
 import { PickerFrame, PickerSearch, PickerWallpapers } from '../common/PickerParts'
+import { toggleInSet } from '../../utils/array'
 import { t } from '../../i18n'
 
 interface WallpaperPickerModalProps {
@@ -20,16 +25,9 @@ export default function WallpaperPickerModal({
   const [selected, setSelected] = useState<Set<string>>(new Set())
 
   const keep = useCallback((w: WallpaperMeta) => !excludeIds.has(w.id), [excludeIds])
-  const { matches: filtered, isLoading } = useWallpaperPicker(search, keep)
-
-  function toggle(id: string) {
-    setSelected((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
+  const { matches, isLoading } = useWallpaperPicker(search, keep)
+  const [showFilters, setShowFilters] = usePersistentState('we-picker-show-filters', false, (v) => v === true)
+  const { controls, items } = useWallpaperFilters(matches, showFilters)
 
   function handleAdd() {
     if (selected.size === 0) return
@@ -37,17 +35,22 @@ export default function WallpaperPickerModal({
   }
 
   return (
-    <PickerFrame title={t('picker.title')} onClose={onClose}>
-      <div className="flex border-b border-fg/5 px-4 py-2">
+    <PickerFrame title={t('picker.title')} wide={showFilters} onClose={onClose}>
+      <div className="flex items-center gap-2 border-b border-fg/5 px-4 py-2">
+        <FiltersToggle open={showFilters} activeCount={controls.activeCount} onClick={() => { setShowFilters((v) => !v) }} />
         <PickerSearch value={search} onChange={setSearch} />
+        {controls.activeCount > 0 && <ResetFiltersButton onClick={controls.resetFilters} />}
       </div>
 
-      <PickerWallpapers
-        wallpapers={filtered}
-        loading={isLoading}
-        isSelected={(w) => selected.has(w.id)}
-        onPick={(w) => { toggle(w.id) }}
-      />
+      <div className="flex min-h-0 flex-1">
+        {showFilters && <LibraryFilterPanel controls={controls} items={items} />}
+        <PickerWallpapers
+          wallpapers={items.filtered}
+          loading={isLoading}
+          isSelected={(w) => selected.has(w.id)}
+          onPick={(w) => { setSelected((prev) => toggleInSet(prev, w.id)) }}
+        />
+      </div>
 
       <div className="flex items-center justify-between border-t border-fg/5 px-4 py-3">
         <span className="text-xs text-gray-500">{t('picker.selected', { count: selected.size })}</span>

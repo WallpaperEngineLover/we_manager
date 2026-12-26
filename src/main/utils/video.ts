@@ -4,7 +4,7 @@ import { VIDEO_EXTENSIONS } from '@shared/constants'
 import { isCommandAvailable } from './platform'
 import { execFileAsync } from './exec'
 import { containedPath } from './contained'
-import { exists } from './fsutil'
+import { exists, fileStamp } from './fsutil'
 
 function firstVideo(localPath: string, files: string[]): string | undefined {
   const video = files.find((f) => VIDEO_EXTENSIONS.includes(path.extname(f).toLowerCase()))
@@ -20,6 +20,11 @@ export function findWallpaperVideoFile(localPath: string, projectFile?: string):
   } catch {
     return undefined
   }
+}
+
+export async function wallpaperVideoDuration(localPath: string, projectFile?: string): Promise<number | undefined> {
+  const file = findWallpaperVideoFile(localPath, projectFile)
+  return file ? getVideoDurationSec(file) : undefined
 }
 
 export async function findWallpaperVideoFileAsync(localPath: string, projectFile?: string): Promise<string | undefined> {
@@ -41,29 +46,41 @@ function parseFrameRate(raw?: string): number | undefined {
   return Math.round(fps)
 }
 
+type FfprobeRunner = (args: string[]) => Promise<string | undefined>
+
+const ffprobeOnPath: FfprobeRunner = async (args) => {
+  if (!isCommandAvailable('ffprobe')) return undefined
+  return (await execFileAsync('ffprobe', args, { timeout: 10_000, encoding: 'utf8' })).stdout
+}
+
+let runner = ffprobeOnPath
+
+/** The app's own runner also finds an ffprobe it downloaded or the host's one outside a Flatpak */
+export function setFfprobe(run: FfprobeRunner | undefined): void {
+  runner = run ?? ffprobeOnPath
+  probeCache.clear()
+}
+
+/** What ffprobe prints about the first video stream, undefined when there is no ffprobe */
+export function probeVideoStream(file: string, entries: string, format: string): Promise<string | undefined> {
+  return runner(['-v', 'error', '-select_streams', 'v:0', '-show_entries', entries, '-of', format, file])
+}
+
 // Probing spawns ffprobe, so cache per file for the lifetime of the process (playlists
 // reapply the same wallpapers repeatedly).
 const fpsCache = new Map<string, number | undefined>()
 
 export async function getVideoFps(filePath: string): Promise<number | undefined> {
   if (fpsCache.has(filePath)) return fpsCache.get(filePath)
-  if (!isCommandAvailable('ffprobe')) return undefined
 
   try {
-    const { stdout } = await execFileAsync('ffprobe', [
-      '-v', 'error',
-      '-select_streams', 'v:0',
-      '-show_entries', 'stream=r_frame_rate,avg_frame_rate',
-      '-of', 'csv=p=0',
-      filePath
-    ], { timeout: 10_000, encoding: 'utf8' })
-
+    const stdout = await probeVideoStream(filePath, 'stream=r_frame_rate,avg_frame_rate', 'csv=p=0')
+    if (stdout === undefined) return undefined
     const [rRate, avgRate] = stdout.trim().split('\n')[0]?.split(',') ?? []
     const fps = parseFrameRate(rRate) ?? parseFrameRate(avgRate)
     fpsCache.set(filePath, fps)
     return fps
   } catch {
-    fpsCache.set(filePath, undefined)
     return undefined
   }
 }
@@ -73,41 +90,23 @@ export interface VideoProbe {
   codec?: string
 }
 
-const probeCache = new Map<string, VideoProbe | undefined>()
-
-type ExternalProbe = (file: string) => Promise<VideoProbe | undefined>
-let externalProbe: ExternalProbe | undefined
-
-export function setVideoProbe(probe: ExternalProbe | undefined): void {
-  externalProbe = probe
-  probeCache.clear()
-}
+// per version of the file: one replaced or edited outside the app is measured again
+const probeCache = new Map<string, { version: string; probe: VideoProbe | undefined }>()
 
 export async function getVideoProbe(filePath: string): Promise<VideoProbe | undefined> {
-  if (probeCache.has(filePath)) return probeCache.get(filePath)
-  if (externalProbe) {
-    const measured = await externalProbe(filePath)
-    if (measured !== undefined) probeCache.set(filePath, measured)
-    return measured
-  }
-  if (!isCommandAvailable('ffprobe')) return undefined
+  const version = await fileStamp(filePath)
+  const known = probeCache.get(filePath)
+  if (known?.version === version) return known.probe
 
   try {
-    const { stdout } = await execFileAsync('ffprobe', [
-      '-v', 'error',
-      '-select_streams', 'v:0',
-      '-show_entries', 'stream=codec_name:format=duration',
-      '-of', 'json',
-      filePath
-    ], { timeout: 10_000, encoding: 'utf8' })
-
+    const stdout = await probeVideoStream(filePath, 'stream=codec_name:format=duration', 'json')
+    if (stdout === undefined) return undefined
     const parsed = JSON.parse(stdout) as { streams?: { codec_name?: string }[]; format?: { duration?: string } }
     const duration = Number(parsed.format?.duration)
-    const result = isFinite(duration) && duration > 0 ? { duration, codec: parsed.streams?.[0]?.codec_name } : undefined
-    probeCache.set(filePath, result)
-    return result
+    const probe = isFinite(duration) && duration > 0 ? { duration, codec: parsed.streams?.[0]?.codec_name } : undefined
+    probeCache.set(filePath, { version, probe })
+    return probe
   } catch {
-    probeCache.set(filePath, undefined)
     return undefined
   }
 }
@@ -116,7 +115,6 @@ export async function getVideoDurationSec(filePath: string): Promise<number | un
   return (await getVideoProbe(filePath))?.duration
 }
 
-/** the file was replaced, what was probed about it is stale */
 export function forgetVideoProbe(filePath: string): void {
   fpsCache.delete(filePath)
   probeCache.delete(filePath)

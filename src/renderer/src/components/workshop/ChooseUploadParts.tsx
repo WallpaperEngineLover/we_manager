@@ -1,15 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
 import type { WorkshopItem } from '@shared/types'
 import { t } from '../../i18n'
+import ModalFrame from '../common/ModalFrame'
 
-export interface UploadList {
-  items: WorkshopItem[] | null
-  error: string
-  setError: (message: string) => void
-}
-
-export function useUploadList(): UploadList {
+export function useUploadList() {
   const [items, setItems] = useState<WorkshopItem[] | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -24,15 +19,42 @@ export function useUploadList(): UploadList {
     )
     return () => { stale = true }
   }, [])
-  return { items, error, setError }
+  return { items, setItems, error, setError }
 }
 
-function UploadTile({ item, selected, busy, onSelect }: { item: WorkshopItem; selected: boolean; busy: boolean; onSelect: () => void }) {
+export function UploadWindow({ title, busy, action, onClose, children }: {
+  title: string
+  busy: boolean
+  action: ReactNode
+  onClose: () => void
+  children: ReactNode
+}) {
+  return (
+    <ModalFrame
+      title={title}
+      onClose={onClose}
+      busy={busy}
+      wide
+      footer={
+        <>
+          {action}
+          <button onClick={onClose} disabled={busy} className="ml-auto rounded-lg bg-fg/5 px-4 py-2 text-sm text-gray-300 hover:bg-fg/10">
+            {t('common.close')}
+          </button>
+        </>
+      }
+    >
+      {children}
+    </ModalFrame>
+  )
+}
+
+function UploadTile({ item, ring, busy, onSelect }: { item: WorkshopItem; ring: string; busy: boolean; onSelect: () => void }) {
   return (
     <button
       onClick={onSelect}
       disabled={busy}
-      className={`overflow-hidden rounded-lg text-left ring-2 ${selected ? 'ring-accent-500' : 'ring-transparent hover:ring-fg/20'}`}
+      className={`overflow-hidden rounded-lg text-left ring-2 ${ring}`}
     >
       {item.previewUrl ? (
         <img src={item.previewUrl} alt="" className="aspect-square w-full bg-sunken object-cover" />
@@ -44,10 +66,11 @@ function UploadTile({ item, selected, busy, onSelect }: { item: WorkshopItem; se
   )
 }
 
-export function UploadGrid({ items, error, selected, busy, onSelect }: {
+export function UploadGrid({ items, error, selected, selectedRing = 'ring-accent-500', busy, onSelect }: {
   items: WorkshopItem[] | null
   error: string
   selected: string | null
+  selectedRing?: string
   busy: boolean
   onSelect: (id: string) => void
 }) {
@@ -65,7 +88,7 @@ export function UploadGrid({ items, error, selected, busy, onSelect }: {
         <UploadTile
           key={item.publishedFileId}
           item={item}
-          selected={item.publishedFileId === selected}
+          ring={item.publishedFileId === selected ? selectedRing : 'ring-transparent hover:ring-fg/20'}
           busy={busy}
           onSelect={() => { onSelect(item.publishedFileId) }}
         />

@@ -148,13 +148,11 @@ describe('workshop publish', () => {
     expect(draft.genres).toEqual(['Fire'])
     expect(tagsFor(draft)).toEqual(['Asset', 'Everyone', 'Fire'])
     expect(problemsFor(facts, draft).filter((p) => p.level === 'error')).toEqual([])
-    // a script has no contents
     const script = asset({
       project: { title: 'Tween', category: 'asset', file: 'script.json', preview: 'preview.gif' },
       files: ['project.json', 'script.json', 'preview.gif']
     })
     expect(problemsFor(script, draftFrom(script)).map((p) => p.code)).not.toContain('asset-no-contents')
-    // layers without any file of their own are told, a file that is no asset file is refused
     const bare = asset({ files: ['project.json', 'assets.json', 'preview.jpg'] })
     expect(problemsFor(bare, draftFrom(bare)).map((p) => p.code)).toContain('asset-no-contents')
     const wrong = asset({ project: { title: 'x', category: 'Asset', file: 'scene.json', preview: 'preview.jpg' }, files: ['project.json', 'scene.json', 'preview.jpg'] })

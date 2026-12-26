@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { render } from '@testing-library/react'
+import { fireEvent, render } from '@testing-library/react'
 import type { MouseEvent } from 'react'
 import type { WallpaperMeta } from '@shared/types'
 import { DEFAULT_CARD_BADGES } from '@shared/cardBadges'
 import { DEFAULT_CARD_BORDERS } from '@shared/cardBorders'
 import WallpaperCard from './WallpaperCard'
 
-const m = vi.hoisted(() => ({ cardRuns: 0, select: undefined as undefined | ((e: unknown) => void) }))
+const m = vi.hoisted(() => ({ cardRuns: 0 }))
 
 vi.mock('./useWallpaperCard', () => ({
   useWallpaperCard: () => {
@@ -18,12 +18,7 @@ vi.mock('./useWallpaperCard', () => ({
 vi.mock('./CardActionButtons', () => ({ default: () => null }))
 vi.mock('./CardFeatureBadges', () => ({ default: () => null, hasFeatureBadges: () => false }))
 vi.mock('./WallpaperListRow', () => ({ default: () => null }))
-vi.mock('./WallpaperTile', () => ({
-  default: (props: { onSelect: (e: unknown) => void }) => {
-    m.select = props.onSelect
-    return null
-  }
-}))
+vi.mock('./WallpaperTile', () => ({ default: () => null }))
 
 const wallpaper = { id: 'w1', title: 'T', type: 'scene', source: 'workshop', tags: [], localPath: '/lib/w1' } as unknown as WallpaperMeta
 const steam = { isLiked: false, isDisliked: false, isFavorite: false, voteError: undefined, favoriteError: undefined }
@@ -66,9 +61,8 @@ describe('WallpaperCard memo', () => {
   })
 
   it('hands its own id to the shared select handler', () => {
-    render(card())
-    const event = {} as MouseEvent
-    m.select?.(event)
-    expect(onSelect).toHaveBeenCalledWith('w1', event)
+    const { container } = render(card())
+    fireEvent.click(container.querySelector('[data-wallpaper-id="w1"]')!)
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith('w1', expect.objectContaining({ type: 'click' }))
   })
 })

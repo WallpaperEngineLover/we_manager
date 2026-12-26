@@ -2,6 +2,7 @@ import { CalendarClock, Moon, Sun } from 'lucide-react'
 import clsx from 'clsx'
 import type { ScheduleTrigger } from '@shared/types'
 import { inputClass } from '../common/inputClass'
+import { toggle } from '../../utils/array'
 import { t, currentLanguage } from '../../i18n'
 
 // 2024-01-07 was a Sunday, day 0 like Date.getDay()
@@ -20,7 +21,7 @@ function DayPicker({ trigger, onChange }: { trigger: TimeTrigger; onChange: (tri
         return (
           <button
             key={label}
-            onClick={() => { onChange({ ...trigger, days: on ? trigger.days.filter((d) => d !== day) : [...trigger.days, day] }) }}
+            onClick={() => { onChange({ ...trigger, days: toggle(trigger.days, day) }) }}
             className={clsx('rounded px-2 py-1 text-xs', on ? 'bg-accent-600 text-white' : 'bg-fg/5 text-gray-400 hover:text-gray-200')}
           >
             {label}

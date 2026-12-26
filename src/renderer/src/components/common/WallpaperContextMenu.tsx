@@ -42,7 +42,7 @@ export default function WallpaperContextMenu({
     <ContextMenu x={x} y={y} onClose={onClose}>
       <MenuSelectionCount count={ids.length} />
 
-      <ManageItems ids={ids} targets={targets} run={run} />
+      <ManageItems targets={targets} run={run} />
 
       <MenuSeparator />
       <VoteMenuItems onVote={(up) => { run(() => batchVote(ids, up))() }} />

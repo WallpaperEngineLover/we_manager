@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import clsx from 'clsx'
-import { WE_RESOLUTION_GROUPS, setGroupSelected, type FilterItem } from '../../constants/weFilters'
+import { WE_RESOLUTION_GROUPS, setGroupSelected } from '../../constants/weFilters'
 import ResizableWidth from './ResizableWidth'
 import { toggle } from '../../utils/array'
 import { t, tagLabel } from '../../i18n'
@@ -122,7 +122,7 @@ export function TagFilterSection({
   onChange
 }: {
   title: string
-  options: FilterItem[]
+  options: string[]
   selected: string[]
   activeCount?: number
   defaultOpen?: boolean
@@ -133,15 +133,15 @@ export function TagFilterSection({
       title={title}
       defaultOpen={defaultOpen}
       activeCount={activeCount}
-      onAll={() => { onChange(options.map((i) => i.tag)) }}
+      onAll={() => { onChange(options) }}
       onNone={() => { onChange([]) }}
     >
-      {options.map((item) => (
+      {options.map((tag) => (
         <CheckItem
-          key={item.tag}
-          label={tagLabel(item.label)}
-          checked={selected.includes(item.tag)}
-          onChange={() => { onChange(toggle(selected, item.tag)) }}
+          key={tag}
+          label={tagLabel(tag)}
+          checked={selected.includes(tag)}
+          onChange={() => { onChange(toggle(selected, tag)) }}
         />
       ))}
     </FilterSection>

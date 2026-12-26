@@ -8,6 +8,7 @@ type ChoiceFlag =
   | 'postProcessing'
   | 'volumetrics'
   | 'shadows'
+  | 'ssao'
   | 'msaa'
   | 'ssaa'
   | 'hwdec'
@@ -46,6 +47,7 @@ export const BOOLEAN_FLAGS: { key: BooleanFlag; label: MessageKey; hint?: Messag
     label: 'flags.hdr.label',
     hint: 'flags.hdr.hint'
   },
+  { key: 'pcss', advanced: true, label: 'flags.pcss.label', hint: 'flags.pcss.hint' },
   { key: 'noLockPause', advanced: true, label: 'flags.noLockPause.label', hint: 'flags.noLockPause.hint' },
   { key: 'effectBounds', label: 'flags.effectBounds.label', hint: 'flags.effectBounds.hint', recommended: true },
   { key: 'allowParallaxOverflow', advanced: true, label: 'flags.allowParallaxOverflow.label', hint: 'flags.allowParallaxOverflow.hint' },
@@ -101,6 +103,14 @@ export const CHOICE_FLAGS: {
     label: 'flags.shadows.label',
     hint: 'flags.shadows.hint',
     fallback: 'medium',
+    options: LIGHTING_QUALITY
+  },
+  {
+    key: 'ssao',
+    advanced: true,
+    label: 'flags.ssao.label',
+    hint: 'flags.ssao.hint',
+    fallback: 'disabled',
     options: LIGHTING_QUALITY
   },
   {

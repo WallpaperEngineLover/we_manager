@@ -1,3 +1,4 @@
+import { spawnSync } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -17,7 +18,8 @@ const h = await vi.hoisted(async () => {
     repoUrl: null as string | null,
     branch: null as string | null,
     cmakeArgs: null as string | null,
-    installStdout: ''
+    installStdout: '',
+    installedAt: null as string | null
   }
 })
 
@@ -53,7 +55,13 @@ vi.mock('./config.service', () => ({
   getLweCmakeArgs: () => h.cmakeArgs
 }))
 
-const { installLwe, buildCleanBuildEnv } = await import('./lwe-install')
+vi.mock('./lwe-binary', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./lwe-binary')>()
+  return { ...actual, getLweStatus: () => (h.installedAt ? { ...actual.getLweStatus(), installed: true, path: h.installedAt, managedBy: undefined } : actual.getLweStatus()) }
+})
+vi.mock('./lwe-instances', async (importOriginal) => ({ ...(await importOriginal<typeof import('./lwe-instances')>()), stopLwe: async () => {} }))
+
+const { installLwe, uninstallLwe, buildCleanBuildEnv } = await import('./lwe-install')
 
 const buildDir = path.join(h.root, 'build-dir')
 const marker = '###LWE_INSTALL_MANIFEST###'
@@ -123,6 +131,40 @@ describe('installLwe from a repository', () => {
     })
     expect(fs.existsSync(path.join(h.root, 'prebuilt'))).toBe(false)
     expect(fs.statSync(buildDir).mode & 0o777).toBe(0o700)
+  })
+
+  it.each([[0, true], [2, false]])('ends the elevated step with the status of make install (%i)', async (status, installed) => {
+    const { win } = fakeWindow()
+    await installLwe(win)
+    const script = h.calls.find((c) => c.file === 'pkexec')!.args[2]
+
+    const bin = path.join(h.root, 'fake-bin')
+    fs.mkdirSync(bin, { recursive: true })
+    const log = path.join(h.root, 'tools.log')
+    fs.writeFileSync(log, '')
+    const tool = (name: string, code: number) => {
+      fs.writeFileSync(path.join(bin, name), `#!/bin/sh\necho ${name} >> ${JSON.stringify(log)}\nexit ${code}\n`, { mode: 0o755 })
+    }
+    tool('make', status)
+    for (const name of ['patchelf', 'ldconfig', 'ln']) tool(name, 0)
+    fs.mkdirSync(path.join(buildDir, 'build'), { recursive: true })
+    fs.writeFileSync(path.join(buildDir, 'build', 'install_manifest.txt'), '/usr/local/bin/a')
+    const own = script.replace(/^export PATH=.*$/m, `export PATH=${JSON.stringify(`${bin}:/usr/bin:/bin`)}`)
+    expect(own).toContain(bin)
+
+    const run = spawnSync('bash', ['-c', own], { encoding: 'utf8' })
+    expect(run.status).toBe(status)
+    expect(run.stdout.trim()).toBe(installed ? `${marker}\n/usr/local/bin/a` : '')
+    expect(fs.readFileSync(log, 'utf8').trim().split('\n')).toEqual(installed ? ['make', 'patchelf', 'ldconfig', 'ln'] : ['make'])
+    expect(fs.existsSync(buildDir)).toBe(false)
+  })
+
+  it('keeps the downloaded engine when the install fails', async () => {
+    h.failOn = (file) => (file === 'pkexec' ? new Error('make install failed') : null)
+    const { win, sent } = fakeWindow()
+    await installLwe(win)
+    expect(sent.at(-1)!.stage).toBe('error')
+    expect(fs.existsSync(path.join(h.root, 'prebuilt'))).toBe(true)
   })
 
   it('writes no manifest when the install printed none', async () => {
@@ -314,5 +356,21 @@ describe('buildCleanBuildEnv', () => {
     } finally {
       process.env = saved
     }
+  })
+})
+
+describe('uninstallLwe', () => {
+  it('removes the installed files and the folders of the engine, never those of the system', async () => {
+    h.installedAt = '/usr/local/linux-wallpaperengine'
+    fs.writeFileSync(path.join(h.root, 'manifest.json'), JSON.stringify({
+      files: ['/usr/local/linux-wallpaperengine', '/usr/local/locales/de.pak', '/usr/local/lib64/libkissfft.so', '/usr/local/share/lwe/a/b.txt'],
+      symlink: '/usr/local/bin/linux-wallpaperengine'
+    }))
+    expect((await uninstallLwe()).ok).toBe(true)
+    h.installedAt = null
+    const [remove, prune] = h.calls.at(-1)!.args[2].split(';')
+    expect(remove).toContain('/usr/local/lib64/libkissfft.so')
+    expect(remove).toContain('/usr/local/bin/linux-wallpaperengine')
+    expect(prune.match(/\/usr\/[^\s'"]+/g)).toEqual(['/usr/local/share/lwe/a', '/usr/local/share/lwe', '/usr/local/locales'])
   })
 })

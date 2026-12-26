@@ -5,11 +5,14 @@ const h = vi.hoisted(() => ({
   wallpapers: new Map<string, { compat?: unknown }>(),
   favorites: [] as string[],
   logon: {} as Record<string, unknown>,
-  token: 'session-1'
+  token: 'session-1',
+  desktopDark: null as boolean | null
 }))
 
 vi.mock('./library.service', () => ({ getWallpaper: (id: string) => h.wallpapers.get(id) ?? null }))
 vi.mock('./steam.service', () => ({ getFavoriteItemIds: () => h.favorites }))
+vi.mock('electron', () => ({ nativeTheme: { shouldUseDarkColors: true } }))
+vi.mock('../utils/platform', () => ({ desktopPrefersDark: () => h.desktopDark }))
 vi.mock('../utils/loginSession', () => ({ loginSessionToken: () => h.token }))
 vi.mock('./playlist-store', () => ({
   store: {
@@ -42,6 +45,19 @@ describe('shuffle', () => {
     const out = order.shuffle(input)
     expect([...out].sort()).toEqual(input)
     expect(input).toEqual([1, 2, 3, 4, 5, 6])
+  })
+})
+
+describe('playlistNight', () => {
+  it('follows the dark theme of the desktop, the one of the app only when the desktop has none', () => {
+    const byTheme = playlist({ dayNight: { source: 'theme', sunrise: 0, sunset: 0 } })
+    h.desktopDark = false
+    expect(order.playlistNight(byTheme)).toBe(false)
+    h.desktopDark = true
+    expect(order.playlistNight(byTheme)).toBe(true)
+    h.desktopDark = null
+    expect(order.playlistNight(byTheme)).toBe(true)
+    expect(order.playlistNight(playlist())).toBeUndefined()
   })
 })
 
@@ -126,9 +142,22 @@ describe('rotation', () => {
 describe('logonItem', () => {
   it('stores the item of this login and keeps it for the session', () => {
     const list = playlist({ mode: 'logon' })
-    const first = order.logonItem(list)
+    const first = order.logonItem(list, 3)
     expect(first).toBeGreaterThanOrEqual(0)
-    expect(order.logonItem(list)).toBe(first)
+    expect(order.logonItem(list, 3)).toBe(first)
     expect(Object.keys(h.logon)).toEqual(['p1'])
+  })
+})
+
+describe('day and night playlists', () => {
+  it('play the list for now, a clock mode plays every item', () => {
+    const night = { source: 'times', sunrise: 0, sunset: 1 }
+    const day = { source: 'times', sunrise: 600, sunset: 600 }
+    const items = [{}, { night: true }, {}]
+    const hour = new Date().getHours() * 60 + new Date().getMinutes()
+    expect(order.buildOrder(playlist({ dayNight: day }, ['a', 'b', 'c'], items))).toEqual(['a', 'c'])
+    expect(order.buildOrder(playlist({ dayNight: night }, ['a', 'b', 'c'], items))).toEqual(hour >= 1 ? ['b'] : ['a', 'c'])
+    expect(order.clockMode(playlist({ mode: 'daytime', dayNight: day }))).toBe('daytime')
+    expect(order.buildOrder(playlist({ mode: 'daytime', dayNight: day }, ['a', 'b', 'c'], items))).toEqual(['a', 'b', 'c'])
   })
 })

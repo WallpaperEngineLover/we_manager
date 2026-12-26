@@ -1,3 +1,4 @@
+import { asRecord, asText, type JsonRecord } from './jsonValues'
 import type { AppRule, ScreenTarget } from './types'
 
 // WE's `general.user.apprules`: only rules that mean the same here are taken over;
@@ -19,9 +20,9 @@ const UNSUPPORTED_CONDITIONS = ['focused', 'maximized', 'fullscreen', 'playingau
 
 type ConvertedAction = { target: ImportedAppRule['action'] } | { reason: SkippedWeRule['reason'] }
 
-function convertAction(record: Record<string, unknown>, resolvers: WeRuleResolvers): ConvertedAction {
-  const action = typeof record.action === 'string' ? record.action : ''
-  const file = typeof record.file === 'string' ? record.file : ''
+function convertAction(record: JsonRecord, resolvers: WeRuleResolvers): ConvertedAction {
+  const action = asText(record.action)
+  const file = asText(record.file) ?? ''
   if (action === 'stop') return { target: { type: 'stop' } }
   if (action === 'loadwallpaper') {
     const wallpaperId = resolvers.wallpaperIdFromPath(file)
@@ -48,15 +49,15 @@ export function convertWeAppRules(
   if (!Array.isArray(raw)) return { rules, skipped }
 
   for (const entry of raw) {
-    const record = entry && typeof entry === 'object' ? (entry as Record<string, unknown>) : null
-    const executable = typeof record?.executable === 'string' ? record.executable.trim() : ''
+    const record = asRecord(entry)
+    const executable = asText(record?.executable)?.trim() ?? ''
     if (!record || !executable) {
       skipped.push({ executable, reason: 'invalid' })
       continue
     }
 
     // WE reads any other word as "the program is running"
-    const condition = typeof record.condition === 'string' ? record.condition : ''
+    const condition = asText(record.condition) ?? ''
     if (UNSUPPORTED_CONDITIONS.includes(condition)) {
       skipped.push({ executable, reason: 'condition' })
       continue

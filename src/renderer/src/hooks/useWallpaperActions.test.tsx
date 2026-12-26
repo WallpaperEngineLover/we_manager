@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { installElectronApi, type FakeElectronApi } from '../test-utils/electronApi'
 import { renderHookWithProviders } from '../test-utils/render'
@@ -9,7 +9,8 @@ vi.mock('../components/common/PlayScreenPrompt', () => ({
   askPlayScreen: (targets: string[]) => { prompt.asked.push(targets); return Promise.resolve(prompt.answer) }
 }))
 
-const { markWorkshopSubscribed, staleWorkshopPages, useApplyWallpaper, useShowSpan, useSubscribe, useUnsubscribe, useVerifyFiles } = await import('./useWallpaperActions')
+const { markWorkshopSubscribed, useApplyWallpaper, useShowSpan, useSubscribe, useUnsubscribe, useVerifyFiles } = await import('./useWallpaperActions')
+const { useAppEvents } = await import('./useAppEvents')
 
 let fake: FakeElectronApi
 
@@ -120,35 +121,51 @@ describe('the subscription flags in the cached workshop pages', () => {
     fake = installElectronApi()
     const { client } = renderHookWithProviders(() => 0)
     client.setQueryData(['workshop', 'a'], pages(false))
-    markWorkshopSubscribed(client, ['1'], true)
+    markWorkshopSubscribed(client, '1', true)
     const data = client.getQueryData<ReturnType<typeof pages>>(['workshop', 'a'])!
     expect(data.pages[0].items.map((i) => i.isSubscribed)).toEqual([true, false])
-    markWorkshopSubscribed(client, ['2'], false)
+    markWorkshopSubscribed(client, '2', false)
     expect(client.getQueryData(['workshop', 'a'])).toBe(data)
   })
 
-  it('marks pages as stale without refetching them', () => {
+  it('follow what main reports, and keep the age of the page', () => {
     fake = installElectronApi()
-    const { client } = renderHookWithProviders(() => 0)
-    client.setQueryData(['workshop', 'a'], pages(false))
-    staleWorkshopPages(client)
-    expect(client.getQueryState(['workshop', 'a'])?.isInvalidated).toBe(true)
+    const { client } = renderHookWithProviders(() => { useAppEvents() })
+    client.setQueryData(['workshop', 'a'], pages(true), { updatedAt: 1000 })
+    act(() => {
+      fake.emit('subscriptionChanged', { id: '1', subscribed: false })
+      fake.emit('subscriptionChanged', { id: '2', subscribed: true })
+    })
+    const data = client.getQueryData<ReturnType<typeof pages>>(['workshop', 'a'])!
+    expect(data.pages[0].items.map((i) => i.isSubscribed)).toEqual([false, true])
+    expect(client.getQueryState(['workshop', 'a'])).toMatchObject({ dataUpdatedAt: 1000, isInvalidated: false })
   })
 })
 
 describe('useSubscribe and useUnsubscribe', () => {
   it('subscribes and marks the item', async () => {
-    fake = installElectronApi()
-    const { result, client } = renderHookWithProviders(() => useSubscribe())
+    fake = installElectronApi({ steam: { subscribe: (id: string) => { fake.emit('subscriptionChanged', { id, subscribed: true }) } } })
+    const { result, client } = renderHookWithProviders(() => { useAppEvents(); return useSubscribe() })
     client.setQueryData(['workshop', 'a'], { pages: [{ items: [{ publishedFileId: '1', isSubscribed: false }] }], pageParams: [0] })
     await act(async () => { await result.current('1') })
     expect(fake.api.steam.subscribe).toHaveBeenCalledWith('1')
     expect((client.getQueryData(['workshop', 'a']) as { pages: { items: { isSubscribed: boolean }[] }[] }).pages[0].items[0].isSubscribed).toBe(true)
   })
 
+  it('says why it could not subscribe or unsubscribe', async () => {
+    fake = installElectronApi()
+    fake.api.steam.subscribe.mockRejectedValue(new Error('Steam not running'))
+    fake.api.steam.unsubscribe.mockRejectedValue(new Error('Steam not running'))
+    const { result } = renderHookWithProviders(() => ({ subscribe: useSubscribe(), unsubscribe: useUnsubscribe() }))
+    await act(async () => { await result.current.subscribe('1') })
+    expect(screen.getByText('Subscribe failed: Steam not running')).toBeTruthy()
+    await act(async () => { await result.current.unsubscribe(['1', '2']) })
+    expect(screen.getByText('Unsubscribe failed: Steam not running')).toBeTruthy()
+  })
+
   it('unsubscribes every item it can and marks only those', async () => {
-    fake = installElectronApi({ steam: { unsubscribe: (id: string) => (id === 'bad' ? Promise.reject(new Error('x')) : undefined) } })
-    const { result, client } = renderHookWithProviders(() => useUnsubscribe())
+    fake = installElectronApi({ steam: { unsubscribe: (id: string) => (id === 'bad' ? Promise.reject(new Error('x')) : fake.emit('subscriptionChanged', { id, subscribed: false })) } })
+    const { result, client } = renderHookWithProviders(() => { useAppEvents(); return useUnsubscribe() })
     client.setQueryData(['workshop', 'a'], {
       pages: [{ items: [{ publishedFileId: '1', isSubscribed: true }, { publishedFileId: 'bad', isSubscribed: true }] }],
       pageParams: [0]

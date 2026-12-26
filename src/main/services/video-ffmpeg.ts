@@ -81,10 +81,6 @@ export async function frameColor(
   return parseFrameColor(out)
 }
 
-/**
- * Short test files go under the app's data folder, not /tmp: inside a Flatpak ffmpeg runs on the host, whose /tmp is a
- * different one, but the data folder has the same path on both sides.
- */
 let scratchSweep: Promise<void> | null = null
 
 async function sweepScratch(dir: string): Promise<void> {
@@ -92,6 +88,10 @@ async function sweepScratch(dir: string): Promise<void> {
   await Promise.all(stale.map((name) => fs.promises.rm(path.join(dir, name), { recursive: true, force: true }).catch(() => undefined)))
 }
 
+/**
+ * Short test files go under the app's data folder, not /tmp: inside a Flatpak ffmpeg runs on the host, whose /tmp is a
+ * different one, but the data folder has the same path on both sides.
+ */
 export async function scratchDir(): Promise<string> {
   const dir = path.join(getDataPath(), 'video-tmp')
   await fs.promises.mkdir(dir, { recursive: true })

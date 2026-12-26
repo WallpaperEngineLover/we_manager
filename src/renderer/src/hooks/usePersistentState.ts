@@ -35,7 +35,7 @@ export function useSessionState<T>(key: string, initial: T): [T, Dispatch<SetSta
   return [value, setValue]
 }
 
-const PAGE_SIZES = [50, 100, 200]
+export const PAGE_SIZES = [50, 100, 200]
 
 export function loadPageSize(stored: unknown): number {
   return typeof stored === 'number' && PAGE_SIZES.includes(stored) ? stored : 50

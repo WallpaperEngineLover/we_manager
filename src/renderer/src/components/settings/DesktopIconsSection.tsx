@@ -2,38 +2,29 @@ import { Download, Loader2, Monitor } from 'lucide-react'
 import ToggleRow from '../common/ToggleRow'
 import { t, translatedOr } from '../../i18n'
 import type { DesktopIconsSettings } from './useDesktopIconsSettings'
+import { SectionTitle } from './SettingsCard'
 
 interface Props {
   desktopIcons: DesktopIconsSettings
 }
 
 export default function DesktopIconsSection({ desktopIcons }: Props) {
-  const {
-    desktopIconsEnabled,
-    desktopIconsStatus,
-    desktopIconsInstall,
-    desktopIconsAuto,
-    handleDesktopIconsToggle,
-    handleDesktopIconsInstall,
-    handleDesktopIconsAutoToggle
-  } = desktopIcons
+  const { enabled, auto, afterQuit, desktopIconsStatus, desktopIconsInstall, handleDesktopIconsInstall } = desktopIcons
 
   return (
     <div>
-      <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">
-        {t('settings.desktopIcons')}
-      </label>
-      <p className="mt-1 text-xs text-gray-600">
-        {t('settings.desktopIconsHint')}
-      </p>
-      <ToggleRow on={desktopIconsEnabled} onToggle={() => void handleDesktopIconsToggle()}>
+      <SectionTitle title={t('settings.desktopIcons')} hint={t('settings.desktopIconsHint')} />
+      <ToggleRow on={enabled.on} onToggle={() => void enabled.toggle()}>
         <span className="flex items-center gap-2 text-sm text-gray-300">
           <Monitor size={16} />
-          {desktopIconsEnabled ? t('settings.desktopIconsOn') : t('settings.desktopIconsOff')}
+          {enabled.on ? t('settings.desktopIconsOn') : t('settings.desktopIconsOff')}
         </span>
       </ToggleRow>
-      <ToggleRow on={desktopIconsAuto} onToggle={() => void handleDesktopIconsAutoToggle()} hint={t('settings.desktopIconsAutoHint')}>
+      <ToggleRow on={auto.on} onToggle={() => void auto.toggle()} hint={t('settings.desktopIconsAutoHint')}>
         <span className="text-sm text-gray-300">{t('settings.desktopIconsAuto')}</span>
+      </ToggleRow>
+      <ToggleRow on={afterQuit.on} onToggle={() => void afterQuit.toggle()} hint={t('settings.desktopIconsAfterQuitHint')}>
+        <span className="text-sm text-gray-300">{t('settings.desktopIconsAfterQuit')}</span>
       </ToggleRow>
       {desktopIconsStatus?.problem && (
         <p className="mt-2 text-xs text-amber-400">

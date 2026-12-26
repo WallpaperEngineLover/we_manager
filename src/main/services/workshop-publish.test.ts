@@ -2,7 +2,8 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { inspectPublishFolder, publishFolder, type PublishDeps, type PublishRequest } from './workshop-publish'
+import type { PublishRequest } from '@shared/workshop-publish'
+import { inspectPublishFolder, publishFolder, type PublishDeps } from './workshop-publish'
 import { parseProjectText } from '../utils/projectJson'
 
 function makePkg(files: Record<string, string>): Buffer {

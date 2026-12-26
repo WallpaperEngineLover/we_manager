@@ -1,21 +1,33 @@
 import { useEffect, useState } from 'react'
 import type { AppConfigSnapshot as AppConfig } from '@shared/types'
 import { useBusy } from '../../hooks/useBusy'
-import { useTransientFlag } from '../../hooks/useTransientFlag'
+import { useSavedText } from './useSavedText'
 
 export function useDisplaySettings() {
   const [screens, setScreens] = useState<string[]>([])
   const [screensRefreshing, runRefresh] = useBusy()
   const [audioScreen, setAudioScreen] = useState<string | null>(null)
-  const [ambientVolume, setAmbientVolume] = useState<string>('')
-  const [ambientVolumeSaved, flashAmbientVolumeSaved, setAmbientVolumeSaved] = useTransientFlag(2000)
-  const [defaultAudioSensitivity, setDefaultAudioSensitivity] = useState<string>('100')
-  const [defaultAudioSensitivitySaved, flashDefaultAudioSensitivitySaved, setDefaultAudioSensitivitySaved] = useTransientFlag(2000)
+
+  const ambientVolume = useSavedText(async (text) => {
+    const parsed = text.trim() === '' ? null : parseInt(text, 10)
+    if (parsed !== null && (isNaN(parsed) || parsed < 0 || parsed > 128)) return false
+    await window.electronAPI.config.setAmbientVolume(parsed)
+    if (parsed !== null) await window.electronAPI.lwe.hotswapSettings({ ambientVolume: parsed })
+  })
+
+  const audioSensitivity = useSavedText(async (text) => {
+    const percent = parseInt(text, 10)
+    if (isNaN(percent) || percent < 0 || percent > 200) return false
+    const multiplier = percent / 100
+    await window.electronAPI.config.setDefaultAudioSensitivity(multiplier)
+    // per-wallpaper overrides win over "*"
+    await window.electronAPI.lwe.hotswapSettings({ audioSensitivity: { '*': multiplier } })
+  }, '100')
 
   function applyConfig(cfg: AppConfig) {
     setAudioScreen(cfg.audioScreen)
-    setAmbientVolume(cfg.ambientVolume != null ? String(cfg.ambientVolume) : '')
-    setDefaultAudioSensitivity(String(Math.round(cfg.defaultAudioSensitivity * 100)))
+    ambientVolume.load(cfg.ambientVolume != null ? String(cfg.ambientVolume) : '')
+    audioSensitivity.load(String(Math.round(cfg.defaultAudioSensitivity * 100)))
   }
 
   useEffect(() => {
@@ -34,44 +46,15 @@ export function useDisplaySettings() {
     })
   }
 
-  async function handleSaveAmbientVolume() {
-    const parsed = ambientVolume.trim() === '' ? null : parseInt(ambientVolume, 10)
-    if (parsed !== null && (isNaN(parsed) || parsed < 0 || parsed > 128)) return
-    await window.electronAPI.config.setAmbientVolume(parsed)
-    if (parsed !== null) {
-      await window.electronAPI.lwe.hotswapSettings({ ambientVolume: parsed })
-    }
-    flashAmbientVolumeSaved()
-  }
-
-  async function handleSaveDefaultAudioSensitivity() {
-    const percent = parseInt(defaultAudioSensitivity, 10)
-    if (isNaN(percent) || percent < 0 || percent > 200) return
-    const multiplier = percent / 100
-    await window.electronAPI.config.setDefaultAudioSensitivity(multiplier)
-    // per-wallpaper overrides win over "*"
-
-    await window.electronAPI.lwe.hotswapSettings({ audioSensitivity: { '*': multiplier } })
-    flashDefaultAudioSensitivitySaved()
-  }
-
   return {
     applyConfig,
     screens,
     screensRefreshing,
     audioScreen,
     ambientVolume,
-    setAmbientVolume,
-    ambientVolumeSaved,
-    setAmbientVolumeSaved,
-    defaultAudioSensitivity,
-    setDefaultAudioSensitivity,
-    defaultAudioSensitivitySaved,
-    setDefaultAudioSensitivitySaved,
+    audioSensitivity,
     handleAudioScreenChange,
-    handleRefreshScreens,
-    handleSaveAmbientVolume,
-    handleSaveDefaultAudioSensitivity
+    handleRefreshScreens
   }
 }
 

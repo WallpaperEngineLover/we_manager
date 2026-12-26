@@ -18,6 +18,7 @@ import { execFileAsync } from '../utils/exec'
 import { instanceDrawingOn } from '../utils/instanceCover'
 import { isInsideDir } from '../utils/contained'
 import { catchesSignal } from '../utils/signalHandlers'
+import { emitter } from '../utils/emitter'
 import { ALL_SCREENS } from './lwe-args'
 import { supportsInputFile } from './lwe-features'
 
@@ -71,6 +72,9 @@ export interface LweInstance {
   span: string[] | null
   startedAt: number
   swappedAt: number | null
+  /** When the wallpaper it shows now started playing, moved on by the time it spent paused */
+  shownAt?: number | null
+  pausedAt?: number | null
   stopping: boolean
   log: string[]
   history: string[]
@@ -81,6 +85,8 @@ export interface LweInstance {
   sandbox: string | null
   hostPid: number | null
 }
+
+type EngineProcess = Pick<LweInstance, 'pid' | 'sandbox' | 'hostPid'>
 
 export interface LweExitInfo {
   screen: ScreenTarget
@@ -99,7 +105,9 @@ let instancesLoaded = false
 
 let adoptedPoll: ReturnType<typeof setInterval> | null = null
 
-const exitListeners = new Set<(info: LweExitInfo) => void>()
+const exits = emitter<LweExitInfo>()
+
+export const onLweExit = exits.on
 
 export const LOG_LINES_KEPT = 60
 
@@ -112,24 +120,31 @@ const CRASH_WINDOW_MS = 20_000
 
 export const CRASH_SIGNALS = new Set(['SIGSEGV', 'SIGABRT', 'SIGBUS', 'SIGFPE', 'SIGILL', 'SIGTRAP'])
 
-const launchListeners = new Set<() => void>()
+const launches = emitter()
 
-export function notifyLaunched(): void {
-  for (const cb of launchListeners) cb()
-}
+export const notifyLaunched = launches.emit
+
+export const onLweLaunched = launches.on
 
 export function noteEngineRenderer(renderer: string): void {
   engineRenderer = renderer
 }
 
-export function onLweLaunched(cb: () => void): () => void {
-  launchListeners.add(cb)
-  return () => launchListeners.delete(cb)
+const shown = emitter()
+
+export const onLweShown = shown.on
+
+export function noteShown(inst: LweInstance): void {
+  inst.shownAt = Date.now()
+  shown.emit()
 }
 
-export function onLweExit(cb: (info: LweExitInfo) => void): () => void {
-  exitListeners.add(cb)
-  return () => exitListeners.delete(cb)
+/** How long the engine of this screen has been playing the wallpaper, null when it shows another or never said so */
+export function playedMs(wallpaperPath: string, screen: ScreenTarget): number | null {
+  const inst = instanceCovering(screen)
+  if (inst?.wallpaperPath !== wallpaperPath || !inst.shownAt) return null
+  // a paused engine still takes a switch, that wallpaper stands at its start until the pause ends
+  return Math.max(0, (inst.pausedAt ?? Date.now()) - inst.shownAt)
 }
 
 export function persistInstances(): void {
@@ -190,7 +205,7 @@ function rememberHostAlive(hostPid: number, cmdline: string | null | undefined):
   return alive
 }
 
-function isEngineAlive(inst: Pick<LweInstance, 'pid' | 'sandbox' | 'hostPid'>): boolean {
+function isEngineAlive(inst: EngineProcess): boolean {
   if (!inOtherSandbox(inst)) return isLweProcess(inst.pid)
   if (inst.hostPid === null) return false
   const cached = hostAliveCache.get(inst.hostPid)
@@ -202,13 +217,13 @@ function isEngineAlive(inst: Pick<LweInstance, 'pid' | 'sandbox' | 'hostPid'>): 
   return rememberHostAlive(inst.hostPid, hostProcessCommandLine(inst.hostPid))
 }
 
-async function isEngineAliveAsync(inst: Pick<LweInstance, 'pid' | 'sandbox' | 'hostPid'>): Promise<boolean> {
+async function isEngineAliveAsync(inst: EngineProcess): Promise<boolean> {
   if (!inOtherSandbox(inst)) return isLweProcess(inst.pid)
   if (inst.hostPid === null) return false
   return rememberHostAlive(inst.hostPid, await hostProcessCommandLineAsync(inst.hostPid))
 }
 
-export function signalEngine(inst: Pick<LweInstance, 'pid' | 'sandbox' | 'hostPid'>, signal: NodeJS.Signals): void {
+export function signalEngine(inst: EngineProcess, signal: NodeJS.Signals): void {
   if (!inOtherSandbox(inst)) {
     process.kill(inst.pid, signal)
     return
@@ -218,45 +233,26 @@ export function signalEngine(inst: Pick<LweInstance, 'pid' | 'sandbox' | 'hostPi
   killHostProcess(inst.hostPid, signal)
 }
 
+type InstanceEntry = Pick<LweInstance, 'screen' | 'pid' | 'wallpaperPath' | 'launchKey' | 'startedAt'> &
+  Partial<Pick<LweInstance, 'split' | 'span' | 'controlFile' | 'pauseFile' | 'paused' | 'sandbox' | 'hostPid'>>
+
 function adopt(entry: InstanceEntry): void {
-  const { screen, pid, wallpaperPath, launchKey, startedAt, pauseFile, paused } = entry
-  const sandbox = entry.sandbox ?? null
-  const hostPid = entry.hostPid ?? null
-  if (!Number.isInteger(pid) || !isEngineAlive({ pid, sandbox, hostPid })) return
-  instances.set(screen, {
-    screen,
-    pid,
+  const inst: LweInstance = {
+    split: false,
+    span: null,
+    controlFile: null,
+    pauseFile: null,
+    paused: false,
+    sandbox: null,
+    hostPid: null,
+    ...entry,
     child: null,
-    wallpaperPath,
-    launchKey,
-    split: !!entry.split,
-    span: entry.span ?? null,
-    startedAt,
     swappedAt: null,
     stopping: false,
     log: [],
-    history: [],
-    controlFile: entry.controlFile ?? null,
-    sandbox,
-    hostPid,
-    pauseFile: pauseFile ?? null,
-    paused: !!paused
-  })
-}
-
-interface InstanceEntry {
-  screen: string
-  pid: number
-  wallpaperPath: string
-  launchKey: string
-  split?: boolean
-  span?: string[] | null
-  startedAt: number
-  controlFile?: string | null
-  sandbox?: string | null
-  hostPid?: number | null
-  pauseFile?: string | null
-  paused?: boolean
+    history: []
+  }
+  if (Number.isInteger(inst.pid) && isEngineAlive(inst)) instances.set(inst.screen, inst)
 }
 
 function readInstanceEntries(): InstanceEntry[] {
@@ -335,7 +331,7 @@ function crashPhase(inst: LweInstance): CrashPhase {
 }
 
 export function emitExit(inst: LweInstance, crashed: boolean, description: string): void {
-  const info: LweExitInfo = {
+  exits.emit({
     screen: inst.screen,
     wallpaperPath: inst.wallpaperPath,
     split: inst.split,
@@ -344,8 +340,7 @@ export function emitExit(inst: LweInstance, crashed: boolean, description: strin
     phase: crashPhase(inst),
     description,
     log: [...inst.log]
-  }
-  for (const cb of exitListeners) cb(info)
+  })
 }
 
 export function liveInstance(screen: ScreenTarget): LweInstance | undefined {
@@ -363,7 +358,7 @@ export function liveInstances(): LweInstance[] {
   return [...instances.keys()].map(liveInstance).filter((i): i is LweInstance => !!i)
 }
 
-function instanceCovering(screen: ScreenTarget): LweInstance | undefined {
+export function instanceCovering(screen: ScreenTarget): LweInstance | undefined {
   return liveInstance(screen) ?? instanceDrawingOn(liveInstances(), screen)
 }
 
@@ -371,16 +366,10 @@ export function coveredScreens(inst: Pick<LweInstance, 'screen' | 'span'>): stri
   return inst.span ?? [inst.screen]
 }
 
-export interface RunningInstance {
-  screen: ScreenTarget
-  wallpaperPath: string
-  split: boolean
-  span: string[] | null
-  pid: number
-  startedAt: number
-  swappedAt: number | null
-  hostPid: number | null
-}
+export type RunningInstance = Pick<
+  LweInstance,
+  'screen' | 'wallpaperPath' | 'split' | 'span' | 'pid' | 'startedAt' | 'swappedAt' | 'hostPid'
+>
 
 export function getRunningInstances(): RunningInstance[] {
   return liveInstances().map(({ screen, wallpaperPath, split, span, pid, startedAt, swappedAt, hostPid }) => ({
@@ -466,8 +455,6 @@ export function untilListening(inst: LweInstance): Promise<boolean> | null {
   return wait
 }
 
-type EngineProcess = Pick<LweInstance, 'pid' | 'sandbox' | 'hostPid'>
-
 /** Node has no waitpid() for a process it didn't spawn */
 async function pollUntilGone(target: EngineProcess, timeoutMs: number): Promise<boolean> {
   const other = inOtherSandbox(target)
@@ -509,10 +496,13 @@ export async function stopLwe(screen?: ScreenTarget): Promise<void> {
         signalEngine(inst, 'SIGTERM')
       } catch { }
       await waitForExit(inst)
+      // two stops can wait for one engine, and after the first its successor uses the same files
+      const current = instances.get(inst.screen)
+      if (current && current !== inst) return
       if (inst.controlFile) fs.rmSync(inst.controlFile, { force: true })
       if (inst.pauseFile) fs.rmSync(inst.pauseFile, { force: true })
       fs.rmSync(inputFileFor(inst.screen), { force: true })
-      if (instances.get(inst.screen) === inst) instances.delete(inst.screen)
+      instances.delete(inst.screen)
     })
   )
   persistInstances()

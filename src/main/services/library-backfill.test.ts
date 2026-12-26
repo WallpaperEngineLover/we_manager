@@ -1,6 +1,8 @@
+import { IpcChannels } from '@shared/ipc-channels'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const m = vi.hoisted(() => ({
+  send: vi.fn<(channel: string) => void>(),
   data: { wallpapers: {} as Record<string, Record<string, unknown>>, resolutionsVersion: 0 } as Record<string, unknown>,
   steam: true,
   details: new Map<string, { tags: string[] }>(),
@@ -12,6 +14,7 @@ vi.mock('./library-store', () => ({
   store: { get: (k: string) => m.data[k], set: (k: string, v: unknown) => { m.data[k] = v } },
   sameTags: (a: string[] | undefined, b: string[]) => JSON.stringify(a ?? null) === JSON.stringify(b)
 }))
+vi.mock('../utils/notifyWindow', () => ({ sendToRenderer: m.send }))
 vi.mock('./steam.service', () => ({ isSteamRunning: () => m.steam }))
 vi.mock('./workshop.service', () => ({
   getWorkshopDetails: async () => { if (m.detailsFail) throw new Error('offline'); return m.details }
@@ -79,15 +82,13 @@ describe('the HDR pass', () => {
   const flush = () => new Promise((r) => setTimeout(r, 10))
 
   it('stores what was detected and tells the listener', async () => {
-    const listener = vi.fn<() => void>()
-    svc.onHdrDetected(listener)
     m.data.wallpapers = { '1': wp('1', { localPath: '/a' }), '2': wp('2', { localPath: '/b', hdr: true, hrtf: false }), '3': wp('3'), '4': wp('4', { localPath: '/d', downloading: true }) }
     m.features.mockResolvedValue({ hdr: true, hrtf: false })
     svc.queueHdrCheck()
     await flush()
     expect(m.features).toHaveBeenCalledTimes(1)
     expect((m.data.wallpapers as Record<string, { hdr?: boolean }>)['1'].hdr).toBe(true)
-    expect(listener).toHaveBeenCalled()
+    expect(m.send).toHaveBeenCalledWith(IpcChannels.EVENT_LIBRARY_CHANGED)
   })
 
   it('keeps an undecided item out of later passes this session', async () => {
@@ -95,10 +96,12 @@ describe('the HDR pass', () => {
     m.features.mockResolvedValue({ hdr: undefined, hrtf: undefined })
     svc.queueHdrCheck()
     await flush()
-    expect(svc.hdrUndecided.has('1')).toBe(true)
     svc.queueHdrCheck()
     await flush()
     expect(m.features).toHaveBeenCalledTimes(1)
+    svc.recheckHdr()
+    await flush()
+    expect(m.features).toHaveBeenCalledTimes(2)
   })
 
   it('treats a failing detection as undecided', async () => {
@@ -106,7 +109,9 @@ describe('the HDR pass', () => {
     m.features.mockRejectedValue(new Error('no ffprobe'))
     svc.queueHdrCheck()
     await flush()
-    expect(svc.hdrUndecided.has('1')).toBe(true)
+    svc.queueHdrCheck()
+    await flush()
+    expect(m.features).toHaveBeenCalledTimes(1)
   })
 
   it('runs again after a pass that was asked for while one was running', async () => {

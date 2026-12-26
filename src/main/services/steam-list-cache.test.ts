@@ -10,8 +10,11 @@ vi.mock('electron-store', () => ({
     get(key: string): unknown {
       return this.data[key]
     }
-    set(key: string, value: unknown): void {
-      this.data[key] = value
+    get store(): Record<string, unknown> {
+      return this.data
+    }
+    set(key: string | Record<string, unknown>, value?: unknown): void {
+      Object.assign(this.data, typeof key === 'string' ? { [key]: value } : key)
     }
   }
 }))
@@ -74,6 +77,19 @@ describe('SteamListCache', () => {
     await sync(cache)
     expect(cache.list()).toEqual(['z'])
     expect(onChange).toHaveBeenCalled()
+  })
+
+  it('notices another account before the next full sync is due', async () => {
+    const accounts = [1, 1, 2]
+    const src = source([['a'], ['z']])
+    src.getAccountId = async () => accounts.shift() ?? 2
+    const cache = new SteamListCache('Test', 'test', src)
+    await sync(cache)
+    cache.maybeSync()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(cache.list()).toEqual(['a'])
+    cache.maybeSync()
+    await vi.waitFor(() => { expect(cache.list()).toEqual(['z']) })
   })
 
   describe('read-back', () => {

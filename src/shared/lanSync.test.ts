@@ -51,6 +51,29 @@ describe('message shapes', () => {
   })
 })
 
+describe('commands and video positions', () => {
+  const read = (message: unknown) => new LineReader().push(JSON.stringify(message) + '\n')
+
+  it('takes known commands only', () => {
+    expect(read({ type: 'command', command: 'pauseWallpapers' })).toEqual([{ type: 'command', command: 'pauseWallpapers' }])
+    expect(read({ type: 'command', command: 'format' })).toEqual([])
+    expect(read({ type: 'command', command: 'toString' })).toEqual([])
+  })
+
+  it('drops a position that is not one', () => {
+    expect(read({ type: 'position', position: { itemId: '5', elapsedMs: 1200 } })).toHaveLength(1)
+    expect(read({ type: 'position', position: { itemId: '5', elapsedMs: -1 } })).toEqual([])
+    expect(read({ type: 'position', position: null })).toEqual([])
+  })
+
+  it('reads a welcome with and without the newer fields', () => {
+    const playback = { playlistId: null, isPlaying: false, currentItemId: null }
+    expect(read({ type: 'welcome', playlists: [], playback })).toEqual([{ type: 'welcome', playlists: [], playback }])
+    const full = { type: 'welcome', playlists: [], playback: { ...playback, wallpapersPaused: true }, position: { itemId: '5', elapsedMs: 3 }, commands: true }
+    expect(read(full)).toEqual([full])
+  })
+})
+
 describe('discovery beacon', () => {
   it('round trips and rejects other traffic', () => {
     const data = encodeBeacon({ name: 'Living room', port: 47820, playlists: 3, needsSecret: true })
@@ -92,6 +115,8 @@ describe('playback snapshots', () => {
     const a = { playlistId: 'a', isPlaying: true, currentItemId: '1' }
     expect(sameSnapshot(a, { ...a })).toBe(true)
     expect(sameSnapshot(a, { ...a, isPlaying: false })).toBe(false)
+    expect(sameSnapshot(a, { ...a, wallpapersPaused: false })).toBe(true)
+    expect(sameSnapshot(a, { ...a, wallpapersPaused: true })).toBe(false)
     expect(sameSnapshot(a, null)).toBe(false)
     expect(sameSnapshot(null, null)).toBe(true)
   })

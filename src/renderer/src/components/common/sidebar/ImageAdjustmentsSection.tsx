@@ -1,10 +1,10 @@
-import { useState } from 'react'
 import { RotateCcw, SlidersHorizontal } from 'lucide-react'
 import type { ImageAdjustments } from '@shared/types'
 import { IMAGE_FILTERS, NEUTRAL_COLOR_VALUE, hasImageAdjustments } from '@shared/imageAdjustments'
 import { t, translatedOr } from '../../../i18n'
 import SidebarSection, { LiveBadge } from './SidebarSection'
 import RangeInput from '../RangeInput'
+import { useDraftCommit } from './useDraftCommit'
 import type { MessageKey } from '@shared/i18n'
 
 interface Props {
@@ -26,19 +26,9 @@ const COLOR_SLIDERS: { key: SliderKey; label: MessageKey }[] = [
 const selectClass = 'w-full rounded bg-fg/5 px-1.5 py-1 text-xs text-gray-200 outline-none disabled:opacity-50'
 
 export default function ImageAdjustmentsSection({ adjustments = {}, live, onCommit, onPreview }: Props) {
-  const [draft, setDraft] = useState<ImageAdjustments | null>(null)
-  const [busy, setBusy] = useState(false)
-  const current = draft ?? adjustments
-
-  async function commit(next: ImageAdjustments) {
-    setBusy(true)
-    try {
-      await onCommit(hasImageAdjustments(next) ? next : undefined)
-    } finally {
-      setDraft(null)
-      setBusy(false)
-    }
-  }
+  const { value: current, setDraft, committing: busy, commit } = useDraftCommit(adjustments, (next) =>
+    onCommit(hasImageAdjustments(next) ? next : undefined)
+  )
 
   function slide(key: SliderKey, value: number) {
     const next = { ...current, [key]: value }

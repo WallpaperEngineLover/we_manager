@@ -59,10 +59,11 @@ export class SteamListCache {
       name: storeName,
       defaults: { accountId: null, up: [], missing: [], lastFullSync: 0, pending: {} }
     })
-    this.ids = new Set(this.store.get('up'))
-    this.missingLastCycle = new Set(this.store.get('missing'))
+    const { up, missing, pending } = this.store.store
+    this.ids = new Set(up)
+    this.missingLastCycle = new Set(missing)
     this.pending = new Map(
-      Object.entries(this.store.get('pending')).filter(([, v]) => Date.now() - v.at <= PENDING_TTL_MS)
+      Object.entries(pending).filter(([, v]) => Date.now() - v.at <= PENDING_TTL_MS)
     )
     app.on('will-quit', () => { this.flush() })
   }
@@ -145,9 +146,7 @@ export class SteamListCache {
     }
     if (!this.persistDirty) return
     this.persistDirty = false
-    this.store.set('up', [...this.ids])
-    this.store.set('missing', [...this.missingLastCycle])
-    this.store.set('pending', Object.fromEntries(this.pending))
+    this.store.set({ up: [...this.ids], missing: [...this.missingLastCycle], pending: Object.fromEntries(this.pending) })
   }
 
   private async runFullSync(): Promise<void> {
@@ -199,9 +198,16 @@ export class SteamListCache {
   maybeSync(): void {
     if (this.syncInFlight || !this.source.canSync()) return
     const now = Date.now()
-    if (now - this.store.get('lastFullSync') < FULL_SYNC_INTERVAL_MS) return
     if (now - this.lastSyncFailure < RETRY_AFTER_FAILURE_MS) return
-    this.startSync()
+    if (now - this.store.get('lastFullSync') < FULL_SYNC_INTERVAL_MS) void this.syncOtherAccount()
+    else this.startSync()
+  }
+
+  private async syncOtherAccount(): Promise<void> {
+    const known = this.store.get('accountId')
+    if (known === null) return
+    const accountId = await this.source.getAccountId().catch(() => known)
+    if (accountId !== known && !this.syncInFlight) this.startSync()
   }
 
   private startSync(): void {

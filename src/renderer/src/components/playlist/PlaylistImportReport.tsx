@@ -1,5 +1,5 @@
 import type { PlaylistImportResult } from '@shared/playlistFile'
-import PromptDialog from '../common/PromptDialog'
+import PromptDialog, { PromptButton } from '../common/PromptDialog'
 import { useToast } from '../common/Toast'
 import { copyIdList } from '../../utils/clipboard'
 import { t } from '../../i18n'
@@ -20,8 +20,7 @@ export default function PlaylistImportReport({ report, onClose }: { report: Play
   const { showToast } = useToast()
 
   return (
-    <PromptDialog titleId="playlist-import-title" onCancel={onClose}>
-      <h3 id="playlist-import-title" className="text-sm font-semibold text-gray-100">{t(report.folders === undefined ? 'playlist.importTitle' : 'settings.importConfig')}</h3>
+    <PromptDialog title={t(report.folders === undefined ? 'playlist.importTitle' : 'settings.importConfig')} onCancel={onClose}>
       <p className="mt-1 text-xs text-gray-500">
         {t(report.kind === 'we-manager' ? 'playlist.importFromOwn' : 'playlist.importFromWe')}
       </p>
@@ -40,22 +39,19 @@ export default function PlaylistImportReport({ report, onClose }: { report: Play
       ))}
       <div className="mt-4 flex justify-end gap-2">
         {report.missingIds.length > 0 && (
-          <button
-            type="button"
+          <PromptButton
             onClick={() => void copyIdList(report.missingIds, showToast)}
-            className="rounded-lg px-3 py-1.5 text-sm text-gray-300 hover:bg-fg/5"
           >
             {t('playlist.copyMissing')}
-          </button>
+          </PromptButton>
         )}
-        <button
-          type="button"
+        <PromptButton
+          primary
           autoFocus
           onClick={onClose}
-          className="rounded-lg bg-accent-600 px-3 py-1.5 text-sm text-white hover:bg-accent-500"
         >
           {t('common.close')}
-        </button>
+        </PromptButton>
       </div>
     </PromptDialog>
   )

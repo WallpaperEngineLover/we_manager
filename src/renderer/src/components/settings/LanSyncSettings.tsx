@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
-import { Loader2, Lock, Radar, RefreshCw } from 'lucide-react'
-import { LAN_NAME_MAX, LAN_SYNC_ROLES, LAN_MIN_PORT, isPort, type LanServerInfo, type LanSyncSettings as Settings, type LanSyncStatus } from '@shared/lanSync'
+import { Loader2, Lock, Pause, Play, Radar, RefreshCw, SkipBack, SkipForward } from 'lucide-react'
+import { LAN_DEFAULT_PORT, LAN_NAME_MAX, LAN_SYNC_ROLES, LAN_MIN_PORT, isPort, type LanCommand, type LanServerInfo, type LanSyncSettings as Settings, type LanSyncStatus } from '@shared/lanSync'
 import { ipcMessage } from '@shared/ipcError'
 import { inputClass } from '../common/inputClass'
 import Advanced from '../common/Advanced'
+import ToggleRow from '../common/ToggleRow'
 import SettingsCard from './SettingsCard'
 import { t } from '../../i18n'
 import { blurOnEnter } from '../../utils/dom'
+import { usePlaybackStates } from '../../hooks/queries'
 import { useBusy } from '../../hooks/useBusy'
 import { useToast } from '../common/Toast'
 
@@ -42,6 +44,40 @@ function ServerRow({ server, selected, onPick }: { server: LanServerInfo; select
       <span className="flex-1 truncate">{t('lanSync.serverRow', { name: server.name, address: server.address, port: server.port })}</span>
       {server.needsSecret && <Lock size={13} className="shrink-0 text-gray-500" aria-label={t('lanSync.needsSecret')} />}
     </button>
+  )
+}
+
+const controlClass = 'flex items-center gap-2 rounded-lg bg-fg/5 px-3 py-1.5 text-sm text-gray-300 hover:bg-fg/10'
+
+const send = (command: LanCommand) => void window.electronAPI.lanSync.command(command)
+
+function PlaybackControls({ status: { state, controlsServer, serverPlayback, ...own } }: { status: LanSyncStatus }) {
+  const ownPlaying = usePlaybackStates().some((s) => s.isPlaying)
+  const playing = serverPlayback?.isPlaying ?? ownPlaying
+  const wallpapersPaused = serverPlayback?.wallpapersPaused ?? own.wallpapersPaused
+
+  return (
+    <div className="mt-3 space-y-2">
+      <div className="flex flex-wrap gap-2">
+        <button onClick={() => send('previous')} title={t('playlist.previous')} aria-label={t('playlist.previous')} className={controlClass}>
+          <SkipBack size={14} />
+        </button>
+        <button onClick={() => send(playing ? 'pause' : 'resume')} className={controlClass}>
+          {playing ? <Pause size={14} /> : <Play size={14} />}
+          {t(playing ? 'lanSync.pausePlaylist' : 'lanSync.resumePlaylist')}
+        </button>
+        <button onClick={() => send('next')} title={t('common.next')} aria-label={t('common.next')} className={controlClass}>
+          <SkipForward size={14} />
+        </button>
+        <button onClick={() => send(wallpapersPaused ? 'resumeWallpapers' : 'pauseWallpapers')} className={controlClass}>
+          {wallpapersPaused ? <Play size={14} /> : <Pause size={14} />}
+          {t(wallpapersPaused ? 'lanSync.resumeWallpapers' : 'lanSync.pauseWallpapers')}
+        </button>
+      </div>
+      {state === 'connected' && (
+        <p className="text-xs text-gray-500">{t(controlsServer ? 'lanSync.controlHint' : 'lanSync.controlRefused')}</p>
+      )}
+    </div>
   )
 }
 
@@ -161,7 +197,16 @@ export default function LanSyncSettings() {
       {!portValid && <p className="mt-2 text-xs text-red-400">{t('lanSync.err.invalidPort')}</p>}
 
       {settings.role === 'server' && (
-        <p className="mt-3 text-xs text-gray-500">{t('lanSync.serverHint')}</p>
+        <>
+          <p className="mt-3 text-xs text-gray-500">{t('lanSync.serverHint')}</p>
+          <ToggleRow
+            on={settings.clientControl}
+            onToggle={() => void save({ clientControl: !settings.clientControl })}
+            hint={t('lanSync.clientControlHint')}
+          >
+            <span className="text-sm text-gray-300">{t('lanSync.clientControl')}</span>
+          </ToggleRow>
+        </>
       )}
 
       {settings.role === 'client' && (
@@ -203,7 +248,7 @@ export default function LanSyncSettings() {
 
           {searchError && <p className="text-xs text-red-400">{searchError}</p>}
           {servers && servers.length === 0 && (
-            <p className="text-xs text-gray-500">{t('lanSync.noneFound', { port: settings.port })}</p>
+            <p className="text-xs text-gray-500">{t('lanSync.noneFound', { port: LAN_DEFAULT_PORT })}</p>
           )}
           {servers && servers.length > 0 && (
             <div className="space-y-1">
@@ -220,6 +265,10 @@ export default function LanSyncSettings() {
           )}
           <p className="text-xs text-gray-600">{t('lanSync.clientNote')}</p>
         </div>
+      )}
+
+      {(status.state === 'serving' || status.state === 'connected' || status.wallpapersPaused) && (
+        <PlaybackControls status={status} />
       )}
 
       {line && (

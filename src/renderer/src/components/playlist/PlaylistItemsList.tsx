@@ -1,8 +1,13 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import clsx from 'clsx'
 import { Plus } from 'lucide-react'
-import type { PlaylistMode, WallpaperMeta } from '@shared/types'
+import { activeDayNight } from '@shared/dayNight'
+import type { PlaylistMode, WallpaperMeta, PlaylistItemPatch } from '@shared/types'
 import PlaylistItemRow from './PlaylistItemRow'
-import { SearchInput } from '../common/GridControls'
+import { FiltersToggle, ResetFiltersButton, SearchInput } from '../common/GridControls'
+import LibraryFilterPanel from '../library/LibraryFilterPanel'
+import { useWallpaperFilters } from '../library/useWallpaperFilters'
+import { usePersistentState } from '../../hooks/usePersistentState'
 import type { usePlaybackStates, usePlaylists } from '../../hooks/queries'
 import { t } from '../../i18n'
 
@@ -19,7 +24,7 @@ interface Props {
   onDrop: () => Promise<void>
   onPlayItem: (wallpaperId: string) => Promise<void>
   onRemoveItem: (wallpaperId: string) => Promise<void>
-  onUpdateItem: (wallpaperId: string, patch: { volume?: number; durationSec?: number; endMinute?: number }) => Promise<void>
+  onUpdateItem: (wallpaperId: string, patch: PlaylistItemPatch) => Promise<void>
   onItemMenu: (e: React.MouseEvent, wallpaperId: string) => void
   onOpenDetail: (wallpaperId: string) => void
 }
@@ -42,22 +47,32 @@ export default function PlaylistItemsList({
   onOpenDetail
 }: Props) {
   const [search, setSearch] = useState('')
+  const [showFilters, setShowFilters] = usePersistentState('we-playlist-show-filters', false, (v) => v === true)
+  const members = useMemo(
+    () => activePlaylist.items.map((i) => wallpaperById.get(i.wallpaperId)).filter((w) => w !== undefined),
+    [activePlaylist.items, wallpaperById]
+  )
+  const { controls, items: filterItems } = useWallpaperFilters(members, showFilters)
+  const kept = useMemo(() => new Set(filterItems.filtered.map((w) => w.id)), [filterItems.filtered])
   const needle = search.trim().toLowerCase()
   const rows = []
   let latestEnd = 0
   for (const [index, item] of activePlaylist.items.entries()) {
     const wallpaper = wallpaperById.get(item.wallpaperId)
-    if (!needle || (wallpaper?.title ?? item.wallpaperId).toLowerCase().includes(needle)) rows.push({ item, index, wallpaper, earlierEnd: latestEnd })
+    const found = !needle || (wallpaper?.title ?? item.wallpaperId).toLowerCase().includes(needle)
+    if (found && (controls.activeCount === 0 || kept.has(item.wallpaperId))) rows.push({ item, index, wallpaper, earlierEnd: latestEnd })
     latestEnd = Math.max(latestEnd, item.endMinute ?? 0)
   }
 
   return (
     <>
       <div className="flex items-center justify-between gap-3 px-4 pt-3">
+        <FiltersToggle open={showFilters} activeCount={controls.activeCount} onClick={() => { setShowFilters((v) => !v) }} />
         <span className="text-xs text-gray-600">
           {t('playlist.count', { count: activePlaylist.items.length })}
         </span>
         <SearchInput value={search} placeholder={t('playlist.search')} onChange={setSearch} />
+        {controls.activeCount > 0 && <ResetFiltersButton onClick={controls.resetFilters} />}
         <button
           onClick={() => { onOpenPicker() }}
           className="flex items-center gap-2 rounded-lg bg-fg/5 px-3 py-1.5 text-xs text-gray-300 hover:bg-fg/10"
@@ -67,6 +82,8 @@ export default function PlaylistItemsList({
         </button>
       </div>
 
+      <div className={clsx('flex min-h-0 flex-1', showFilters && 'mt-3 border-t border-fg/5')}>
+      {showFilters && <LibraryFilterPanel controls={controls} items={filterItems} />}
       <div className="flex-1 overflow-y-auto p-4 space-y-2">
         {activePlaylist.items.length === 0 && (
           <div className="flex h-32 items-center justify-center text-sm text-gray-600">
@@ -99,9 +116,11 @@ export default function PlaylistItemsList({
             onOpenDetail={() => { onOpenDetail(item.wallpaperId) }}
             defaultDurationSec={activePlaylist.settings.defaultDurationSec}
             mode={mode}
+            dayNight={!!activeDayNight(activePlaylist.settings)}
             defaultVolume={activePlaylist.settings.defaultVolume}
           />
         ))}
+      </div>
       </div>
     </>
   )

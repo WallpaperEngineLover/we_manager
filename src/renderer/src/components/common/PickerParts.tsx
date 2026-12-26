@@ -1,23 +1,16 @@
 import type { ComponentType, ReactNode } from 'react'
-import { Check, Search, X } from 'lucide-react'
+import { Check, Search } from 'lucide-react'
 import type { WallpaperMeta } from '@shared/types'
 import { getPreviewSrc } from '../../utils/preview'
+import { PopupFrame } from './ModalFrame'
 import PreviewImage from './PreviewImage'
 import { t } from '../../i18n'
 
-export function PickerFrame({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function PickerFrame({ title, wide = false, onClose, children }: { title: string; wide?: boolean; onClose: () => void; children: ReactNode }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-8">
-      <div role="dialog" aria-modal="true" className="flex h-full max-h-[600px] w-full max-w-2xl flex-col rounded-xl border border-fg/10 bg-popup shadow-2xl">
-        <div className="flex items-center justify-between border-b border-fg/5 px-4 py-3">
-          <h3 className="text-sm font-semibold text-gray-100">{title}</h3>
-          <button onClick={onClose} className="rounded p-1 text-gray-500 hover:bg-fg/5 hover:text-gray-300">
-            <X size={16} />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
+    <PopupFrame title={title} onClose={onClose} className={`h-full max-h-[600px] ${wide ? 'max-w-4xl' : 'max-w-2xl'}`}>
+      {children}
+    </PopupFrame>
   )
 }
 

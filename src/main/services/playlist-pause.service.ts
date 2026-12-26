@@ -2,6 +2,7 @@ import * as fs from 'fs'
 import type { ScreenTarget } from '@shared/types'
 import { getPauseWallpaperWithPlaylist } from './config.service'
 import { ALL_SCREENS } from './lwe-args'
+import { supports } from './lwe-features'
 import {
   type LweInstance,
   controlFileReachable,
@@ -14,6 +15,8 @@ import {
 } from './lwe-instances'
 import { onPlaybackStateChanged, owns, playerCovering } from './playlist-player-state'
 
+let allPaused = false
+
 const keptPlaying = new Set<{ screen: ScreenTarget }>()
 
 function heldByPausedPlaylist(screen: ScreenTarget): boolean {
@@ -23,10 +26,16 @@ function heldByPausedPlaylist(screen: ScreenTarget): boolean {
 }
 
 function pauseWanted(inst: LweInstance, enabled: boolean): boolean {
-  if (!enabled) return false
+  if (!enabled && !allPaused) return false
   const screens = coveredScreens(inst)
   if ([...keptPlaying].some(({ screen }) => screen === ALL_SCREENS || screens.includes(screen))) return false
-  return screens.every(heldByPausedPlaylist)
+  return allPaused || screens.every(heldByPausedPlaylist)
+}
+
+function notePause(inst: LweInstance, paused: boolean): void {
+  const now = Date.now()
+  if (!paused && inst.pausedAt && inst.shownAt) inst.shownAt += now - Math.max(inst.pausedAt, inst.shownAt)
+  inst.pausedAt = paused ? now : null
 }
 
 // a file of its own, the control file holds one request and a pause written there would replace an unread one
@@ -41,6 +50,7 @@ function syncInstance(inst: LweInstance, enabled: boolean): boolean {
     if (isListening(inst, 'SIGUSR2')) signalEngine(inst, 'SIGUSR2')
     console.log(`[LWE] Pause ${paused ? 'on' : 'off'} sent to ${inst.screen}`)
     inst.paused = paused
+    notePause(inst, paused)
     return true
   } catch (err) {
     console.error('[LWE] Pause failed:', err)
@@ -55,6 +65,23 @@ export function syncEnginePause(): void {
   const enabled = getPauseWallpaperWithPlaylist()
   const changed = engines.map((inst) => syncInstance(inst, enabled)).includes(true)
   if (changed) persistInstances()
+}
+
+// engines older than --pause-file play on, and then nothing may say that the wallpapers are paused
+function canPause(): boolean {
+  const engines = liveInstances()
+  return engines.length > 0 ? engines.some((inst) => inst.pauseFile) : supports('pauseFile')
+}
+
+export function setWallpapersPaused(paused: boolean): void {
+  const wanted = paused && canPause()
+  if (wanted === allPaused) return
+  allPaused = wanted
+  syncEnginePause()
+}
+
+export function areWallpapersPaused(): boolean {
+  return allPaused
 }
 
 export function keepPlaying(screen: ScreenTarget): () => void {

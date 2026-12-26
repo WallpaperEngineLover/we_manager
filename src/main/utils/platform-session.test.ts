@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const execSync = vi.fn<(command: string, options?: Record<string, unknown>) => string>()
 vi.mock('child_process', () => ({
+  execFile: () => undefined,
   execSync: (command: string, options?: Record<string, unknown>) => execSync(command, options),
   execFileSync: (file: string, args: string[], options?: Record<string, unknown>) => execSync([file, ...args].join(' '), options)
 }))

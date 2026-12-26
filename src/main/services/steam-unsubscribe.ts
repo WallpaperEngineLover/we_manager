@@ -46,15 +46,12 @@ async function removeUnsubscribedFiles(itemId: string, dir: string): Promise<voi
   }
 }
 
-export async function finishUnsubscribe(itemId: string, wallpaper: WallpaperMeta | null | undefined): Promise<void> {
-  if (wallpaper?.localPath) {
-    try {
-      await removeWallpaperDir(wallpaper.localPath)
-    } catch (err) {
-      if (err instanceof WorkshopLockedError) throw err
-    }
-    void removeUnsubscribedFiles(itemId, wallpaper.localPath)
-  }
+/** Once the files are gone: a backup takes over the entry with its settings, folders and playlist slots, else it goes too */
+export async function leaveToBackup(
+  itemId: string,
+  wallpaper: WallpaperMeta | null | undefined,
+  remove: (id: string) => void = library.deleteWallpaper
+): Promise<void> {
   const backupDir = wallpaper?.backedUp ? backup.resolveBackupDir(wallpaper) : null
   if (wallpaper && backupDir && (await backup.hasBackupFiles(backupDir))) {
     library.updateWallpaper(itemId, {
@@ -67,7 +64,19 @@ export async function finishUnsubscribe(itemId: string, wallpaper: WallpaperMeta
       downloadFailed: false
     })
   } else {
-    if (wallpaper?.backedUp) console.warn(`[Steam] Backup of ${itemId} not found at ${backupDir}, removing the entry`)
-    library.deleteWallpaper(itemId)
+    if (wallpaper?.backedUp) console.warn(`[Library] Backup of ${itemId} not found at ${backupDir}, removing the entry`)
+    remove(itemId)
   }
+}
+
+export async function finishUnsubscribe(itemId: string, wallpaper: WallpaperMeta | null | undefined): Promise<void> {
+  if (wallpaper?.localPath) {
+    try {
+      await removeWallpaperDir(wallpaper.localPath)
+    } catch (err) {
+      if (err instanceof WorkshopLockedError) throw err
+    }
+    void removeUnsubscribedFiles(itemId, wallpaper.localPath)
+  }
+  await leaveToBackup(itemId, wallpaper)
 }

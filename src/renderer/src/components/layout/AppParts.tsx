@@ -18,8 +18,10 @@ import SpanScreensPrompt from '../common/SpanScreensPrompt'
 import { OptimizeVideoHost } from '../common/OptimizeVideoModal'
 import { PublishHost } from '../workshop/PublishModal'
 import { NewWallpaperHost } from '../create/NewWallpaperHost'
+import { OwnTagsHost } from '../library/OwnTagsModal'
 import { DeleteUploadsHost } from '../workshop/DeleteUploadsModal'
 import { ChooseUploadHost } from '../workshop/ChooseUploadModal'
+import type { AssetRequest } from '../workshop/useWorkshopFilters'
 import WorkshopBrowser from '../workshop/WorkshopBrowser'
 import LibraryView from '../library/LibraryView'
 import PlaylistsView from '../playlist/PlaylistsView'
@@ -72,6 +74,7 @@ export function Overlays() {
       <SpanScreensPrompt />
       <OptimizeVideoHost />
       <NewWallpaperHost />
+      <OwnTagsHost />
       <PublishHost />
       <DeleteUploadsHost />
       <ChooseUploadHost />
@@ -83,7 +86,7 @@ export function Overlays() {
 
 export interface ActiveViewProps {
   view: View
-  assetRequest: { assets: 'asset' | 'script'; serial: number } | null
+  assetRequest: AssetRequest
   creatorFilter: string | null
   onClearCreatorFilter: () => void
   onBrowseCreator: (steamId: string) => void

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import clsx from 'clsx'
 
 const FOCUSABLE = 'button, select, input, a, [tabindex]:not([tabindex="-1"])'
 
@@ -16,7 +17,18 @@ function tabTarget(items: HTMLElement[], active: Element | null, shift: boolean)
   return null
 }
 
-export default function PromptDialog({ titleId, onCancel, children }: { titleId: string; onCancel: () => void; children: ReactNode }) {
+export function PromptButton({ primary = false, className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean }) {
+  return (
+    <button
+      type="button"
+      {...rest}
+      className={clsx('rounded-lg px-3 py-1.5 text-sm', primary ? 'bg-accent-600 text-white hover:bg-accent-500' : 'text-gray-300 hover:bg-fg/5', className)}
+    />
+  )
+}
+
+export default function PromptDialog({ title, onCancel, children }: { title: string; onCancel: () => void; children: ReactNode }) {
+  const titleId = useId()
   const dialogRef = useRef<HTMLDivElement>(null)
   const [returnFocus] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null))
 
@@ -74,6 +86,7 @@ export default function PromptDialog({ titleId, onCancel, children }: { titleId:
         onKeyDown={onKeyDown}
         className="w-full max-w-sm rounded-xl border border-fg/10 bg-popup p-4 shadow-2xl"
       >
+        <h3 id={titleId} className="text-sm font-semibold text-gray-100">{title}</h3>
         {children}
       </div>
     </div>

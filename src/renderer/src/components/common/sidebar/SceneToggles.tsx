@@ -46,7 +46,6 @@ export default function SceneToggles({ meta, localPath, lweInstalled, live, pers
   const xrayDisabled = meta?.xrayDisabled ?? false
   const xrayFullReveal = !xrayDisabled && (meta?.xrayFullReveal ?? false)
 
-  // a toggle ignores clicks while its own save is running
   const save = (busy: boolean, run: (work: () => Promise<void>) => Promise<void>, patch: Partial<WallpaperMeta>) => {
     if (!busy) void run(() => persist(patch))
   }

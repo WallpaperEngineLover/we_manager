@@ -4,6 +4,7 @@ import type { WallpaperCompat, WallpaperMeta } from '@shared/types'
 import { COMPAT_LABELS, compatStatus } from '@shared/compat'
 import { CompatStatusIcon } from '../CompatBadge'
 import { useToast } from '../Toast'
+import { useBusy } from '../../../hooks/useBusy'
 import { screenLabel } from '../../../utils/screens'
 import { t, currentLanguage } from '../../../i18n'
 import SidebarSection from './SidebarSection'
@@ -27,7 +28,7 @@ export default function CompatSection({ wallpaper, canTest, onChange, onTest }: 
   const status = compatStatus(compat)
   const [noteDraft, setNoteDraft] = useState<string | null>(null)
   const [showLog, setShowLog] = useState(false)
-  const [testing, setTesting] = useState(false)
+  const [testing, runTest] = useBusy()
   const { showToast } = useToast()
   const note = noteDraft ?? compat?.note ?? ''
 
@@ -43,14 +44,11 @@ export default function CompatSection({ wallpaper, canTest, onChange, onTest }: 
   }
 
   async function test() {
-    setTesting(true)
     try {
       await onTest()
       showToast(t('compat.testStarted'))
     } catch (err) {
       showToast((err as Error).message, { warning: true, durationMs: 6000 })
-    } finally {
-      setTesting(false)
     }
   }
 
@@ -93,7 +91,7 @@ export default function CompatSection({ wallpaper, canTest, onChange, onTest }: 
         <div className="flex gap-1.5">
           {canTest && (
             <button
-              onClick={() => void test()}
+              onClick={() => void runTest(test)}
               disabled={testing}
               title={t('compat.testHint')}
               className="flex items-center gap-1 rounded bg-fg/5 px-2 py-1 text-gray-300 hover:bg-fg/10 disabled:opacity-50"

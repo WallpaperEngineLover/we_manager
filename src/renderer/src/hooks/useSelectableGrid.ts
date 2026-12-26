@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect } from 'react'
+import { toggleInSet } from '../utils/array'
 import { isEditingText } from '../utils/dom'
 import { clickSelection } from '../utils/gridSelection'
 import { useMarquee } from './useMarquee'
@@ -6,17 +7,10 @@ import { useMarquee } from './useMarquee'
 interface UseSelectableGridOptions {
   ids: string[]
   dataAttr: string
-  onOpenDetail?: (id: string) => void
+  onOpenDetail?: (id: string, e: React.MouseEvent) => void
 }
 
 type SetSelection = (update: (prev: Set<string>) => Set<string>) => void
-
-const toggled = (id: string) => (prev: Set<string>): Set<string> => {
-  const next = new Set(prev)
-  if (next.has(id)) next.delete(id)
-  else next.add(id)
-  return next
-}
 
 const withIds = (added: string[]) => (prev: Set<string>): Set<string> => new Set([...prev, ...added])
 
@@ -39,7 +33,7 @@ export function useSelectableGrid({ ids, dataAttr, onOpenDetail }: UseSelectable
     (id: string, e: React.MouseEvent) => {
       const action = clickSelection(ids, lastClickedId, id, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey })
       if (action.kind === 'toggle') {
-        setSelectedIds(toggled(id))
+        setSelectedIds((prev) => toggleInSet(prev, id))
         setLastClickedId(id)
         return
       }
@@ -49,7 +43,7 @@ export function useSelectableGrid({ ids, dataAttr, onOpenDetail }: UseSelectable
       }
       setSelectedIds(new Set([id]))
       setLastClickedId(id)
-      onOpenDetail?.(id)
+      onOpenDetail?.(id, e)
     },
     [ids, lastClickedId, onOpenDetail]
   )
@@ -76,7 +70,6 @@ export function useSelectableGrid({ ids, dataAttr, onOpenDetail }: UseSelectable
 
   return {
     selectedIds,
-    setSelectedIds,
     clearSelection,
     selectForContextMenu,
     handleCardSelect,

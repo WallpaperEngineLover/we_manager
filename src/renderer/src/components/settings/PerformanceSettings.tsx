@@ -5,9 +5,10 @@ import { BOOLEAN_FLAGS, CHOICE_FLAGS, FULLSCREEN_PAUSE_OPTIONS, isChanged } from
 import { useConfig } from '../../hooks/queries'
 import Advanced from '../common/Advanced'
 import CopyField from '../common/CopyField'
-import Toggle from '../common/Toggle'
+import ToggleRow from '../common/ToggleRow'
 import { t, tn } from '../../i18n'
 import { ChoiceFlagRow, FlagSwitch, PresetsSection } from './PerformanceParts'
+import { SectionTitle } from './SettingsCard'
 
 interface Props {
   defaultFps: number | null
@@ -19,13 +20,9 @@ export default function PerformanceSettings({ defaultFps, onDefaultFpsChanged }:
   const config = useConfig()
   const flags: EngineFlags = config?.engineFlags ?? {}
   const presets = config?.engineFlagPresets ?? []
-  const { data: environment } = useQuery({
-    queryKey: ['environment'],
-    queryFn: () => window.electronAPI.wallpaper.detectEnvironment()
-  })
-  const desktopEnv = environment?.desktopEnv
+  const desktopEnv = config?.desktopEnv
   const wlroots = !!desktopEnv && isWlrootsStyle(desktopEnv)
-  const waylandSession = environment?.displayServer === 'wayland'
+  const waylandSession = config?.displayServer === 'wayland'
   const { data: inputFiles = [] } = useQuery({
     queryKey: ['input-files'],
     queryFn: () => window.electronAPI.lwe.inputFiles(),
@@ -43,17 +40,15 @@ export default function PerformanceSettings({ defaultFps, onDefaultFpsChanged }:
 
   return (
     <div>
-      <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">{t('perf.title')}</label>
-      <p className="mt-1 text-xs text-gray-600">{t('perf.description')}</p>
+      <SectionTitle title={t('perf.title')} hint={t('perf.description')} />
 
       <div className="mt-3 space-y-2">
         {BOOLEAN_FLAGS.map(({ key, label, hint, recommended, advanced }) => (
           <Advanced key={key} inUse={!advanced || !!flags[key]}>
-            <label className="flex cursor-pointer items-center gap-3" title={hint && t(hint)}>
-              <Toggle on={!!flags[key]} onClick={() => { update({ [key]: !flags[key] }) }} />
+            <ToggleRow on={!!flags[key]} onToggle={() => { update({ [key]: !flags[key] }) }} margin="" title={hint && t(hint)}>
               <span className="text-sm text-gray-300">{t(label)}</span>
               {recommended && <span className="rounded bg-green-500/15 px-1.5 py-0.5 text-[10px] font-medium text-green-400">{t('flags.recommended')}</span>}
-            </label>
+            </ToggleRow>
           </Advanced>
         ))}
         <Advanced inUse={windowed}>

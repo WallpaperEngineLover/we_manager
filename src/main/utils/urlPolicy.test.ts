@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isAppUrl, isSafeExternalUrl, isServablePreview } from './urlPolicy'
+import { externalTarget, isAppUrl, isSafeExternalUrl, isServablePreview } from './urlPolicy'
 
 describe('isSafeExternalUrl', () => {
   it('lets web links, steam and mail through', () => {
@@ -12,6 +12,20 @@ describe('isSafeExternalUrl', () => {
     for (const url of ['file:///etc/passwd', 'javascript:alert(1)', 'data:text/html,hi', 'smb://host/share', 'ssh://host', 'vscode://x', 'ftp://host', '', 'not a url', '//host/path']) {
       expect(isSafeExternalUrl(url)).toBe(false)
     }
+  })
+})
+
+describe('externalTarget', () => {
+  it('hands safe links on as they are, and no others', () => {
+    expect(externalTarget('steam://url/CommunityFilePage/1', false)).toBe('steam://url/CommunityFilePage/1')
+    expect(externalTarget('https://example.org/', true)).toBe('https://example.org/')
+    expect(externalTarget('file:///etc/passwd', false)).toBeNull()
+  })
+
+  it('never starts the client while Steam is blocked', () => {
+    expect(externalTarget('steam://url/CommunityFilePage/1/', true)).toBe('https://steamcommunity.com/sharedfiles/filedetails/?id=1')
+    expect(externalTarget('Steam://url/SteamIDPage/7', true)).toBe('https://steamcommunity.com/profiles/7')
+    expect(externalTarget('STEAM://run/431960', true)).toBeNull()
   })
 })
 

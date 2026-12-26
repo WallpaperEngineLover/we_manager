@@ -132,4 +132,38 @@ describe('LAN sync connection', () => {
     expect(received.find((m) => m.type === 'playback')).toMatchObject({ playback: { playlistId: 'p' } })
   })
 
+  it('neither offers nor takes commands without a handler', async () => {
+    server = await startTestServer()
+    const received: LanMessage[] = []
+    client = connectLanClient({ host: '127.0.0.1', port: server.port, secret: '', onMessage: (m) => received.push(m), onClose: () => {} })
+    await waitFor(() => received.length > 0)
+    expect(received[0]).not.toHaveProperty('commands')
+    client.send({ type: 'command', command: 'next' })
+    server.broadcast({ type: 'upcoming', itemId: '5' })
+    await waitFor(() => received.length > 1)
+  })
+
+  it('takes commands from a client that said hello, and from no other', async () => {
+    const commands: string[] = []
+    server = await startLanServer({
+      port: 0,
+      secret: 'hunter2',
+      playlists: () => [],
+      playback: () => idle,
+      onCommand: (command) => commands.push(command),
+      onClientCount: () => {}
+    })
+    const stranger = net.connect(server.port, '127.0.0.1')
+    stranger.on('error', () => {})
+    stranger.write(JSON.stringify({ type: 'command', command: 'previous' }) + '\n')
+
+    const received: LanMessage[] = []
+    client = connectLanClient({ host: '127.0.0.1', port: server.port, secret: 'hunter2', onMessage: (m) => received.push(m), onClose: () => {} })
+    await waitFor(() => received.some((m) => m.type === 'welcome'))
+    expect(received[0]).toMatchObject({ commands: true })
+    client.send({ type: 'command', command: 'next' })
+    await waitFor(() => commands.length > 0)
+    expect(commands).toEqual(['next'])
+    stranger.destroy()
+  })
 })

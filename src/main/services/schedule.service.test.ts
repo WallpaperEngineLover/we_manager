@@ -5,6 +5,8 @@ const m = vi.hoisted(() => ({
   runAction: vi.fn<(action: unknown, screen: string) => Promise<void>>(() => Promise.resolve()),
   notify: vi.fn<(channel: string, name: string) => void>(),
   setBusy: vi.fn<(name: string, source: unknown) => void>(),
+  desktopDark: null as boolean | null,
+  refresh: vi.fn<(maxAgeMs?: number) => Promise<void>>(() => Promise.resolve()),
   theme: { shouldUseDarkColors: false, handler: null as null | (() => void) }
 }))
 
@@ -17,6 +19,7 @@ vi.mock('electron', () => ({
     on: (_e: string, cb: () => void) => { m.theme.handler = cb }
   }
 }))
+vi.mock('../utils/platform', () => ({ desktopPrefersDark: () => m.desktopDark, refreshDesktopTheme: m.refresh }))
 vi.mock('./display.service', () => ({ setBusyWallpaperSource: m.setBusy }))
 vi.mock('./rule-actions.service', () => ({ runAction: m.runAction, runningWallpaperIds: () => [] }))
 vi.mock('../utils/notifyWindow', () => ({ sendToRenderer: m.notify }))
@@ -122,6 +125,70 @@ describe('initSchedule', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(m.runAction).toHaveBeenCalledTimes(2)
     expect(m.notify).toHaveBeenCalledWith(expect.any(String), 'B')
+    vi.useRealTimers()
+  })
+
+  it('follows the desktop when the app has a theme of its own', async () => {
+    vi.useFakeTimers()
+    vi.resetModules()
+    const fresh = await import('./schedule.service')
+    m.desktopDark = false
+    fresh.saveScheduleRule(rule({ name: 'Dark', trigger: { type: 'theme', theme: 'dark' } }) as never)
+    fresh.initSchedule([])
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(m.runAction).not.toHaveBeenCalled()
+    m.desktopDark = true
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(m.runAction).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(m.runAction).toHaveBeenCalledTimes(1)
+    m.desktopDark = null
+    vi.useRealTimers()
+  })
+
+  it('waits for the answer of the desktop before it compares, and asks only for a theme rule', async () => {
+    vi.useFakeTimers()
+    vi.resetModules()
+    const fresh = await import('./schedule.service')
+    m.desktopDark = false
+    fresh.initSchedule([])
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(m.refresh).not.toHaveBeenCalled()
+
+    fresh.saveScheduleRule(rule({ name: 'Dark', trigger: { type: 'theme', theme: 'dark' } }) as never)
+    await vi.advanceTimersByTimeAsync(30_000)
+    let answer = (): void => {}
+    m.refresh.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    m.theme.handler!()
+    expect(m.refresh).toHaveBeenLastCalledWith(0)
+    m.desktopDark = true
+    await vi.advanceTimersByTimeAsync(0)
+    expect(m.runAction).not.toHaveBeenCalled()
+    answer()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(m.runAction).toHaveBeenCalledTimes(1)
+    m.desktopDark = null
+    vi.useRealTimers()
+  })
+
+  it('does not take the first answer of a slow portal for a change', async () => {
+    vi.useFakeTimers()
+    vi.resetModules()
+    const fresh = await import('./schedule.service')
+    m.desktopDark = null
+    m.theme.shouldUseDarkColors = true
+    fresh.saveScheduleRule(rule({ name: 'Light', trigger: { type: 'theme', theme: 'light' } }) as never)
+    fresh.initSchedule([])
+    m.desktopDark = false
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(m.runAction).not.toHaveBeenCalled()
+    m.desktopDark = true
+    await vi.advanceTimersByTimeAsync(30_000)
+    m.desktopDark = false
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(m.runAction).toHaveBeenCalledTimes(1)
+    m.desktopDark = null
+    m.theme.shouldUseDarkColors = false
     vi.useRealTimers()
   })
 })

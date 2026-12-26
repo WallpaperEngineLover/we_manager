@@ -4,7 +4,7 @@ import { CARD_PLAY_DEFAULT_SCREEN } from '@shared/playScreen'
 import { usePromptHost } from '../../hooks/usePromptHost'
 import { t } from '../../i18n'
 import ScreenSelect from './ScreenSelect'
-import PromptDialog from './PromptDialog'
+import PromptDialog, { PromptButton } from './PromptDialog'
 
 export interface PlayScreenAnswer {
   screen: ScreenTarget
@@ -33,8 +33,7 @@ export default function PlayScreenPrompt() {
   if (!pending) return null
 
   return (
-    <PromptDialog titleId="play-screen-title" onCancel={() => { finish(null) }}>
-      <h3 id="play-screen-title" className="text-sm font-semibold text-gray-100">{t('playlist.whichScreen')}</h3>
+    <PromptDialog title={t('playlist.whichScreen')} onCancel={() => { finish(null) }}>
       <div className="mt-3">
         <ScreenSelect targets={pending.targets} value={value} onChange={setValue} title={t('playlist.whichScreen')} />
       </div>
@@ -43,21 +42,18 @@ export default function PlayScreenPrompt() {
         {t('playScreen.always')}
       </label>
       <div className="mt-4 flex justify-end gap-2">
-        <button
-          type="button"
+        <PromptButton
           onClick={() => { finish(null) }}
-          className="rounded-lg px-3 py-1.5 text-sm text-gray-300 hover:bg-fg/5"
         >
           {t('common.cancel')}
-        </button>
-        <button
-          type="button"
+        </PromptButton>
+        <PromptButton
+          primary
           autoFocus
           onClick={() => { finish({ screen: value, always }) }}
-          className="rounded-lg bg-accent-600 px-3 py-1.5 text-sm text-white hover:bg-accent-500"
         >
           {t('play.wallpaper')}
-        </button>
+        </PromptButton>
       </div>
     </PromptDialog>
   )

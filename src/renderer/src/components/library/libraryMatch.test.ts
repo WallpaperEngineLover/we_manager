@@ -17,7 +17,7 @@ function wp(id: string, extra: Partial<WallpaperMeta> = {}): WallpaperMeta {
   return { id, title: id, type: 'scene', source: 'workshop', tags: [], ...extra } as WallpaperMeta
 }
 
-const sets: SteamSets = { liked: new Set(['2']), disliked: new Set(['3']), favorite: new Set(['2', '3']) }
+const sets: SteamSets = { liked: new Set(['2']), disliked: new Set(['3']), favorite: new Set(['2', '3']), playing: new Set(['1']) }
 const all = [wp('1'), wp('2', { hdr: true }), wp('3', { type: 'video', videoCodec: 'h264', downloadFailed: true })]
 
 function ids(state: Partial<typeof DEFAULT_STATE>) {
@@ -34,6 +34,7 @@ describe('filterWallpapers', () => {
     expect(ids({ favoritesOnly: true, likedOnly: true })).toEqual(['2'])
     expect(ids({ hdrOnly: true, dislikedOnly: true })).toEqual([])
     expect(ids({ failedOnly: true })).toEqual(['3'])
+    expect(ids({ playingOnly: true })).toEqual(['1'])
   })
 
   it('filters by codec', () => {
@@ -41,15 +42,15 @@ describe('filterWallpapers', () => {
     expect(ids({ h265Only: true })).toEqual([])
   })
 
-  it('narrows by type only once more than one is picked', () => {
-    expect(ids({ types: ['Video'] })).toEqual(['1', '2', '3'])
+  it('narrows by one type or several', () => {
+    expect(ids({ types: ['Video'] })).toEqual(['3'])
     expect(ids({ types: ['Video', 'Web'] })).toEqual(['3'])
   })
 })
 
 describe('statusCounts', () => {
   it('counts every flag', () => {
-    expect(statusCounts(all, sets)).toMatchObject({ failed: 1, liked: 1, disliked: 1, favorites: 2, hdr: 1, h264: 1, h265: 0 })
+    expect(statusCounts(all, sets)).toMatchObject({ failedOnly: 1, likedOnly: 1, dislikedOnly: 1, favoritesOnly: 2, hdrOnly: 1, h264Only: 1, h265Only: 0 })
   })
 })
 

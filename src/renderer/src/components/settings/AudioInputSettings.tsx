@@ -6,6 +6,7 @@ import { useConfig } from '../../hooks/queries'
 import { inputClass } from '../common/inputClass'
 import CommitRange from '../common/sidebar/CommitRange'
 import { t } from '../../i18n'
+import { SectionTitle } from './SettingsCard'
 
 export default function AudioInputSettings() {
   const queryClient = useQueryClient()
@@ -45,8 +46,7 @@ export default function AudioInputSettings() {
 
   return (
     <div>
-      <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">{t('audioInput.title')}</label>
-      <p className="mt-1 text-xs text-gray-600">{t('audioInput.hint')}</p>
+      <SectionTitle title={t('audioInput.title')} hint={t('audioInput.hint')} />
 
       <div className="mt-3 flex items-center gap-2">
         <Mic size={14} className="text-gray-400" />

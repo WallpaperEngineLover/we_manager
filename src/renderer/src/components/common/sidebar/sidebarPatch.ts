@@ -1,6 +1,6 @@
 import type { HotswapSettings, WallpaperMeta } from '@shared/types'
 
-// these can't be hotswapped, the engine has to start again
+// not part of a live patch: the wallpaper is applied again, and the engine decides whether that needs a new process
 const RESTART_KEYS = ['customArgs', 'disabledEffects', 'enabledEffects', 'engineFlags', 'clampMode']
 
 // a split takes the layout of its slots from the wallpaper and nothing else, and a single wallpaper would replace it

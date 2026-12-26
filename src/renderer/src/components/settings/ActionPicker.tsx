@@ -60,23 +60,19 @@ export default function ActionPicker({ action, screen, onAction, onScreen }: Pro
     return selected && !matches.includes(selected) ? [selected, ...matches] : matches
   }, [wallpapers, wallpaperFilter, selectedWallpaperId])
 
+  const emptyActions: Record<ScheduleAction['type'], ScheduleAction> = {
+    wallpaper: { type: 'wallpaper', wallpaperId: '' },
+    playlist: { type: 'playlist', playlistId: playlists[0]?.id ?? '' },
+    profile: { type: 'profile', profileId: profiles[0]?.id ?? '' },
+    stop: { type: 'stop' }
+  }
+
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
         <select
           value={action.type}
-          onChange={(e) => {
-            const type = e.target.value as ScheduleAction['type']
-            onAction(
-              type === 'wallpaper'
-                ? { type, wallpaperId: '' }
-                : type === 'playlist'
-                  ? { type, playlistId: playlists[0]?.id ?? '' }
-                  : type === 'profile'
-                    ? { type, profileId: profiles[0]?.id ?? '' }
-                    : { type }
-            )
-          }}
+          onChange={(e) => { onAction(emptyActions[e.target.value as ScheduleAction['type']]) }}
           className={inputClass}
         >
           <option value="wallpaper">{t('schedule.showWallpaper')}</option>

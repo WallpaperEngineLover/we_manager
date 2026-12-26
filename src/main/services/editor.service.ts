@@ -1,11 +1,12 @@
-import { spawn } from 'child_process'
 import * as fs from 'fs'
 import * as path from 'path'
 import { app } from 'electron'
 import type { EditorStatus } from '@shared/types'
 import { findLweBinary, findWeAssetsDir } from './lwe-binary'
+import { execFileAsync } from '../utils/exec'
 import { isFlatpak } from '../utils/flatpak'
 import { whichCommand } from '../utils/platform'
+import { spawnDetached } from '../utils/spawnDetached'
 
 const EDITOR_BINARY = 'lwe-editor'
 const PATH_LOOKUP_TTL_MS = 60_000
@@ -59,6 +60,18 @@ function ownProgram(): string | undefined {
   return app.isPackaged ? process.execPath : undefined
 }
 
+const START_CHECK_MS = 1500
+
+/** Its output is not kept, a pipe would end the editor together with the app. One that cannot be run at all says why again */
+async function startProblem(editor: string, code: number | null, signal: NodeJS.Signals | null): Promise<string> {
+  if (code === 126 || code === 127) {
+    const failed = await execFileAsync(editor, ['--version'], { timeout: 3000 }).then(() => null, (err: Error & { stderr?: string }) => err)
+    const reason = failed?.stderr?.trim().split('\n').at(-1) || failed?.message
+    if (reason) return reason
+  }
+  return signal ? `killed by ${signal}` : `exit code ${code}`
+}
+
 export function launchEditor(extraArgs: string[] = []): Promise<{ ok: boolean; message?: string }> {
   const editor = findEditorBinary()
   if (!editor) return Promise.resolve({ ok: false, message: 'The wallpaper editor is not installed' })
@@ -75,11 +88,17 @@ export function launchEditor(extraArgs: string[] = []): Promise<{ ok: boolean; m
   delete env.ELECTRON_RUN_AS_NODE
 
   return new Promise((resolve) => {
-    const child = spawn(editor, args, { detached: true, stdio: 'ignore', env })
-    child.once('error', (err) => resolve({ ok: false, message: err.message }))
-    child.once('spawn', () => {
-      child.unref()
-      resolve({ ok: true })
+    const child = spawnDetached(editor, args, { stdio: 'ignore', env })
+    const started = setTimeout(() => { resolve({ ok: true }) }, START_CHECK_MS)
+    child.once('error', (err) => {
+      clearTimeout(started)
+      resolve({ ok: false, message: err.message })
     })
+    child.once('exit', (code, signal) => {
+      clearTimeout(started)
+      if (code === 0) resolve({ ok: true })
+      else void startProblem(editor, code, signal).then((message) => { resolve({ ok: false, message }) })
+    })
+    child.unref()
   })
 }

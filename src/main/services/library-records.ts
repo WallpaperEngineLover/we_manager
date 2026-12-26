@@ -1,16 +1,12 @@
 import * as fs from 'fs'
 import * as path from 'path'
+import { IpcChannels } from '@shared/ipc-channels'
 import type { WallpaperMeta } from '@shared/types'
 import { normalizeWallpaperFlags } from '@shared/engineFlags'
+import { sendToRenderer } from '../utils/notifyWindow'
 import { getThumbnailsPath } from '../utils/paths'
 import { forgetDuration, revalidateDuration, fillMissingDurations } from '../utils/videoDurationCache'
 import { getWallpaper, store } from './library-store'
-
-let durationListener: (() => void) | undefined
-
-export function onVideoDurationsChanged(listener: () => void): void {
-  durationListener = listener
-}
 
 export function refreshVideoProbe(id: string): void {
   forgetDuration(id)
@@ -20,7 +16,7 @@ export function refreshVideoProbe(id: string): void {
 
 export function recheckDuration(meta: WallpaperMeta, onlyKnown = true): void {
   void revalidateDuration(meta, onlyKnown).then((changed) => {
-    if (changed) durationListener?.()
+    if (changed) sendToRenderer(IpcChannels.EVENT_LIBRARY_CHANGED)
   }, () => {})
 }
 
@@ -34,7 +30,7 @@ let notifyTimer: ReturnType<typeof setTimeout> | undefined
 function notifyDurations(): void {
   notifyTimer = undefined
   lastNotified = Date.now()
-  durationListener?.()
+  sendToRenderer(IpcChannels.EVENT_LIBRARY_CHANGED)
 }
 
 function durationLearned(): void {
@@ -81,13 +77,17 @@ export function applyWallpaperChanges(changes: {
     wallpapers[id] = { ...wallpapers[id], ...patch, updatedAt: wallpapers[id].updatedAt }
     if (patch.file !== undefined || patch.localPath !== undefined) recheckDuration(wallpapers[id])
   }
-  for (const id of changes.deletes ?? []) {
-    forgetDuration(id)
-    const thumbnail = wallpapers[id]?.customPreview
-    if (thumbnail && path.dirname(thumbnail) === getThumbnailsPath()) fs.rmSync(thumbnail, { force: true })
-    delete wallpapers[id]
-  }
+  for (const id of changes.deletes ?? []) dropWallpaper(id)
   store.set('wallpapers', wallpapers)
+}
+
+// gone for every reader at once, but the file keeps the entry until the next write of the library
+export function dropWallpaper(id: string): void {
+  const wallpapers = store.get('wallpapers')
+  forgetDuration(id)
+  const thumbnail = wallpapers[id]?.customPreview
+  if (thumbnail && path.dirname(thumbnail) === getThumbnailsPath()) fs.rmSync(thumbnail, { force: true })
+  delete wallpapers[id]
 }
 
 export function upsertWallpaper(meta: WallpaperMeta, videoMayHaveChanged = true): void {
@@ -102,6 +102,10 @@ export function updateWallpaper(id: string, patch: Partial<WallpaperMeta>): void
   const current = getWallpaper(id)
   if (!current) throw new Error(`Wallpaper ${id} not found`)
   upsertWallpaper({ ...current, ...patch, updatedAt: current.updatedAt }, patch.file !== undefined || patch.localPath !== undefined)
+}
+
+export function countApplied(id: string): void {
+  updateWallpaper(id, { appliedCount: (getWallpaper(id)?.appliedCount ?? 0) + 1, lastAppliedAt: Date.now() })
 }
 
 export function deleteWallpaper(id: string): void {

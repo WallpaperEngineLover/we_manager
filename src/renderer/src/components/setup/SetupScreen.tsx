@@ -1,10 +1,13 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { FolderOpen, Check, Upload, FilePlus, Loader2, ArrowRight } from 'lucide-react'
+import { Check, Upload, FilePlus, Loader2, ArrowRight } from 'lucide-react'
 import { t, tn } from '../../i18n'
 import LanguageSelect from '../settings/LanguageSelect'
+import { FolderInput } from '../settings/SavedFields'
 import UpdateCheckChoices from '../updates/UpdateCheckChoices'
 import ConfigImportReport from '../playlist/ConfigImportReport'
+import InstallFolderWarning from '../common/InstallFolderWarning'
+import { useBusy } from '../../hooks/useBusy'
 import { useWeConfigImport } from '../../hooks/useWeConfigImport'
 import { UPDATE_STATUS_KEY, useUpdateStatus } from '../../hooks/queries'
 import { ipcMessage } from '@shared/ipcError'
@@ -17,7 +20,7 @@ interface SetupScreenProps {
 export default function SetupScreen({ defaultPath, onComplete }: SetupScreenProps) {
   const [step, setStep] = useState<1 | 2>(1)
   const [selectedPath, setSelectedPath] = useState(defaultPath)
-  const [saving, setSaving] = useState(false)
+  const [saving, runSaving] = useBusy()
   const [importing, setImporting] = useState(false)
   const [importResult, setImportResult] = useState<string | null>(null)
   const [updateChecks, setUpdateChecks] = useState({ app: true, engine: true })
@@ -32,10 +35,10 @@ export default function SetupScreen({ defaultPath, onComplete }: SetupScreenProp
   }
 
   async function handleConfirmPath() {
-    setSaving(true)
-    await window.electronAPI.config.setWorkshopPath(selectedPath)
-    setSaving(false)
-    setStep(2)
+    await runSaving(async () => {
+      await window.electronAPI.config.setWorkshopPath(selectedPath)
+      setStep(2)
+    })
   }
 
   async function handleImportConfig() {
@@ -106,21 +109,8 @@ export default function SetupScreen({ defaultPath, onComplete }: SetupScreenProp
               <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">
                 {t('setup.workshopFolder')}
               </label>
-              <div className="mt-2 flex gap-2">
-                <input
-                  type="text"
-                  value={selectedPath}
-                  onChange={(e) => { setSelectedPath(e.target.value) }}
-                  className="flex-1 rounded-lg bg-fg/5 px-3 py-2 text-sm text-gray-200 outline-none focus:ring-1 focus:ring-accent-500"
-                />
-                <button
-                  onClick={() => void handleBrowse()}
-                  className="flex items-center gap-2 rounded-lg bg-fg/5 px-3 py-2 text-sm text-gray-300 hover:bg-fg/10"
-                >
-                  <FolderOpen size={16} />
-                  {t('common.browse')}
-                </button>
-              </div>
+              <FolderInput value={selectedPath} onChange={setSelectedPath} onBrowse={() => void handleBrowse()} />
+              <InstallFolderWarning folder={selectedPath} onUse={setSelectedPath} />
               <p className="mt-1 text-xs text-gray-600">
                 {tn('setup.typically', { path: <span className="font-mono">{platformHint}</span> })}
               </p>

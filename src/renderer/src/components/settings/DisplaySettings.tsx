@@ -7,6 +7,7 @@ import { t } from '../../i18n'
 import { toggle } from '../../utils/array'
 import { screenLabel } from '../../utils/screens'
 import type { MessageKey } from '@shared/i18n'
+import { SectionTitle } from './SettingsCard'
 
 const MODES: { mode: DisplayMode; label: MessageKey; icon: typeof Monitor }[] = [
   { mode: 'shared', label: 'display.shared', icon: Monitor },
@@ -54,10 +55,7 @@ export default function DisplaySettings({ screens }: { screens: string[] }) {
 
   return (
     <div>
-      <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">{t('display.title')}</label>
-      <p className="mt-1 text-xs text-gray-600">
-        {t('display.description')}
-      </p>
+      <SectionTitle title={t('display.title')} hint={t('display.description')} />
       <div className="mt-3 inline-flex overflow-hidden rounded-lg text-sm">
         {MODES.map(({ mode, label, icon: Icon }) => (
           <button

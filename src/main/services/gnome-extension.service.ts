@@ -2,10 +2,11 @@ import * as fs from 'fs'
 import * as path from 'path'
 import type { GnomeExtensionStatus } from '@shared/types'
 import { detectDesktopEnv, isWaylandSession } from '../utils/platform'
-import { hostCommand, isFlatpak, toHostPath } from '../utils/flatpak'
+import { isFlatpak, toHostPath } from '../utils/flatpak'
+import { resolveLinks } from '../utils/fsutil'
+import { runHost } from '../utils/hostRun'
 import { getLweStatus } from './lwe-binary'
 import { t } from '../i18n'
-import { execFileAsync } from '../utils/exec'
 import { defaultDataHome, dataHome } from '../utils/xdg'
 
 /** GNOME has no layer-shell, the engine's extension makes desktop windows. A fresh install needs a re-login */
@@ -18,11 +19,10 @@ function userExtensionDir(): string {
   return path.join(home, 'gnome-shell', 'extensions', GNOME_EXTENSION_UUID)
 }
 
-function bundledExtensionDir(enginePath = getLweStatus().path): string | undefined {
+function bundledExtensionDir(): string | undefined {
+  const enginePath = getLweStatus().path
   if (!enginePath) return undefined
-  let real = enginePath
-  try { real = fs.realpathSync(enginePath) } catch { }
-  const dir = path.join(path.dirname(real), 'gnome-shell-extension', GNOME_EXTENSION_UUID)
+  const dir = path.join(path.dirname(resolveLinks(enginePath)), 'gnome-shell-extension', GNOME_EXTENSION_UUID)
   return fs.existsSync(path.join(dir, 'metadata.json')) ? dir : undefined
 }
 
@@ -41,17 +41,6 @@ export function parseExtensionState(output: string): string | undefined {
   return output.match(/^\s*State:\s*(.+?)\s*$/m)?.[1]?.toUpperCase()
 }
 
-async function runHost(cmd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<{ ok: boolean; out: string }> {
-  const [file, fileArgs] = hostCommand(cmd, args, env ? { env } : {})
-  try {
-    const { stdout, stderr } = await execFileAsync(file, fileArgs, { timeout: 10000, encoding: 'utf8', ...(env ? { env: { ...process.env, ...env } } : {}) })
-    return { ok: true, out: `${stdout}${stderr}` }
-  } catch (error) {
-    const failure = error as { stdout?: string; stderr?: string; message?: string }
-    return { ok: false, out: `${failure.stdout ?? ''}${failure.stderr ?? ''}` || (failure.message ?? '') }
-  }
-}
-
 function isGnomeWayland(): boolean {
   return detectDesktopEnv() === 'gnome' && isWaylandSession()
 }
@@ -68,8 +57,8 @@ export async function getGnomeExtensionStatus(): Promise<GnomeExtensionStatus> {
 
   // force English output, the state line is localized otherwise
   const info = await runHost('gnome-extensions', ['info', GNOME_EXTENSION_UUID], { LC_ALL: 'C' })
-  const state = info.ok ? parseExtensionState(info.out) : undefined
-  if (isFlatpak()) Object.assign(base, await flatpakDetails(bundled))
+  const state = info.ok ? parseExtensionState(info.output) : undefined
+  if (isFlatpak()) Object.assign(base, flatpakDetails(bundled))
 
   if (state === 'ACTIVE' || state === 'ENABLED') {
     if (bundledVersion && installedVersion && bundledVersion !== installedVersion) {
@@ -77,7 +66,7 @@ export async function getGnomeExtensionStatus(): Promise<GnomeExtensionStatus> {
     }
     return { ...base, state: 'active' }
   }
-  if (state === 'ERROR' || state === 'OUT OF DATE') return { ...base, state: 'error', detail: info.out.trim() }
+  if (state === 'ERROR' || state === 'OUT OF DATE') return { ...base, state: 'error', detail: info.output }
   if (state) return { ...base, state: 'disabled' }
 
   if (installedVersion !== undefined) return { ...base, state: 'needs-relogin' }
@@ -93,9 +82,9 @@ export function flatpakInstallCommands(hostDir: string): string[] {
   ]
 }
 
-function flatpakDetails(bundled: string | undefined): Promise<Partial<GnomeExtensionStatus>> {
+function flatpakDetails(bundled: string | undefined): Partial<GnomeExtensionStatus> {
   const hostDir = bundled ? toHostPath(bundled) : undefined
-  return Promise.resolve(hostDir ? { flatpakCommands: flatpakInstallCommands(hostDir) } : {})
+  return hostDir ? { flatpakCommands: flatpakInstallCommands(hostDir) } : {}
 }
 
 export async function installGnomeExtension(): Promise<{ ok: boolean; message: string; status: GnomeExtensionStatus }> {
@@ -137,7 +126,7 @@ export function parseStringArray(value: string): string[] {
 async function addToEnabledExtensions(): Promise<void> {
   const current = await runHost('gsettings', ['get', 'org.gnome.shell', 'enabled-extensions'])
   if (!current.ok) return
-  const uuids = parseStringArray(current.out)
+  const uuids = parseStringArray(current.output)
   if (uuids.includes(GNOME_EXTENSION_UUID)) return
   const list = [...uuids, GNOME_EXTENSION_UUID].map(uuid => `'${uuid}'`).join(', ')
   await runHost('gsettings', ['set', 'org.gnome.shell', 'enabled-extensions', `[${list}]`])

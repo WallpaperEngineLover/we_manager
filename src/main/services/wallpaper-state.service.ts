@@ -17,19 +17,10 @@ export function getAssignments(): Record<ScreenTarget, string> {
   return legacy ? { '*': legacy } : {}
 }
 
-function dropSplit(screen?: ScreenTarget): void {
-  const current = store.get('splitActive') ?? {}
-
-  if (screen === undefined) {
-    if (Object.keys(current).length > 0) store.set('splitActive', {})
-    return
-  }
-
-  if (!(screen in current)) return
-
-  const next = { ...current }
-  delete next[screen]
-  store.set('splitActive', next)
+function dropSplits(screens?: readonly ScreenTarget[]): void {
+  const current = Object.entries(store.get('splitActive') ?? {})
+  const left = current.filter(([screen]) => screens && !screens.includes(screen))
+  if (left.length < current.length) store.set('splitActive', Object.fromEntries(left))
 }
 
 export function getSpanGroups(): Record<ScreenTarget, string[]> {
@@ -66,17 +57,15 @@ export function setAssignment(screen: ScreenTarget, wallpaperId: string): void {
   if (screen !== '*') delete next['*']
   next[screen] = wallpaperId
   store.set('assignments', next)
-  dropSplit(screen === '*' ? undefined : screen)
+  dropSplits(screen === '*' ? undefined : [screen])
 }
 
 export function setSpanAssignment(screens: readonly ScreenTarget[], wallpaperId: string): void {
   dropSpans(screens)
   const next = { ...getAssignments() }
   delete next['*']
-  for (const screen of screens) {
-    next[screen] = wallpaperId
-    dropSplit(screen)
-  }
+  for (const screen of screens) next[screen] = wallpaperId
+  dropSplits(screens)
   store.set('assignments', next)
   store.set('spanGroups', { ...getSpanGroups(), [screens[0]]: [...screens] })
 }
@@ -90,7 +79,7 @@ export function clearAssignment(screen?: ScreenTarget): void {
     delete next[screen]
     store.set('assignments', next)
   }
-  dropSplit(screen)
+  dropSplits(screen === undefined ? undefined : [screen])
 }
 
 export function markSplitActive(screen: ScreenTarget): void {
@@ -105,6 +94,3 @@ export function isSplitActive(screen: ScreenTarget): boolean {
   return store.get('splitActive')?.[screen] === true
 }
 
-export function getActiveWallpaperId(): string | undefined {
-  return Object.values(getAssignments())[0]
-}

@@ -16,7 +16,6 @@ function sessionEnvArgs(env: NodeJS.ProcessEnv = process.env): string[] {
   return SESSION_VARIABLES.filter((name) => env[name]).map((name) => `--env=${name}=${env[name]}`)
 }
 
-/** Runs on the host, through flatpak-spawn inside a Flatpak */
 export function hostCommand(cmd: string, args: string[] = [], opts: { dieWithApp?: boolean; env?: NodeJS.ProcessEnv } = {}): [string, string[]] {
   if (!isFlatpak()) return [cmd, args]
   // SIGKILL cannot reach the host through flatpak-spawn, --watch-bus ends the command when this app's bus connection goes

@@ -4,24 +4,9 @@ import type { WallpaperMeta } from '@shared/types'
 import { openStore } from '../utils/safeStore'
 import { listFilesWithSizes } from '../utils/fsutil'
 import { backupMatchesSource, hasBackupFiles } from './backup.service'
-import { serialQueue } from '../utils/concurrency'
+import { forEachLimit, serialQueue } from '../utils/concurrency'
 
-export function getDirSize(dirPath: string): number {
-  let total = 0
-  try {
-    for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
-      const full = path.join(dirPath, entry.name)
-      if (entry.isDirectory()) {
-        total += getDirSize(full)
-      } else if (entry.isFile()) {
-        try { total += fs.statSync(full).size } catch { }
-      }
-    }
-  } catch { }
-  return total
-}
-
-const SIZE_CHECK_BATCH = 4
+const SIZE_CHECK_CONCURRENCY = 4
 
 // extra folders are often on HDDs, don't block the main process
 export async function getDirSizeAsync(dirPath: string, skipShaderCache = false): Promise<number> {
@@ -93,28 +78,24 @@ async function measureSizes(list: WallpaperMeta[], pruneUnlisted: boolean): Prom
       cacheChanged = true
     }
   }
-  for (let i = 0; i < measured.length; i += SIZE_CHECK_BATCH) {
-    await Promise.all(
-      measured.slice(i, i + SIZE_CHECK_BATCH).map(async (w) => {
-        const dir = w.localPath!
-        const [stat, project] = await Promise.all([
-          fs.promises.stat(dir).catch(() => null),
-          fs.promises.stat(path.join(dir, 'project.json')).catch(() => null)
-        ])
-        if (!stat?.isDirectory()) return
-        const projectMtimeMs = project?.mtimeMs ?? 0
-        const mtimeMs = await newestEntryMtime(dir, stat.mtimeMs)
-        const seen = sizeSeen.get(dir)
-        if (seen && seen.mtimeMs === mtimeMs && seen.projectMtimeMs === projectMtimeMs && seen.size === w.fileSize) return
-        const fileSize = await getDirSizeAsync(dir, true)
-        // a folder that could not be read comes back as 0
-        if (fileSize <= 0) return
-        sizeSeen.set(dir, { mtimeMs, projectMtimeMs, size: fileSize })
-        cacheChanged = true
-        if (fileSize !== w.fileSize) patches.push({ id: w.id, patch: { fileSize } })
-      })
-    )
-  }
+  await forEachLimit(measured, SIZE_CHECK_CONCURRENCY, async (w) => {
+    const dir = w.localPath!
+    const [stat, project] = await Promise.all([
+      fs.promises.stat(dir).catch(() => null),
+      fs.promises.stat(path.join(dir, 'project.json')).catch(() => null)
+    ])
+    if (!stat?.isDirectory()) return
+    const projectMtimeMs = project?.mtimeMs ?? 0
+    const mtimeMs = await newestEntryMtime(dir, stat.mtimeMs)
+    const seen = sizeSeen.get(dir)
+    if (seen && seen.mtimeMs === mtimeMs && seen.projectMtimeMs === projectMtimeMs && seen.size === w.fileSize) return
+    const fileSize = await getDirSizeAsync(dir, true)
+    // a folder that could not be read comes back as 0
+    if (fileSize <= 0) return
+    sizeSeen.set(dir, { mtimeMs, projectMtimeMs, size: fileSize })
+    cacheChanged = true
+    if (fileSize !== w.fileSize) patches.push({ id: w.id, patch: { fileSize } })
+  })
   if (cacheChanged) sizeStore.set('seen', Object.fromEntries(sizeSeen))
   return patches
 }

@@ -10,30 +10,18 @@ import type { PreviewSize } from '../../hooks/usePreviewSize'
 import { openProfilePage } from '../../utils/steam'
 import { t } from '../../i18n'
 import type { DownloadSize } from './WorkshopContextMenu'
-import type { PublishedRange, TrendWindow } from './workshopFilters'
+import type { WorkshopFilterControls } from './useWorkshopFilters'
 import TrendWindowPicker from './TrendWindowPicker'
 import PublishedRangePicker from './PublishedRangePicker'
 
 interface Props {
+  controls: WorkshopFilterControls
   showFilters: boolean
   setShowFilters: (update: (open: boolean) => boolean) => void
-  activeCount: number
-  searchText: string
-  setSearchText: (text: string) => void
   creatorFilter: string | null
-  onClearCreatorFilter?: () => void
-  source: WorkshopSource
-  setSource: (source: WorkshopSource) => void
-  activeSource: WorkshopSource
-  queryType: WorkshopQueryType
-  setQueryType: (type: WorkshopQueryType) => void
-  trendWindow: TrendWindow | null
-  setTrendWindow: (window: TrendWindow) => void
-  publishedRange: PublishedRange | null
-  setPublishedRange: (range: PublishedRange) => void
+  onClearCreatorFilter: () => void
   previewSize: PreviewSize
   setPreviewSize: (size: PreviewSize) => void
-  clearAll: () => void
   selection: Set<string>
   selectionSize: DownloadSize | null
   enqueueSubscribe: (ids: string[]) => void
@@ -75,31 +63,21 @@ function useLabelLevel(maxLevel: number) {
 }
 
 export default function WorkshopToolbar({
+  controls,
   showFilters,
   setShowFilters,
-  activeCount,
-  searchText,
-  setSearchText,
   creatorFilter,
   onClearCreatorFilter,
-  source,
-  setSource,
-  activeSource,
-  queryType,
-  setQueryType,
-  trendWindow,
-  setTrendWindow,
-  publishedRange,
-  setPublishedRange,
   previewSize,
   setPreviewSize,
-  clearAll,
   selection,
   selectionSize,
   enqueueSubscribe
 }: Props) {
+  const { activeCount, activeSource, source, setSource, queryType, setQueryType, trendWindow, publishedRange } = controls
   const [showActions, setShowActions] = usePersistentState('we-workshop-show-actions', false, (stored) => stored === true)
   const hasSelection = selection.size > 0
+  const fixedOrder = activeSource !== 'all' && activeSource !== 'subscribed'
   const hasReset = activeCount > 0
   const labelSteps = (hasReset ? 1 : 0) + (hasSelection ? 2 : 0)
   const maxLevel = labelSteps + 4
@@ -119,10 +97,10 @@ export default function WorkshopToolbar({
           >
             <FiltersToggle open={showFilters} activeCount={activeCount} compact={level > labelSteps} onClick={() => { setShowFilters((v) => !v) }} />
             <SearchInput
-              value={searchText}
+              value={controls.searchText}
               placeholder={t('workshop.searchPlaceholder')}
               title={t('workshop.searchHint')}
-              onChange={setSearchText}
+              onChange={controls.setSearchText}
             />
             {!creatorFilter && (
               <select
@@ -139,8 +117,8 @@ export default function WorkshopToolbar({
             )}
             <select
               value={queryType}
-              disabled={activeSource !== 'all' && activeSource !== 'subscribed'}
-              title={activeSource !== 'all' && activeSource !== 'subscribed' ? t('workshop.sourceFixedOrder') : undefined}
+              disabled={fixedOrder}
+              title={fixedOrder ? t('workshop.sourceFixedOrder') : undefined}
               onChange={(e) => { setQueryType(e.target.value as WorkshopQueryType) }}
               className="rounded-lg bg-card px-3 py-2 text-sm text-gray-200 outline-none focus:ring-1 focus:ring-accent-500 disabled:opacity-50"
             >
@@ -150,10 +128,10 @@ export default function WorkshopToolbar({
               <option value="RankedByTotalUniqueSubscriptions">{t('workshop.sortSubscribed')}</option>
               <option value="RankedByLastUpdatedDate">{t('workshop.sortUpdated')}</option>
             </select>
-            {trendWindow !== null && <TrendWindowPicker value={trendWindow} onChange={setTrendWindow} />}
-            {publishedRange !== null && <PublishedRangePicker value={publishedRange} onChange={setPublishedRange} />}
+            {trendWindow !== null && <TrendWindowPicker value={trendWindow} onChange={controls.setTrendWindow} />}
+            {publishedRange !== null && <PublishedRangePicker value={publishedRange} onChange={controls.setPublishedRange} />}
             <PreviewSizeToggle value={previewSize} onChange={setPreviewSize} />
-            {hasReset && <ResetFiltersButton onClick={clearAll} compact={level >= 1} />}
+            {hasReset && <ResetFiltersButton onClick={controls.clearAll} compact={level >= 1} />}
           </div>
           <div style={{ zoom }} className="flex shrink-0 items-center gap-3 self-start">
             {hasSelection && (
@@ -202,7 +180,7 @@ export default function WorkshopToolbar({
             <ExternalLink size={11} /> {t('workshop.viewProfile')}
           </button>
           <button
-            onClick={() => onClearCreatorFilter?.()}
+            onClick={onClearCreatorFilter}
             className="ml-auto flex items-center gap-1 rounded bg-fg/5 px-2 py-1 text-gray-300 hover:bg-fg/10"
           >
             <X size={11} /> {t('common.clear')}

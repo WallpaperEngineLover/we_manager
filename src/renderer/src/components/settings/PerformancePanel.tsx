@@ -14,7 +14,7 @@ interface Props {
 }
 
 export default function PerformancePanel({ fpsSettings }: Props) {
-  const { defaultFps, setDefaultFps } = fpsSettings
+  const { defaultFps } = fpsSettings
   const flags = useConfig()?.engineFlags
   const automuteIgnored = useAutomuteIgnored().length > 0
   const hasProfiles = useProfiles().length > 0
@@ -25,8 +25,8 @@ export default function PerformancePanel({ fpsSettings }: Props) {
   return (
     <div className="settings-sections max-w-lg">
       <PerformanceSettings
-        defaultFps={defaultFps ? Number(defaultFps) : null}
-        onDefaultFpsChanged={(fps) => { setDefaultFps(fps != null ? String(fps) : '') }}
+        defaultFps={defaultFps.text ? Number(defaultFps.text) : null}
+        onDefaultFpsChanged={(fps) => { defaultFps.load(fps != null ? String(fps) : '') }}
       />
 
       <Advanced inUse={automuteIgnored}>

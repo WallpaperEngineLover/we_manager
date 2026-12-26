@@ -42,7 +42,15 @@ describe('persistAndMaybeRelaunch', () => {
   it('pushes a live change to the running engine and keeps it running', async () => {
     const { result } = setup()
     await act(async () => { await result.current.persistAndMaybeRelaunch({ zoom: 2 }) })
-    expect(fake.api.lwe.hotswapSettings).toHaveBeenCalledWith(expect.anything(), '/lib/1')
+    expect(fake.api.lwe.hotswapSettings).toHaveBeenCalledWith(expect.anything(), '/lib/1', undefined)
+    expect(fake.api.wallpaper.apply).not.toHaveBeenCalled()
+  })
+
+  it('sends a new or cleared FPS limit to the running engine', async () => {
+    const { result } = setup()
+    await act(async () => { await result.current.persistAndMaybeRelaunch({ fpsOverride: 24 }) })
+    await act(async () => { await result.current.persistAndMaybeRelaunch({ fpsOverride: undefined }) })
+    expect(fake.api.lwe.hotswapSettings.mock.calls.map((c) => c.slice(1))).toEqual([['/lib/1', '1'], ['/lib/1', '1']])
     expect(fake.api.wallpaper.apply).not.toHaveBeenCalled()
   })
 

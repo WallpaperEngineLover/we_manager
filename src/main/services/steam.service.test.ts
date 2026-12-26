@@ -31,7 +31,9 @@ vi.mock('electron', () => ({
     }
   }
 }))
-vi.mock('./config.service', () => ({ getSteamIdentity: () => 'wallpaper-engine' }))
+const blocked = vi.hoisted(() => ({ on: false }))
+vi.mock('./config.service', () => ({ getSteamIdentity: () => 'wallpaper-engine', getSteamBlocked: () => blocked.on }))
+vi.mock('../i18n', () => ({ t: (key: string) => key }))
 vi.mock('electron-store', () => ({
   default: class {
     private data: Record<string, unknown>
@@ -41,8 +43,11 @@ vi.mock('electron-store', () => ({
     get(key: string): unknown {
       return this.data[key]
     }
-    set(key: string, value: unknown): void {
-      this.data[key] = value
+    get store(): Record<string, unknown> {
+      return this.data
+    }
+    set(key: string | Record<string, unknown>, value?: unknown): void {
+      Object.assign(this.data, typeof key === 'string' ? { [key]: value } : key)
     }
   }
 }))
@@ -59,6 +64,7 @@ vi.mock('fs', async (importOriginal) => {
 })
 
 const steam = await import('./steam.service')
+const { setMainWindow } = await import('../utils/notifyWindow')
 const { resetAuthorThrottle } = await import('./steam-author')
 
 const window = {
@@ -103,6 +109,43 @@ describe('a Steam request that never answers', () => {
   })
 })
 
+describe('a host that exits after its successor started', () => {
+  it('fails only the requests that were its own', async () => {
+    let visible = true
+    const listeners: (() => void)[] = []
+    steam.bindSteamToWindow({ ...(window as object), isVisible: () => visible, on: (_event: string, update: () => void) => listeners.push(update) } as never)
+    const show = (value: boolean): void => {
+      visible = value
+      listeners[0]()
+    }
+    show(false)
+    hosts.at(-1)?.emit('exit', null)
+    show(true)
+
+    const before = hosts.length
+    const first = steam.getLocalAccountId()
+    await vi.waitFor(() => { expect(hosts).toHaveLength(before + 1) })
+    const old = hosts[before]
+    old.kill.mockImplementation(() => {})
+    old.answer((await untilRequest(old, 'init')).id, null)
+    old.answer((await untilRequest(old, 'localplayer.getSteamId')).id, { accountId: 7 })
+    expect(await first).toBe(7)
+
+    show(false)
+    expect(old.kill).toHaveBeenCalledTimes(1)
+    show(true)
+    const second = steam.getLocalAccountId()
+    second.catch(() => {})
+    await vi.waitFor(() => { expect(hosts).toHaveLength(before + 2) })
+    const next = hosts[before + 1]
+    const init = await untilRequest(next, 'init')
+    old.emit('exit', 0)
+    next.answer(init.id, null)
+    next.answer((await untilRequest(next, 'localplayer.getSteamId')).id, { accountId: 8 })
+    expect(await second).toBe(8)
+  })
+})
+
 describe('a Steam call that reports progress (an upload)', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
@@ -114,7 +157,7 @@ describe('a Steam call that reports progress (an upload)', () => {
 
   async function startUpload(onProgress: (value: unknown) => void): Promise<{ host: FakeHost; id: number; done: Promise<unknown> }> {
     const known = new Set(hosts.flatMap((h) => h.requests.filter((r) => r.method === 'uploadItem')))
-    const done = steam.steamCallWithProgress('uploadItem', [1n, {}, 431960], onProgress)
+    const done = steam.steamRequest('uploadItem', [1n, {}, 431960], onProgress)
     // a host from an earlier test may still be connected, a new one has to be initialised first
     await vi.waitFor(() => {
       const fresh = hosts.find((h) => h.requests.some((r) => r.method === 'init' && !h.answered.has(r.id)))
@@ -153,6 +196,42 @@ describe('a Steam call that reports progress (an upload)', () => {
   })
 })
 
+describe('subscription changes', () => {
+  beforeEach(() => { steam.bindSteamToWindow(window) })
+
+  it('are reported to the window after Steam took them, and not when it refused', async () => {
+    const sent = vi.fn<(channel: string, change: unknown) => void>()
+    setMainWindow({ isDestroyed: () => false, webContents: { send: sent } } as never)
+    const call = async (change: Promise<void>, method: string, answer: (host: FakeHost, id: number) => void) => {
+      await vi.waitFor(() => { expect(hosts.at(-1)?.requests.length).toBeGreaterThan(0) })
+      const host = hosts.at(-1)!
+      const init = host.requests.find((r) => r.method === 'init')!
+      if (!host.answered.has(init.id)) {
+        host.answered.add(init.id)
+        host.answer(init.id, null)
+      }
+      const request = await untilRequest(host, method)
+      host.requests.splice(host.requests.findIndex((r) => r.id === request.id), 1)
+      expect(sent).not.toHaveBeenCalled()
+      answer(host, request.id)
+      await change.catch(() => undefined)
+      const reported = sent.mock.calls.slice()
+      sent.mockClear()
+      return reported
+    }
+    const channel = 'event:subscription-changed'
+    const accept = (host: FakeHost, id: number) => { host.answer(id, null) }
+    const refuse = (host: FakeHost, id: number) => { host.emit('message', encodeBigInts({ id, error: 'no' })) }
+    expect(await call(steam.subscribeToItem(7n), 'workshop.subscribe', accept)).toEqual([[channel, { id: '7', subscribed: true }]])
+    expect(await call(steam.unsubscribeFromItem(7n), 'workshop.unsubscribe', accept)).toEqual([[channel, { id: '7', subscribed: false }]])
+    expect(await call(steam.unsubscribeFromItem(7n), 'workshop.unsubscribe', refuse)).toEqual([])
+    setMainWindow(null)
+    blocked.on = true
+    steam.applySteamBlock()
+    blocked.on = false
+  })
+})
+
 describe('author lookups under a Steam rate limit', () => {
   const xml = '<steamID><![CDATA[Maker]]></steamID><avatarFull><![CDATA[https://x/a.jpg]]></avatarFull>'
 
@@ -186,5 +265,25 @@ describe('author lookups under a Steam rate limit', () => {
     await expect(steam.getAuthorInfo('76561190000000003')).rejects.toThrow('HTTP 500')
     expect(await steam.getAuthorInfo('76561190000000003')).toBeNull()
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('blocked in the settings', () => {
+  afterEach(() => { blocked.on = false })
+
+  it('ends the connection and refuses every call', async () => {
+    steam.bindSteamToWindow(window)
+    const call = steam.steamCall('anything')
+    const host = hosts.at(-1)!
+    const failure = call.catch((err: Error) => err.message)
+    blocked.on = true
+    steam.applySteamBlock()
+    expect(host.kill).toHaveBeenCalled()
+    expect(await failure).toContain('exited')
+
+    const before = hosts.length
+    expect(steam.isSteamRunning()).toBe(false)
+    await expect(steam.steamCall('anything')).rejects.toThrow('steam.blocked')
+    expect(hosts).toHaveLength(before)
   })
 })

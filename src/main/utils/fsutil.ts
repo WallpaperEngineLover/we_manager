@@ -18,6 +18,14 @@ export function isDirSync(p: string): boolean {
   }
 }
 
+export function resolveLinks(file: string): string {
+  try {
+    return fs.realpathSync(file)
+  } catch {
+    return file
+  }
+}
+
 export async function exists(p: string): Promise<boolean> {
   try {
     await fs.promises.access(p)
@@ -25,6 +33,11 @@ export async function exists(p: string): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+export async function fileStamp(file: string): Promise<string> {
+  const stat = await fs.promises.stat(file).catch(() => null)
+  return stat ? `${stat.mtimeMs}:${stat.size}` : ''
 }
 
 export interface FileWithSize {

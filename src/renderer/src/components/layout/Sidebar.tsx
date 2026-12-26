@@ -1,8 +1,7 @@
 import { Globe, Library, ListVideo, Settings, type LucideIcon } from 'lucide-react'
 import clsx from 'clsx'
 import { t } from '../../i18n'
-
-type View = 'workshop' | 'library' | 'playlists' | 'settings'
+import type { View } from './AppParts'
 
 interface SidebarProps {
   activeView: View

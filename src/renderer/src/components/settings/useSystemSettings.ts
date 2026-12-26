@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { AppConfigSnapshot as AppConfig } from '@shared/types'
 import { useBoolSetting } from '../../hooks/useBoolSetting'
 
@@ -9,7 +9,6 @@ export function useSystemSettings() {
   const [autostartEnabled, setAutostartEnabledState] = useState(false)
   const [autostartMinimized, setAutostartMinimized] = useState(false)
   const [autostartPlaylistId, setAutostartPlaylistId] = useState<string | null>(null)
-  const [playlists, setPlaylists] = useState<{ id: string; title: string }[]>([])
 
   function applyConfig(cfg: AppConfig) {
     tray.set(cfg.trayEnabled)
@@ -19,10 +18,6 @@ export function useSystemSettings() {
     setAutostartMinimized(cfg.autostartMinimized)
     setAutostartPlaylistId(cfg.autostartPlaylistId)
   }
-
-  useEffect(() => {
-    window.electronAPI.playlist.getAll().then((all) => { setPlaylists(all.map((p) => ({ id: p.id, title: p.title }))); }).catch(console.error)
-  }, [])
 
   async function saveAutostart(patch: {
     enabled?: boolean
@@ -40,14 +35,12 @@ export function useSystemSettings() {
 
   return {
     applyConfig,
-    trayEnabled: tray.on,
+    tray,
     autostartSupported,
     autostartCompositorLine,
     autostartEnabled,
     autostartMinimized,
     autostartPlaylistId,
-    playlists,
-    handleTrayToggle: tray.toggle,
     saveAutostart
   }
 }

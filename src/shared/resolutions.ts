@@ -3,8 +3,8 @@ export interface ResolutionGroup {
   items: { tag: string; label: string }[]
 }
 
-// Exactly the 25 tags of WE's own resolution filter (config.json steamuser.general.browser
-// .filterinfo.*.resolutiontags), including their casing ("Other resolution", not "Other Resolution")
+// The tags of WE's own resolution filter (config.json steamuser.general.browser.filterinfo.*.resolutiontags) in their
+// casing ("Other resolution", not "Other Resolution"); "Dynamic resolution" is not in that list
 export const WE_RESOLUTION_GROUPS: ResolutionGroup[] = [
   {
     label: 'Widescreen',
@@ -79,10 +79,6 @@ export function resolutionsFromTags(tags: readonly string[]): string[] {
     if (canonical && !out.includes(canonical)) out.push(canonical)
   }
   return out
-}
-
-export function isGroupSelected(selected: readonly string[], group: ResolutionGroup): boolean {
-  return group.items.every((i) => selected.includes(i.tag))
 }
 
 export function setGroupSelected(selected: readonly string[], group: ResolutionGroup, on: boolean): string[] {

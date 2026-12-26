@@ -12,6 +12,8 @@ import { useIgnoredCreators } from './useIgnoredCreators'
 import { filterWorkshopItems, pageOf } from './workshopMatch'
 import type { WorkshopFilterControls } from './useWorkshopFilters'
 
+const NEXT_PAGE_RETRY_MS = 30_000
+
 export function useWorkshopResults(creatorFilter: string | null, controls: WorkshopFilterControls) {
   const { searchText, searchQuery, steamSearchText, queryType, activeSource, filters, effective, steamTags } = controls
   const trendDays = controls.trendWindow !== null ? trendWindowDays(controls.trendWindow) : undefined
@@ -28,7 +30,7 @@ export function useWorkshopResults(creatorFilter: string | null, controls: Works
 
   useResetPageOnChange([searchText, queryType, trendDays, createdStart, createdEnd, filters, pageSize, creatorFilter, activeSource], setPage)
 
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading, error } = useInfiniteQuery({
+  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError, isLoading, error } = useInfiniteQuery({
     queryKey: ['workshop', creatorFilter, activeSource, steamSearchText, queryType, trendDays, createdStart, createdEnd, steamTags],
     queryFn: ({ pageParam = 1 }) => {
       const params = {
@@ -90,13 +92,17 @@ export function useWorkshopResults(creatorFilter: string | null, controls: Works
   const totalResults = data?.pages[0]?.totalResults ?? 0
   const needMore = totalFiltered < page * pageSize && allItems.length < totalResults
   useEffect(() => {
-    if (needMore && hasNextPage && !isFetchingNextPage) {
+    if (!needMore || !hasNextPage || isFetchingNextPage) return
+    if (!isFetchNextPageError) {
       void fetchNextPage()
+      return
     }
-  }, [needMore, hasNextPage, isFetchingNextPage, fetchNextPage])
+    // asking again at once would keep Steam's rate limit going
+    const timer = setTimeout(() => void fetchNextPage(), NEXT_PAGE_RETRY_MS)
+    return () => { clearTimeout(timer) }
+  }, [needMore, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage])
 
   return {
-    data,
     isLoading,
     error,
     isFetchingNextPage,
@@ -122,3 +128,5 @@ export function useWorkshopResults(creatorFilter: string | null, controls: Works
     paginatedItems
   }
 }
+
+export type WorkshopResults = ReturnType<typeof useWorkshopResults>

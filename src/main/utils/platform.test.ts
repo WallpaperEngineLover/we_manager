@@ -1,16 +1,23 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const execSync = vi.fn<(command: string) => string>()
+const execFile = vi.fn<(command: string) => string | Promise<string>>()
 vi.mock('child_process', () => ({
   execSync: (command: string) => execSync(command),
-  execFileSync: (file: string, args: string[]) => execSync([file, ...args].join(' '))
+  execFileSync: (file: string, args: string[]) => execSync([file, ...args].join(' ')),
+  execFile: (file: string, args: string[], _options: unknown, done: (err: Error | null, out?: { stdout: string }) => void) => {
+    void Promise.resolve()
+      .then(() => execFile([file, ...args].join(' ')))
+      .then((stdout) => { done(null, { stdout }) }, done)
+  }
 }))
 
 const {
   getConnectedScreens,
   hasStatusNotifierHost,
+  parseColorScheme,
   parseHyprctlMonitors,
   parseKscreenMirrors,
   parseKscreenOutputs,
@@ -194,6 +201,99 @@ describe.skipIf(process.platform !== 'linux')('hasStatusNotifierHost', () => {
     answerCommands({ busctl: 'b true\n' })
     expect(hasStatusNotifierHost()).toBe(false)
     expect(hasStatusNotifierHost(0)).toBe(true)
+  })
+})
+
+describe('parseColorScheme', () => {
+  it('reads busctl and gdbus answers, nested or not', () => {
+    expect(parseColorScheme('v v u 1\n')).toBe(true)
+    expect(parseColorScheme('v u 0\n')).toBe(false)
+    expect(parseColorScheme('(<<uint32 1>>,)\n')).toBe(true)
+    expect(parseColorScheme('(<<uint32 2>>,)\n')).toBe(false)
+  })
+
+  it('gives null for anything else', () => {
+    expect(parseColorScheme('')).toBeNull()
+    expect(parseColorScheme('Call failed: Requested setting not found')).toBeNull()
+  })
+})
+
+describe.skipIf(process.platform !== 'linux')('the theme of the desktop', () => {
+  let desktopPrefersDark: typeof import('./platform').desktopPrefersDark
+  let refreshDesktopTheme: typeof import('./platform').refreshDesktopTheme
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.resetModules()
+    execFile.mockReset()
+    ;({ desktopPrefersDark, refreshDesktopTheme } = await import('./platform'))
+  })
+  afterEach(() => { vi.useRealTimers() })
+
+  const askLater = (): boolean | null => {
+    vi.setSystemTime(Date.now() + 90_000)
+    return desktopPrefersDark()
+  }
+
+  it('keeps the last answer when the portal does not answer for once', () => {
+    answerCommands({ busctl: 'v v u 2\n' })
+    expect(desktopPrefersDark()).toBe(false)
+    answerCommands({})
+    expect(askLater()).toBe(false)
+    answerCommands({ busctl: 'v v u 1\n' })
+    expect(askLater()).toBe(true)
+  })
+
+  it('asks the portal, through gdbus when busctl is missing', () => {
+    answerCommands({ busctl: 'v v u 1\n' })
+    expect(desktopPrefersDark()).toBe(true)
+    answerCommands({ gdbus: '(<<uint32 0>>,)\n' })
+    expect(askLater()).toBe(false)
+  })
+
+  it('knows nothing without a portal, and keeps an answer for a while', () => {
+    answerCommands({})
+    expect(desktopPrefersDark()).toBeNull()
+    answerCommands({ busctl: 'v v u 1\n' })
+    expect(desktopPrefersDark()).toBeNull()
+    expect(askLater()).toBe(true)
+  })
+
+  it('is refreshed without a synchronous call, through gdbus when busctl is missing', async () => {
+    execSync.mockClear()
+    execFile.mockImplementation((command) => {
+      if (command.startsWith('busctl')) throw new Error('not found')
+      return '(<<uint32 1>>,)\n'
+    })
+    await refreshDesktopTheme()
+    expect(desktopPrefersDark()).toBe(true)
+    execFile.mockReturnValue('v v u 2\n')
+    await refreshDesktopTheme()
+    expect(desktopPrefersDark()).toBe(true)
+    await refreshDesktopTheme(0)
+    expect(desktopPrefersDark()).toBe(false)
+    expect(execSync).not.toHaveBeenCalled()
+  })
+
+  it('keeps the last value when a refresh gets no answer', async () => {
+    execSync.mockClear()
+    execFile.mockReturnValue('v v u 1\n')
+    await refreshDesktopTheme(0)
+    execFile.mockImplementation(() => { throw new Error('timed out') })
+    vi.setSystemTime(Date.now() + 90_000)
+    await refreshDesktopTheme(0)
+    expect(desktopPrefersDark()).toBe(true)
+    expect(execSync).not.toHaveBeenCalled()
+  })
+
+  it('takes the answers in the order they were asked for', async () => {
+    let answerFirst = (_answer: string): void => {}
+    execFile.mockReturnValueOnce(new Promise((resolve) => { answerFirst = resolve })).mockReturnValue('v v u 2\n')
+    const both = Promise.all([refreshDesktopTheme(0), refreshDesktopTheme(0)])
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(execFile).toHaveBeenCalledOnce()
+    answerFirst('v v u 1\n')
+    await both
+    expect(desktopPrefersDark()).toBe(false)
   })
 })
 

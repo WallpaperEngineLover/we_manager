@@ -1,5 +1,7 @@
 import * as fs from 'fs'
 import * as path from 'path'
+import { forEachLimit } from './concurrency'
+import { parseProjectText } from './projectJson'
 
 export interface LocalWallpaperFolder {
   id: string
@@ -21,12 +23,14 @@ export function localIdsByPath(wallpapers: Record<string, { id: string; source?:
 }
 
 export async function localWallpaperId(dir: string): Promise<string | null> {
-  let pj: { workshopid?: unknown } | null
+  let text: string
   try {
-    pj = JSON.parse(await fs.promises.readFile(path.join(dir, 'project.json'), 'utf8'))
+    text = await fs.promises.readFile(path.join(dir, 'project.json'), 'utf8')
   } catch {
     return null
   }
+  const pj = parseProjectText(text)
+  if (!pj && text.trim() !== 'null') return null
   const name = path.basename(dir)
   if (WORKSHOP_ID.test(name)) return name
   const id = pj?.workshopid
@@ -35,11 +39,11 @@ export async function localWallpaperId(dir: string): Promise<string | null> {
 }
 
 export async function findLocalWallpapers(
-  roots: string[]
+  roots: string[],
+  knownIds: ReadonlyMap<string, string> = new Map()
 ): Promise<{ found: LocalWallpaperFolder[]; mounted: string[] }> {
-  const found: LocalWallpaperFolder[] = []
+  const all: LocalWallpaperFolder[] = []
   const mounted: string[] = []
-  const seen = new Set<string>()
 
   for (const root of roots) {
     let entries: fs.Dirent[]
@@ -51,23 +55,21 @@ export async function findLocalWallpapers(
     mounted.push(root)
 
     const dirs = entries.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name)
-    const ids: (string | null)[] = Array.from({ length: dirs.length }, () => null)
-    let next = 0
-    const worker = async (): Promise<void> => {
-      while (next < dirs.length) {
-        const i = next++
-        ids[i] = await localWallpaperId(path.join(root, dirs[i]))
-      }
-    }
-    await Promise.all(Array.from({ length: 4 }, worker))
-
-    dirs.forEach((name, i) => {
-      const id = ids[i]
-      if (!id || seen.has(id)) return
-      seen.add(id)
-      found.push({ id, localPath: path.join(root, name) })
+    const ids = new Map<string, string | null>()
+    await forEachLimit(dirs, 4, async (name) => {
+      ids.set(name, await localWallpaperId(path.join(root, name)))
     })
+
+    for (const name of dirs) {
+      const id = ids.get(name)
+      const localPath = path.join(root, name)
+      if (id) all.push({ id: knownIds.get(localPath) ?? id, localPath })
+    }
   }
 
+  // of a published wallpaper and its copies, which all name one workshop id, a folder of the library keeps its entry
+  const known = (f: LocalWallpaperFolder): boolean => knownIds.has(f.localPath)
+  const seen = new Set<string>()
+  const found = [...all.filter(known), ...all.filter((f) => !known(f))].filter(({ id }) => !seen.has(id) && seen.add(id))
   return { found, mounted }
 }

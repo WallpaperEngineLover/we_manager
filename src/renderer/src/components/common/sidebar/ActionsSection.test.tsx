@@ -74,6 +74,29 @@ describe('ActionsSection', () => {
     await screen.findByText(t('subscribe.unsubscribe'))
   })
 
+  it('can remove a workshop folder left behind without a subscription, not a backup', () => {
+    const of = (source: WallpaperMeta['source']) => props({ meta: { id: '123', title: 'T', type: 'scene', source, localPath: '/lib/123' } as WallpaperMeta })
+    const { rerender } = renderWithProviders(<ActionsSection {...of('workshop')} />)
+    expect(screen.getByText(t('subscribe.subscribe'))).toBeTruthy()
+    expect(screen.getByText(t('subscribe.unsubscribe'))).toBeTruthy()
+    rerender(<ActionsSection {...of('backup')} />)
+    expect(screen.getByText(t('subscribe.subscribe'))).toBeTruthy()
+    expect(screen.queryByText(t('subscribe.unsubscribe'))).toBeNull()
+  })
+
+  it('asks again before deleting the next wallpaper the sidebar shows', async () => {
+    fake.api.library.deleteLocal.mockResolvedValue({ removed: 1, failed: [] })
+    const own = (id: string) =>
+      props({ id, workshopId: false, meta: { id, title: id, type: 'scene', source: 'local', localPath: `/lib/${id}` } as WallpaperMeta })
+    const { rerender } = renderWithProviders(<ActionsSection {...own('first')} />)
+    fireEvent.click(screen.getByText(t('localDelete.action')))
+    rerender(<ActionsSection {...own('second')} />)
+    fireEvent.click(screen.getByText(t('localDelete.action')))
+    expect(fake.api.library.deleteLocal).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText(t('detail.clickToConfirm')))
+    await waitFor(() => { expect(fake.api.library.deleteLocal).toHaveBeenCalledWith(['second']) })
+  })
+
   it('has the Steam links for workshop items and the creator profile', () => {
     const p = props({ creatorSteamId: '7656' })
     renderWithProviders(<ActionsSection {...p} />)
@@ -94,7 +117,7 @@ describe('ActionsSection', () => {
 
 describe('the vote buttons', () => {
   it('likes and dislikes through Steam', async () => {
-    fake.api.steam.vote.mockResolvedValue({ confirmed: true })
+    fake.api.steam.vote.mockResolvedValue({ ok: true })
     renderWithProviders(<ActionsSection {...props()} />)
     fireEvent.click(await screen.findByText(t('vote.like')))
     await waitFor(() => { expect(fake.api.steam.vote).toHaveBeenCalledWith('123', true) })
@@ -120,7 +143,7 @@ describe('the vote buttons', () => {
   })
 
   it('favorites an item and shows a failed favorite with a retry', async () => {
-    fake.api.steam.favorite.mockResolvedValue({ confirmed: true })
+    fake.api.steam.favorite.mockResolvedValue({ ok: true })
     renderWithProviders(<ActionsSection {...props()} />)
     fireEvent.click(await screen.findByTitle(t('favorite.addToSteam')))
     await waitFor(() => { expect(fake.api.steam.favorite).toHaveBeenCalled() })
@@ -128,7 +151,7 @@ describe('the vote buttons', () => {
   })
 
   it('offers a retry when a favorite change failed', async () => {
-    fake = installElectronApi({ steam: { getVotedIds: [], getDislikedIds: [], getFavoriteIds: [], getFavoriteStatus: { failed: { '123': { add: true, message: 'Steam said no' } }, checking: [] }, checkVote: false, favorite: { confirmed: true } } })
+    fake = installElectronApi({ steam: { getVotedIds: [], getDislikedIds: [], getFavoriteIds: [], getFavoriteStatus: { failed: { '123': { add: true, message: 'Steam said no' } }, checking: [] }, checkVote: false, favorite: { ok: true } } })
     renderWithProviders(<ActionsSection {...props()} />)
     const retry = await screen.findByText(t('detail.tryAgain'))
     expect(document.body.textContent).toContain('Steam said no')

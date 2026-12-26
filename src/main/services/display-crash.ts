@@ -15,6 +15,16 @@ function wallpaperForPath(wallpaperPath: string): WallpaperMeta | undefined {
   return getAllWallpapers().find((w) => w.localPath === wallpaperPath)
 }
 
+function dropAssignment(screen: ScreenTarget): void {
+  clearAssignment(screen === ALL_SCREENS ? undefined : screen)
+}
+
+function takeAutoRelaunch(screen: ScreenTarget): boolean {
+  if (Date.now() - (lastAutoRelaunch.get(screen) ?? 0) <= RELAUNCH_COOLDOWN_MS) return false
+  lastAutoRelaunch.set(screen, Date.now())
+  return true
+}
+
 async function relaunchFresh(wallpaper: WallpaperMeta, screen: ScreenTarget, span: string[] | null): Promise<boolean> {
   try {
     await applyWallpaperMeta(getWallpaper(wallpaper.id) ?? wallpaper, {
@@ -38,9 +48,7 @@ async function handleSplitCrash(info: LweExitInfo, showSplitScreen: SplitRelaunc
     const event: CrashEvent = { wallpaperId: '', title: t('split.title'), screen: info.screen, phase: info.phase, outcome }
     send(IpcChannels.EVENT_WALLPAPER_CRASHED, event)
   }
-  const last = lastAutoRelaunch.get(info.screen) ?? 0
-  if (info.phase !== 'launch' && Date.now() - last > RELAUNCH_COOLDOWN_MS) {
-    lastAutoRelaunch.set(info.screen, Date.now())
+  if (info.phase !== 'launch' && takeAutoRelaunch(info.screen)) {
     try {
       await showSplitScreen(info.screen)
       notify(t('crash.runtimeRestarted'))
@@ -58,7 +66,7 @@ export async function handleExit(info: LweExitInfo, showSplitScreen: SplitRelaun
   if (info.crashed && info.split) return handleSplitCrash(info, showSplitScreen)
   const wallpaper = wallpaperForPath(info.wallpaperPath)
   if (!info.crashed || !wallpaper) {
-    if (!info.crashed) clearAssignment(info.screen === ALL_SCREENS ? undefined : info.screen)
+    if (!info.crashed) dropAssignment(info.screen)
     send(IpcChannels.EVENT_DISPLAY_CHANGED)
     return
   }
@@ -81,7 +89,7 @@ export async function handleExit(info: LweExitInfo, showSplitScreen: SplitRelaun
 
   if (info.phase === 'launch') {
     patchCompat(wallpaper, { freshLaunch: 'crash', lastCrash: crash })
-    clearAssignment(info.screen === ALL_SCREENS ? undefined : info.screen)
+    dropAssignment(info.screen)
     const skipped = hooks.playlistRecovery?.(info.screen, wallpaper.id) ?? false
     notifyCrash(wallpaper, info.screen, 'launch', skipped ? t('crash.launchSkipped') : t('compat.crashes'))
     send(IpcChannels.EVENT_DISPLAY_CHANGED)
@@ -93,15 +101,11 @@ export async function handleExit(info: LweExitInfo, showSplitScreen: SplitRelaun
     notifyCrash(wallpaper, info.screen, 'runtime', t('crash.runtimeSkipped'))
     return
   }
-  const last = lastAutoRelaunch.get(info.screen) ?? 0
-  if (Date.now() - last > RELAUNCH_COOLDOWN_MS) {
-    lastAutoRelaunch.set(info.screen, Date.now())
-    if (await relaunchFresh(wallpaper, info.screen, info.span)) {
-      notifyCrash(wallpaper, info.screen, 'runtime', t('crash.runtimeRestarted'))
-      return
-    }
+  if (takeAutoRelaunch(info.screen) && (await relaunchFresh(wallpaper, info.screen, info.span))) {
+    notifyCrash(wallpaper, info.screen, 'runtime', t('crash.runtimeRestarted'))
+    return
   }
-  clearAssignment(info.screen === ALL_SCREENS ? undefined : info.screen)
+  dropAssignment(info.screen)
   notifyCrash(wallpaper, info.screen, 'runtime', t('compat.unstable'))
   send(IpcChannels.EVENT_DISPLAY_CHANGED)
 }

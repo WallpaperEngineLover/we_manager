@@ -72,7 +72,6 @@ describe.skipIf(!usable)('with the real ffmpeg', () => {
     expect(result.file).not.toBe(source)
     expect(result.header.width).toBe(width)
     expect(quadrants(result.file)).toBe(expected)
-    // a viewer must not turn it a second time
     expect(readImageHeader(fs.readFileSync(result.file))?.orientation).toBe(1)
   })
 

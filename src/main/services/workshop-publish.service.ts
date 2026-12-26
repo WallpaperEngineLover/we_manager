@@ -1,14 +1,13 @@
 import { WE_APP_ID } from '@shared/constants'
 import { getSteamIdentity } from './config.service'
 import { t } from '../i18n'
-import { stageOfStatus, type PublishProgress, type PublishRequest as Request, type PublishResult as Result } from '@shared/workshop-publish'
-import { getLocalAccountId, steamCallWithProgress, workshopCall } from './steam.service'
+import { stageOfStatus, type PublishInspection, type PublishProgress, type PublishRequest as Request, type PublishResult as Result } from '@shared/workshop-publish'
+import { getLocalAccountId, steamRequest, workshopCall } from './steam.service'
 import { probeFile } from './video-tools.service'
 import {
   inspectPublishFolder,
   publishFolder,
-  type PublishDeps,
-  type PublishInspection
+  type PublishDeps
 } from './workshop-publish'
 
 interface UgcResult {
@@ -20,7 +19,7 @@ const deps: PublishDeps = {
   uploader: {
     createItem: () => workshopCall<UgcResult>('createItem', WE_APP_ID),
     updateItem: (itemId, onProgress, details) =>
-      steamCallWithProgress<UgcResult>('uploadItem', [itemId, details, WE_APP_ID], (raw) => {
+      steamRequest<UgcResult>('uploadItem', [itemId, details, WE_APP_ID], (raw) => {
         const value = raw as { status?: number; progress?: number | bigint; total?: number | bigint }
         onProgress({ stage: stageOfStatus(Number(value.status ?? 0)), done: Number(value.progress ?? 0), total: Number(value.total ?? 0) })
       })

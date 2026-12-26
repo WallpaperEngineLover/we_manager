@@ -66,6 +66,7 @@ beforeEach(() => {
   h.profiles = []
   h.wallpapers = {}
   h.screens = ['DP-1']
+  h.captured = { 'DP-1': { type: 'wallpaper', wallpaperId: 'old' } }
   h.runAction.mockResolvedValue(undefined)
   h.runScreenAction.mockResolvedValue(undefined)
   vi.spyOn(console, 'log').mockImplementation(() => undefined)
@@ -118,6 +119,31 @@ describe('running rules', () => {
     await vi.advanceTimersByTimeAsync(2000)
     expect(h.notified).toContainEqual({ name: 'Game', state: 'failed' })
     expect(h.stored.layers).toEqual({})
+  })
+
+  it('brings back the playlist a failed action had stopped already', async () => {
+    const before = { type: 'playlist', playlistId: 'p' }
+    h.captured = { 'DP-1': before }
+    h.running.add('DP-1')
+    await start([rule({ revert: true })])
+    h.runAction.mockImplementation(() => {
+      h.captured = { 'DP-1': { type: 'wallpaper', wallpaperId: 'old' } }
+      return Promise.reject(new Error('bad'))
+    })
+    h.processes = new Set(['game'])
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(h.runScreenAction.mock.calls).toEqual([[before, 'DP-1']])
+    expect(h.notified).toEqual([{ name: 'Game', state: 'failed' }])
+  })
+
+  it('touches nothing when a failed action changed nothing', async () => {
+    h.running.add('DP-1')
+    await start([rule({ revert: true })])
+    h.runAction.mockRejectedValue(new Error('bad'))
+    h.processes = new Set(['game'])
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(h.notified).toEqual([{ name: 'Game', state: 'failed' }])
+    expect(h.runScreenAction).not.toHaveBeenCalled()
   })
 
   it('gives up going back after a few failed attempts', async () => {

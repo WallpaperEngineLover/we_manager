@@ -7,6 +7,7 @@ import ToggleRow from '../common/ToggleRow'
 import { AppAction, EngineAction } from '../updates/UpdateNotice'
 import VersionPicker from '../updates/VersionPicker'
 import { currentLanguage, t } from '../../i18n'
+import { SectionTitle } from './SettingsCard'
 
 function engineLine(status: UpdateStatus): string {
   if (status.engineInstall === 'bundled') return t('update.engineBundled')
@@ -41,10 +42,7 @@ export default function UpdateSettings() {
 
   return (
     <div>
-      <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">
-        {t('update.title')}
-      </label>
-      <p className="mt-1 text-xs text-gray-600">{t('update.checksHint')}</p>
+      <SectionTitle title={t('update.title')} hint={t('update.checksHint')} />
 
       <div className="mt-3 space-y-3">
         <ToggleRow on={checks.app} onToggle={() => void setChecks({ ...checks, app: !checks.app })} margin="">

@@ -170,6 +170,29 @@ describe('what the entries do', () => {
     await waitFor(() => { expect(fake.api.steam.unsubscribe).toHaveBeenCalledTimes(2) })
   })
 
+  it('deletes own folders from disk after asking, and unsubscribes only the workshop items', async () => {
+    vi.stubGlobal('confirm', vi.fn<() => boolean>(() => true))
+    fake.api.library.deleteLocal.mockResolvedValueOnce({ removed: 1, failed: [] })
+    open([wp('1'), wp('my-video', { source: 'local' })])
+    fireEvent.click(item('localDelete.action')!)
+    await waitFor(() => { expect(fake.api.library.deleteLocal).toHaveBeenCalledWith(['my-video']) })
+    fireEvent.click(item('subscribe.unsubscribe')!)
+    await waitFor(() => { expect(fake.api.steam.unsubscribe).toHaveBeenCalledTimes(1) })
+    expect(fake.api.steam.unsubscribe).toHaveBeenCalledWith('1')
+  })
+
+  it('offers no unsubscribe for an own folder', () => {
+    open([wp('my-video', { source: 'local' })])
+    expect(item('localDelete.action')).toBeTruthy()
+    expect(item('subscribe.unsubscribe')).toBeNull()
+  })
+
+  it('offers no unsubscribe for a backup, only deleting it', () => {
+    open([wp('1', { source: 'backup', backedUp: true })])
+    expect(item('backup.delete')).toBeTruthy()
+    expect(item('subscribe.unsubscribe')).toBeNull()
+  })
+
   it('shows what unsubscribing a selection frees, workshop folders only', () => {
     const mb = 1024 * 1024
     open([wp('1', { fileSize: 100 * mb }), wp('2', { fileSize: 50 * mb }), wp('3', { source: 'backup', fileSize: 900 * mb })])
@@ -182,7 +205,7 @@ describe('what the entries do', () => {
   })
 
   it('votes for the selection', async () => {
-    fake.api.steam.vote.mockResolvedValue({ confirmed: true })
+    fake.api.steam.vote.mockResolvedValue({ ok: true })
     open([wp('1')])
     fireEvent.click(screen.getByText(t('vote.like')))
     await waitFor(() => { expect(fake.api.steam.vote).toHaveBeenCalledWith('1', true) })

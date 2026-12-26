@@ -125,10 +125,15 @@ describe('getUpdateStatus', () => {
   })
 
   it('does not call a failed check up to date', async () => {
+    vi.resetModules()
+    const fresh = await import('./update.service')
     failing = true
-    const status = await checkForUpdates(true)
+    const status = await fresh.checkForUpdates(true)
+    expect(status.checkedAt).toBeNull()
     expect(status.error).toBe('offline offline')
     expect(status.checked).toEqual({ app: false, engine: false })
+    failing = false
+    expect((await fresh.checkForUpdates(true)).checkedAt).toBeGreaterThan(0)
   })
 })
 

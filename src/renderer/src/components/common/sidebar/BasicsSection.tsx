@@ -36,7 +36,6 @@ export default function BasicsSection({ meta, localPath, lweInstalled, live, per
 
   const zoomEdit = useDraftCommit(Math.round((meta?.zoom ?? 1) * 100), (percent) => persist({ zoom: percent / 100 }))
 
-  // fps can't be hotswapped, so this always relaunches
   const fpsEdit = useDraftCommit<number | null>(meta?.fpsOverride ?? null, (value) => persist({ fpsOverride: value ?? undefined }))
 
   const speedEdit = useDraftCommit(Math.round((meta?.playbackSpeed ?? 1) * 100), (percent) => persist({ playbackSpeed: percent / 100 }))

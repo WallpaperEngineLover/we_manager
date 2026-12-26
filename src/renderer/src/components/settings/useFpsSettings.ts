@@ -2,27 +2,24 @@ import { useState } from 'react'
 import { t } from '../../i18n'
 import type { AppConfigSnapshot as AppConfig } from '@shared/types'
 import { useBoolSetting } from '../../hooks/useBoolSetting'
-import { useTransientFlag, useTransientValue } from '../../hooks/useTransientFlag'
+import { useTransientValue } from '../../hooks/useTransientFlag'
+import { useSavedText } from './useSavedText'
 
 export function useFpsSettings() {
-  const [defaultFps, setDefaultFps] = useState<string>('')
-  const [fpsSaved, flashFpsSaved, setFpsSaved] = useTransientFlag(2000)
+  const defaultFps = useSavedText(async (text) => {
+    const parsed = text.trim() === '' ? null : parseInt(text, 10)
+    if (parsed !== null && (isNaN(parsed) || parsed < 1)) return false
+    await window.electronAPI.config.setDefaultFps(parsed)
+  })
   const recommendedFps = useBoolSetting((value) => window.electronAPI.config.setRecommendedFpsEnabled(value))
   const recommendedWebFps = useBoolSetting((value) => window.electronAPI.config.setRecommendedWebFpsEnabled(value), true)
   const [resetFpsConfirm, setResetFpsConfirm] = useState(false)
   const [resetFpsMsg, flashResetFpsMsg] = useTransientValue<string | null>(null, 3000)
 
   function applyConfig(cfg: AppConfig) {
-    setDefaultFps(cfg.defaultFps != null ? String(cfg.defaultFps) : '')
+    defaultFps.load(cfg.defaultFps != null ? String(cfg.defaultFps) : '')
     recommendedFps.set(cfg.recommendedFpsEnabled)
     recommendedWebFps.set(cfg.recommendedWebFpsEnabled)
-  }
-
-  async function handleSaveDefaultFps() {
-    const parsed = defaultFps.trim() === '' ? null : parseInt(defaultFps, 10)
-    if (parsed !== null && (isNaN(parsed) || parsed < 1)) return
-    await window.electronAPI.config.setDefaultFps(parsed)
-    flashFpsSaved()
   }
 
   async function handleResetFpsOverrides() {
@@ -35,17 +32,11 @@ export function useFpsSettings() {
   return {
     applyConfig,
     defaultFps,
-    setDefaultFps,
-    fpsSaved,
-    setFpsSaved,
-    recommendedFpsEnabled: recommendedFps.on,
-    recommendedWebFpsEnabled: recommendedWebFps.on,
+    recommendedFps,
+    recommendedWebFps,
     resetFpsConfirm,
     setResetFpsConfirm,
     resetFpsMsg,
-    handleSaveDefaultFps,
-    handleRecommendedFpsToggle: recommendedFps.toggle,
-    handleRecommendedWebFpsToggle: recommendedWebFps.toggle,
     handleResetFpsOverrides
   }
 }

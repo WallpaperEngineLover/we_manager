@@ -13,6 +13,7 @@ const m = vi.hoisted(() => ({
   quit: vi.fn<() => void>(),
   toggle: vi.fn<() => void>(),
   next: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+  message: vi.fn<(options: { message: string }) => Promise<void>>(() => Promise.resolve()),
   launch: vi.fn<() => Promise<{ ok: boolean; message?: string }>>(() => Promise.resolve({ ok: true }))
 }))
 
@@ -29,15 +30,21 @@ vi.mock('electron', () => {
     Tray,
     Menu: { buildFromTemplate: (items: Item[]) => { m.menus.push(items); return { items } } },
     nativeImage: { createFromPath: () => ({ resize: () => ({}) }) },
-    app: { quit: m.quit }
+    app: { quit: m.quit },
+    dialog: { showMessageBox: m.message }
   }
 })
 vi.mock('./playlist-player.service', () => ({
   getPlaybackState: () => m.state,
+  getPlaybackStates: () => [m.state],
   togglePlayback: m.toggle,
   nextItem: m.next,
+  previousItem: () => undefined,
+  pausePlaylist: () => undefined,
+  resumePlaylist: () => undefined,
   onPlaybackStateChanged: (cb: () => void) => { m.listeners.push(cb); return () => { m.listeners.splice(m.listeners.indexOf(cb), 1) } }
 }))
+vi.mock('./playlist-pause.service', () => ({ setWallpapersPaused: () => undefined }))
 vi.mock('./playlist.service', () => ({ getAllPlaylists: () => m.playlists }))
 vi.mock('./editor.service', () => ({ findEditorBinary: () => m.editor, launchEditor: m.launch }))
 vi.mock('../i18n', () => ({ t: (k: string, p?: { title?: string }) => (p?.title ? `${k}:${p.title}` : k) }))
@@ -110,10 +117,8 @@ describe('the tray', () => {
     expect(m.toggle).toHaveBeenCalled()
     const before = m.menus.length
     byLabel('tray.next').click!()
-    await Promise.resolve()
-    await Promise.resolve()
+    await vi.waitFor(() => { expect(m.menus.length).toBeGreaterThan(before) })
     expect(m.next).toHaveBeenCalled()
-    expect(m.menus.length).toBeGreaterThan(before)
   })
 
   it('rebuilds when the playback changes, and stops listening once destroyed', () => {
@@ -126,7 +131,7 @@ describe('the tray', () => {
     expect(m.tray!.destroy).toHaveBeenCalled()
   })
 
-  it('offers the editor only when it is installed and logs a failed start', async () => {
+  it('offers the editor only when it is installed and shows a failed start', async () => {
     createTray()
     expect(last().some((i) => i.label === 'settings.editorOpen')).toBe(false)
     svc.destroyTray()
@@ -137,6 +142,7 @@ describe('the tray', () => {
     await Promise.resolve()
     await Promise.resolve()
     expect(console.error).toHaveBeenCalled()
+    expect(m.message).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'settings.editorFailed' }))
   })
 
   it('quits the app', () => {

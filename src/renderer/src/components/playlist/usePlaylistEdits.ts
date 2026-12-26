@@ -1,11 +1,10 @@
-import { useState } from 'react'
+import { useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { Playlist, PlaylistSettings } from '@shared/types'
+import type { Playlist, PlaylistSettings, PlaylistItemPatch } from '@shared/types'
 
 export function usePlaylistEdits(playlist: Playlist | null) {
   const queryClient = useQueryClient()
-  const [dragIndex, setDragIndex] = useState<number | null>(null)
-  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null)
+  const drag = useRef<{ from: number | null; to: number | null }>({ from: null, to: null })
 
   function refresh() {
     void queryClient.invalidateQueries({ queryKey: ['playlists'] })
@@ -29,17 +28,15 @@ export function usePlaylistEdits(playlist: Playlist | null) {
     refresh()
   }
 
-  async function updateItem(wallpaperId: string, patch: { volume?: number; durationSec?: number; endMinute?: number }) {
+  async function updateItem(wallpaperId: string, patch: PlaylistItemPatch) {
     if (!playlist) return
     await window.electronAPI.playlist.updateItem(playlist.id, wallpaperId, patch)
     refresh()
   }
 
   async function drop() {
-    const from = dragIndex
-    const to = dragOverIndex
-    setDragIndex(null)
-    setDragOverIndex(null)
+    const { from, to } = drag.current
+    dragEnd()
     if (!playlist || from === null || to === null || from === to) return
     const order = playlist.items.map((i) => i.wallpaperId)
     const [moved] = order.splice(from, 1)
@@ -50,9 +47,17 @@ export function usePlaylistEdits(playlist: Playlist | null) {
 
   // a drag let go outside the list leaves nothing behind for a later drop of files from outside
   function dragEnd() {
-    setDragIndex(null)
-    setDragOverIndex(null)
+    drag.current = { from: null, to: null }
   }
 
-  return { updateSettings, addItems, removeItem, updateItem, dragStart: setDragIndex, dragOver: setDragOverIndex, drop, dragEnd }
+  return {
+    updateSettings,
+    addItems,
+    removeItem,
+    updateItem,
+    dragStart: (index: number) => { drag.current.from = index },
+    dragOver: (index: number) => { drag.current.to = index },
+    drop,
+    dragEnd
+  }
 }

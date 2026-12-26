@@ -16,6 +16,7 @@ import { t, translatedOr } from '../../i18n'
 import type { MessageKey } from '@shared/i18n'
 import LanguageSelect from './LanguageSelect'
 import { isRangeKey } from '../../utils/dom'
+import { SectionTitle } from './SettingsCard'
 
 const THEMES: { value: ThemeMode; label: MessageKey; icon: typeof Moon }[] = [
   { value: 'dark', label: 'appearance.dark', icon: Moon },
@@ -72,12 +73,11 @@ export default function AppearanceSettings() {
     const next = { ...draft, ...patch }
     setDraft(next)
     applyAppearance(next, config!.windowTranslucent)
+    return next
   }
 
   async function save(patch: Partial<Appearance>) {
-    const next = { ...draft, ...patch }
-    setDraft(next)
-    applyAppearance(next, config!.windowTranslucent)
+    const next = preview(patch)
     await window.electronAPI.config.setAppearance(next)
     void queryClient.invalidateQueries({ queryKey: ['config'] })
   }
@@ -88,7 +88,7 @@ export default function AppearanceSettings() {
 
   return (
     <div>
-      <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">{t('appearance.title')}</label>
+      <SectionTitle title={t('appearance.title')} />
 
       <div className="mt-3">
         <LanguageSelect />

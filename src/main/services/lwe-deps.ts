@@ -29,17 +29,12 @@ export function parseOsReleaseIds(release: string): string[] {
   return parseOsRelease(release).ids
 }
 
-/** this system's /etc/os-release, empty when it can't be read */
 export function readOsRelease(): OsRelease {
   try {
     return parseOsRelease(fs.readFileSync('/etc/os-release', 'utf8'))
   } catch {
     return parseOsRelease('')
   }
-}
-
-function readOsReleaseIds(): string[] {
-  return readOsRelease().ids
 }
 
 export function detectDistro(): LinuxDistro {
@@ -66,7 +61,7 @@ let cachedHostIds: string[] | undefined
 export function hostOsReleaseIds(): string[] {
   if (cachedHostIds) return cachedHostIds
   if (!isFlatpak()) {
-    cachedHostIds = readOsReleaseIds()
+    cachedHostIds = readOsRelease().ids
     return cachedHostIds
   }
   try {
@@ -215,43 +210,29 @@ export async function installLweDeps(win: BrowserWindow): Promise<boolean> {
   const send = (progress: LweInstallProgress) => {
     sendInstallProgress(win, progress)
   }
-
-  if (isFlatpak()) {
-    send({ stage: 'error', message: t('lwe.flatpakManaged'), percentage: 0 })
+  const fail = (message: string): false => {
+    send({ stage: 'error', message, percentage: 0 })
     return false
   }
 
+  if (isFlatpak()) return fail(t('lwe.flatpakManaged'))
   const distro = detectDistro()
-  if (distro === 'unknown') {
-    send({
-      stage: 'error',
-      message: t('lwe.noDistroDeps'),
-      percentage: 0
-    })
-    return false
-  }
-
-  if (isOstreeSystem()) {
-    send({
-      stage: 'error',
-      message: t('lwe.imageBasedSystem'),
-      percentage: 0
-    })
-    return false
-  }
+  if (distro === 'unknown') return fail(t('lwe.noDistroDeps'))
+  if (isOstreeSystem()) return fail(t('lwe.imageBasedSystem'))
 
   const manager = PACKAGE_MANAGERS[distro]
   const options = { lenient: true, syncDatabase: needsSyncDatabase(distro) }
   let packages = depPackages(distro)
 
   const elevate = elevateCommand()
+  const install = (names: string[]) =>
+    execFileAsync(elevate, [manager.bin, ...manager.installArgs(names, options)], { timeout: 600_000 })
 
   if (distro === 'suse') {
     try {
-      await execFileAsync(elevate, [manager.bin, ...manager.installArgs(['mpv-devel'], options)], { timeout: 600_000 })
+      await install(['mpv-devel'])
     } catch (err) {
-      send({ stage: 'error', message: t('lwe.depsFailed', { error: (err as Error).message }), percentage: 0 })
-      return false
+      return fail(t('lwe.depsFailed', { error: (err as Error).message }))
     }
     packages = [...packages, ...(suseFfmpegDevel() ?? ['pkgconfig(libavcodec)', 'pkgconfig(libavformat)', 'pkgconfig(libavutil)', 'pkgconfig(libswscale)', 'pkgconfig(libswresample)'])]
   }
@@ -263,9 +244,7 @@ export async function installLweDeps(win: BrowserWindow): Promise<boolean> {
   })
 
   try {
-    await execFileAsync(elevate, [manager.bin, ...manager.installArgs(packages, options)], {
-      timeout: 600_000
-    })
+    await install(packages)
     // libnode is AUR only on Arch, the settings page has a button for the CI's prebuilt package; openSUSE Leap's Node.js packages have no shared library at all
     const libnodeMissing = distro === 'arch' && !fs.existsSync('/usr/lib/libnode.so')
     const suseNoV8 = distro === 'suse' && !fs.readdirSync('/usr/lib64').some((name) => name.startsWith('libnode.so'))
@@ -280,12 +259,7 @@ export async function installLweDeps(win: BrowserWindow): Promise<boolean> {
     })
     return true
   } catch (err) {
-    send({
-      stage: 'error',
-      message: t('lwe.depsFailed', { error: (err as Error).message }),
-      percentage: 0
-    })
-    return false
+    return fail(t('lwe.depsFailed', { error: (err as Error).message }))
   }
 }
 

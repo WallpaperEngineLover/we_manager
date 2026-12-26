@@ -1,25 +1,15 @@
+import type { Dispatch, SetStateAction } from 'react'
 import type { LibraryFilters } from '@shared/types'
 import { WE_TYPES, migrateResolutionSelection } from '../../constants/weFilters'
 import { usePersistentState, useSessionState } from '../../hooks/usePersistentState'
 
-export interface LibraryFilterState {
+export interface LibraryFilterState extends Record<FlagKey, boolean> {
   types: string[]
   ageRatings: string[]
   genres: string[]
   showOnly: string[]
   resolutions: string[]
   sources: string[]
-  failedOnly: boolean
-  likedOnly: boolean
-  dislikedOnly: boolean
-  favoritesOnly: boolean
-  unavailableOnly: boolean
-  outdatedBackupOnly: boolean
-  damagedOnly: boolean
-  hdrOnly: boolean
-  hrtfOnly: boolean
-  h264Only: boolean
-  h265Only: boolean
 }
 
 export const DEFAULT_STATE: LibraryFilterState = {
@@ -29,6 +19,8 @@ export const DEFAULT_STATE: LibraryFilterState = {
   showOnly: [],
   resolutions: [],
   sources: [],
+  playingOnly: false,
+  ownOnly: false,
   failedOnly: false,
   likedOnly: false,
   dislikedOnly: false,
@@ -44,7 +36,8 @@ export const DEFAULT_STATE: LibraryFilterState = {
 
 function loadFilters(stored: unknown): LibraryFilterState {
   const parsed = stored as Partial<LibraryFilterState>
-  return { ...DEFAULT_STATE, ...parsed, resolutions: migrateResolutionSelection(parsed.resolutions) }
+  // what plays now is a question for the moment, not a filter to start the app with
+  return { ...DEFAULT_STATE, ...parsed, playingOnly: false, resolutions: migrateResolutionSelection(parsed.resolutions) }
 }
 
 export const TYPE_MAP: Record<string, string> = {
@@ -74,8 +67,8 @@ export const SOURCE_MAP: Record<string, string> = {
 const DEFAULT_SORT: SortState = { sortBy: 'updatedAt', sortDir: 'desc' }
 
 // the Workshop has no picture type, only the library does
-export const LIBRARY_TYPES = [...WE_TYPES, { tag: 'Image', label: 'Image' }].filter((type) => type.tag in TYPE_MAP)
-export const SOURCES = Object.keys(SOURCE_MAP).map((tag) => ({ tag, label: tag }))
+export const LIBRARY_TYPES = [...WE_TYPES, 'Image'].filter((tag) => tag in TYPE_MAP)
+export const SOURCES = Object.keys(SOURCE_MAP)
 
 // Steam hands tags back in the case they were made in ("Audio Responsive" before, "Audio responsive" now)
 export function hasTag(tags: string[], tag: string): boolean {
@@ -84,6 +77,8 @@ export function hasTag(tags: string[], tag: string): boolean {
 }
 
 const STATUS_FLAG_KEYS = [
+  'playingOnly',
+  'ownOnly',
   'failedOnly',
   'likedOnly',
   'dislikedOnly',
@@ -96,11 +91,7 @@ const FEATURE_FLAG_KEYS = ['hdrOnly', 'hrtfOnly', 'h264Only', 'h265Only'] as con
 
 export type FlagKey = (typeof STATUS_FLAG_KEYS)[number] | (typeof FEATURE_FLAG_KEYS)[number]
 
-export function useLibraryFilters() {
-  const [search, setSearch] = useSessionState('we-library-search', '')
-  const [sort, setSort] = usePersistentState('we-library-sort', DEFAULT_SORT)
-  const [filterState, setFilterState] = usePersistentState('we-library-filters', DEFAULT_STATE, loadFilters)
-
+export function filterControls(filterState: LibraryFilterState, setFilterState: Dispatch<SetStateAction<LibraryFilterState>>) {
   function setFilter<K extends keyof LibraryFilterState>(key: K, value: LibraryFilterState[K]) {
     setFilterState((prev) => ({ ...prev, [key]: value }))
   }
@@ -121,6 +112,16 @@ export function useLibraryFilters() {
     flagCount +
     featureCount
 
+  return { filterState, resetFilters: () => { setFilterState(DEFAULT_STATE) }, setFilter, toggleFlag, flagCount, featureCount, activeCount }
+}
+
+export type FilterControls = ReturnType<typeof filterControls>
+
+export function useLibraryFilters() {
+  const [search, setSearch] = useSessionState('we-library-search', '')
+  const [sort, setSort] = usePersistentState('we-library-sort', DEFAULT_SORT)
+  const [filterState, setFilterState] = usePersistentState('we-library-filters', DEFAULT_STATE, loadFilters)
+
   const videoOnly = filterState.types.length === 1 && TYPE_MAP[filterState.types[0]] === 'video'
   const sortBy = sort.sortBy === 'duration' && !videoOnly ? DEFAULT_SORT.sortBy : sort.sortBy
 
@@ -139,17 +140,11 @@ export function useLibraryFilters() {
   }
 
   return {
+    ...filterControls(filterState, setFilterState),
     search,
     setSearch,
     sort,
     setSort,
-    filterState,
-    setFilterState,
-    setFilter,
-    toggleFlag,
-    flagCount,
-    featureCount,
-    activeCount,
     videoOnly,
     sortBy,
     filters

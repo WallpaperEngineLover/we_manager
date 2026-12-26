@@ -8,7 +8,7 @@ import { getAssignments, isSplitActive, getSpanGroups } from './wallpaper-state.
 import { planRestore, restorableSpans, restoreSuperseded, trySplit, type RestoreInput } from './restore-plan'
 import { screenUseCount } from './display-claims'
 import { getDisplayTargets, showSplitScreen, showSpan, showWallpaper, showableSplitSlots, SpanUnavailableError, wallpaperIsOnDisk } from './display.service'
-import type { VolumeSource } from './display-state'
+import { hooks } from './display-state'
 
 const SPLIT_RETRY_MS = 3000
 
@@ -16,8 +16,8 @@ function engineOf(inst?: RunningInstance): RestoreInput['running'] {
   return inst ? { split: !!inst.split, span: !!inst.span, wallpaperPath: inst.wallpaperPath } : undefined
 }
 
-// a restore waiting for a retry must not start an engine after the shutdown kill
 let restoreRun = 0
+// a restore waiting for a retry must not start an engine after the shutdown kill
 let restoreCancelled = false
 
 export function cancelRestore(): void {
@@ -33,12 +33,15 @@ function splitTry(screen: ScreenTarget) {
   })
 }
 
+export function showRestored(wallpaper: WallpaperMeta, screen: ScreenTarget): Promise<string> {
+  return showWallpaper(wallpaper, screen, { dependencyPrompt: 'never', volume: hooks.volumeSource?.(screen, wallpaper.id) })
+}
+
 async function retrySplit(
   run: number,
   screen: ScreenTarget,
   wallpaper: WallpaperMeta | null | undefined,
-  input: RestoreInput,
-  volumeFor?: VolumeSource
+  input: RestoreInput
 ): Promise<void> {
   const settled = screenUseCount(screen)
   await new Promise((resolve) => setTimeout(resolve, SPLIT_RETRY_MS))
@@ -50,15 +53,12 @@ async function retrySplit(
   if (planRestore({ ...input, splitActive: false, running: engineOf(live) }) !== 'wallpaper') return
 
   console.log(`[Display] Restoring ${wallpaper.title} on ${screen} instead of its split`)
-  await showWallpaper(wallpaper, screen, { dependencyPrompt: 'never', volume: volumeFor?.(screen, wallpaper.id) })
+  await showRestored(wallpaper, screen)
 }
 
-export async function restoreAssignedWallpapers(
-  skipScreens: ReadonlySet<ScreenTarget> = new Set(),
-  volumeFor?: VolumeSource
-): Promise<void> {
+export async function restoreAssignedWallpapers(skipScreens: ReadonlySet<ScreenTarget> = new Set()): Promise<void> {
   if (restoreCancelled || !getLweStatus().installed) return
-  await restoreScreens(++restoreRun, skipScreens, volumeFor, undefined, 0)
+  await restoreScreens(++restoreRun, skipScreens, undefined, 0)
 }
 
 const RESTORE_RETRIES = 5
@@ -68,8 +68,7 @@ async function restoreSpan(
   wallpaper: WallpaperMeta,
   screen: ScreenTarget,
   group: ScreenTarget[],
-  useAtStart: Map<string, number>,
-  volumeFor: VolumeSource | undefined
+  useAtStart: Map<string, number>
 ): Promise<void> {
   const wallpaperId = wallpaper.id
   const memberChanged = group.slice(1).some(
@@ -81,12 +80,12 @@ async function restoreSpan(
   }
   console.log(`[Display] Restoring ${wallpaper.title} over ${group.join(', ')}`)
   try {
-    await showSpan(wallpaper, group, { dependencyPrompt: 'never', volume: volumeFor?.(screen, wallpaperId) })
+    await showSpan(wallpaper, group, { dependencyPrompt: 'never', volume: hooks.volumeSource?.(screen, wallpaperId) })
   } catch (err) {
     if (!(err instanceof SpanUnavailableError)) throw err
     console.warn(`[Display] Span over ${group.join(', ')} is not available (${err.message}), restoring the wallpaper on each screen`)
     for (const member of group) {
-      await showWallpaper(wallpaper, member, { dependencyPrompt: 'never', volume: volumeFor?.(member, wallpaperId) })
+      await showRestored(wallpaper, member)
     }
   }
 }
@@ -123,15 +122,14 @@ interface PlanJob {
   group: ScreenTarget[] | undefined
   input: RestoreInput
   useAtStart: Map<string, number>
-  volumeFor: VolumeSource | undefined
 }
 
 async function carryOutPlan(plan: ReturnType<typeof planRestore>, job: PlanJob): Promise<void> {
-  const { run, screen, wallpaper, group, input, useAtStart, volumeFor } = job
+  const { run, screen, wallpaper, group, input, useAtStart } = job
   if (plan === 'split') {
     console.log(`[Display] Restoring split on ${screen}`)
     if ((await splitTry(screen)) === 'failed') {
-      void retrySplit(run, screen, wallpaper, input, volumeFor).catch((err: unknown) => {
+      void retrySplit(run, screen, wallpaper, input).catch((err: unknown) => {
         console.error(`[Display] Could not restore ${screen}:`, (err as Error).message)
       })
     }
@@ -139,17 +137,16 @@ async function carryOutPlan(plan: ReturnType<typeof planRestore>, job: PlanJob):
   }
   if (!wallpaper) return
   if (plan === 'span' && group) {
-    await restoreSpan(wallpaper, screen, group, useAtStart, volumeFor)
+    await restoreSpan(wallpaper, screen, group, useAtStart)
     return
   }
   console.log(`[Display] Restoring ${wallpaper.title} on ${screen}`)
-  await showWallpaper(wallpaper, screen, { dependencyPrompt: 'never', volume: volumeFor?.(screen, wallpaper.id) })
+  await showRestored(wallpaper, screen)
 }
 
 async function restoreScreens(
   run: number,
   skipScreens: ReadonlySet<ScreenTarget>,
-  volumeFor: VolumeSource | undefined,
   only: readonly ScreenTarget[] | undefined,
   attempt: number,
   carried?: { useAtStart: Map<string, number>; targets?: Set<string> }
@@ -179,7 +176,7 @@ async function restoreScreens(
       continue
     }
     try {
-      await carryOutPlan(plan, { run, screen, wallpaper, group, input, useAtStart, volumeFor })
+      await carryOutPlan(plan, { run, screen, wallpaper, group, input, useAtStart })
     } catch (err) {
       console.error(`[Display] Could not restore ${wallpaper?.title ?? wallpaperId} on ${screen}:`, (err as Error).message)
     }
@@ -195,7 +192,7 @@ async function restoreScreens(
   const onlyFolders = [...waiting].every((screen) => targets.has(screen))
   const lastPass = attempt + 1 >= RESTORE_RETRIES
   const retryScreens = lastPass ? [...new Set([...waiting, ...[...waiting].flatMap((screen) => savedGroups[screen] ?? [])])] : [...waiting]
-  await restoreScreens(run, skipScreens, volumeFor, retryScreens, attempt + 1, {
+  await restoreScreens(run, skipScreens, retryScreens, attempt + 1, {
     useAtStart,
     targets: onlyFolders ? targets : undefined
   })

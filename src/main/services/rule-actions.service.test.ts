@@ -17,7 +17,7 @@ vi.mock('../utils/safeStore', () => ({ openStore: () => ({ get: () => [], set: (
 vi.mock('../i18n', () => ({ t: (key: string) => key }))
 vi.mock('./library.service', () => ({
   getWallpaper: (id: string) => (h.library.has(id) ? { id, title: id } : undefined),
-  updateWallpaper: () => {}
+  countApplied: () => {}
 }))
 vi.mock('./playlist.service', () => ({ getPlaylist: () => undefined }))
 vi.mock('./config.service', () => ({ getSplitScreens: () => h.splits }))

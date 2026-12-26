@@ -14,13 +14,26 @@ import { supportsFlag } from './lwe-features'
 // "  123 - Layer Name (image)"
 const OBJECT_LINE_RE = /^\s*(\S+)\s-\s(.*)\s\((image|particle|text|sound|unknown)\)\s*$/
 
+function matchLines(output: string, pattern: RegExp): RegExpMatchArray[] {
+  return output.split('\n').map((line) => line.match(pattern)).filter((m) => m !== null)
+}
+
 function parseLweObjectList(output: string): LweSceneObject[] {
-  const objects: LweSceneObject[] = []
-  for (const line of output.split('\n')) {
-    const m = line.match(OBJECT_LINE_RE)
-    if (m) objects.push({ id: m[1], name: m[2], type: m[3] as LweSceneObject['type'] })
-  }
-  return objects
+  return matchLines(output, OBJECT_LINE_RE).map((m) => ({ id: m[1], name: m[2], type: m[3] as LweSceneObject['type'] }))
+}
+
+async function runEngine(args: string[], timeout = 15_000): Promise<string> {
+  const { stdout } = await execFileAsync('env', [...buildLweEnvVars(), getLweBinaryPath(), ...args], {
+    timeout,
+    maxBuffer: 5 * 1024 * 1024,
+    encoding: 'utf8'
+  })
+  return stdout
+}
+
+function listArgs(flag: string, wallpaperPath: string): string[] {
+  const assetsDir = findWeAssetsDir()
+  return [flag, ...(assetsDir ? ['--assets-dir', assetsDir] : []), wallpaperPath]
 }
 
 async function runLweList<T>(
@@ -30,23 +43,13 @@ async function runLweList<T>(
   label: string,
   checkSupport = true
 ): Promise<T[]> {
-  const status = getLweStatus()
-  if (!status.installed) throw new Error('linux-wallpaperengine is not installed.')
+  if (!getLweStatus().installed) throw new Error('linux-wallpaperengine is not installed.')
   // older builds ignore unknown flags and render instead of exiting
   if (checkSupport && !supportsFlag(flag)) return []
 
-  const args = [flag]
-  const assetsDir = findWeAssetsDir()
-  if (assetsDir) args.push('--assets-dir', assetsDir)
-  args.push(wallpaperPath)
-
+  const args = listArgs(flag, wallpaperPath)
   try {
-    const { stdout } = await execFileAsync('env', [...buildLweEnvVars(), getLweBinaryPath(), ...args], {
-      timeout: 15_000,
-      maxBuffer: 5 * 1024 * 1024,
-      encoding: 'utf8'
-    })
-    return parse(stdout)
+    return parse(await runEngine(args))
   } catch (err) {
     const e = err as Error & { stdout?: string; stderr?: string }
     const msg = (e.stderr || e.stdout || e.message || String(err)).trim().split('\n').slice(0, 3).join('\n')
@@ -59,22 +62,8 @@ export function listLweObjects(wallpaperPath: string): Promise<LweSceneObject[]>
 }
 
 export async function listLweFonts(wallpaperPath: string): Promise<LweFontNeed[]> {
-  const status = getLweStatus()
-  if (!status.installed) return []
-  // older builds ignore unknown flags and render the wallpaper instead of exiting
-  if (!supportsFlag('--list-fonts')) return []
-
-  const args = ['--list-fonts']
-  const assetsDir = findWeAssetsDir()
-  if (assetsDir) args.push('--assets-dir', assetsDir)
-  args.push(wallpaperPath)
-
-  const { stdout } = await execFileAsync('env', [...buildLweEnvVars(), getLweBinaryPath(), ...args], {
-    timeout: 15_000,
-    maxBuffer: 5 * 1024 * 1024,
-    encoding: 'utf8'
-  })
-  return parseLweFontList(stdout)
+  if (!getLweStatus().installed || !supportsFlag('--list-fonts')) return []
+  return parseLweFontList(await runEngine(listArgs('--list-fonts', wallpaperPath)))
 }
 
 /** `name<TAB>input|monitor<TAB>description` per line */
@@ -89,27 +78,15 @@ export function parseAudioInputList(output: string): AudioInputDevice[] {
 }
 
 export async function listAudioInputs(): Promise<AudioInputDevice[]> {
-  const status = getLweStatus()
-  if (!status.installed || !supportsFlag('--list-audio-inputs')) return []
-
-  const { stdout } = await execFileAsync('env', [...buildLweEnvVars(), getLweBinaryPath(), '--list-audio-inputs'], {
-    timeout: 10_000,
-    maxBuffer: 1024 * 1024,
-    encoding: 'utf8'
-  })
-  return parseAudioInputList(stdout)
+  if (!getLweStatus().installed || !supportsFlag('--list-audio-inputs')) return []
+  return parseAudioInputList(await runEngine(['--list-audio-inputs'], 10_000))
 }
 
 // `  42 - Bloom (object=17 objectName="body" group="Lighting")`
 const EFFECT_LINE_RE = /^\s*(\S+)\s-\s(.*)\s\(object=(\S+)\sobjectName="(.*)"\sgroup="(.*)"\)\s*$/
 
 function parseLweEffectList(output: string): LweSceneEffect[] {
-  const effects: LweSceneEffect[] = []
-  for (const line of output.split('\n')) {
-    const m = line.match(EFFECT_LINE_RE)
-    if (m) effects.push({ id: m[1], name: m[2], objectId: m[3], objectName: m[4], group: m[5] })
-  }
-  return effects
+  return matchLines(output, EFFECT_LINE_RE).map((m) => ({ id: m[1], name: m[2], objectId: m[3], objectName: m[4], group: m[5] }))
 }
 
 export function listLweEffects(wallpaperPath: string): Promise<LweSceneEffect[]> {
@@ -121,22 +98,15 @@ const AUDIO_OBJECT_LINE_RE =
   /^\s*(\S+)\s-\s(.*)\s\((.+)\):\sminvalue=(\S+)\smaxvalue=(\S+)\sfrequency=(\S+)\ssmoothing=(\S+)\s*$/
 
 function parseLweAudioObjectList(output: string): LweAudioObject[] {
-  const objects: LweAudioObject[] = []
-  for (const line of output.split('\n')) {
-    const m = line.match(AUDIO_OBJECT_LINE_RE)
-    if (m) {
-      objects.push({
-        objectId: m[1],
-        objectName: m[2],
-        property: m[3],
-        minvalue: parseFloat(m[4]),
-        maxvalue: parseFloat(m[5]),
-        frequency: parseFloat(m[6]),
-        smoothing: parseFloat(m[7])
-      })
-    }
-  }
-  return objects
+  return matchLines(output, AUDIO_OBJECT_LINE_RE).map((m) => ({
+    objectId: m[1],
+    objectName: m[2],
+    property: m[3],
+    minvalue: parseFloat(m[4]),
+    maxvalue: parseFloat(m[5]),
+    frequency: parseFloat(m[6]),
+    smoothing: parseFloat(m[7])
+  }))
 }
 
 export function listLweAudioObjects(wallpaperPath: string): Promise<LweAudioObject[]> {

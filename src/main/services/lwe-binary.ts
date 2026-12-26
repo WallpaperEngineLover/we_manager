@@ -5,7 +5,7 @@ import type { LweStatus } from '@shared/types'
 import { invalidateCommandCache, whichCommand, getWaylandDisplay, sessionEnv } from '../utils/platform'
 import { getWorkshopPath, getLwePrebuiltDir, getSteamRoots } from '../utils/paths'
 import { isFlatpak } from '../utils/flatpak'
-import { isDirSync } from '../utils/fsutil'
+import { isDirSync, resolveLinks } from '../utils/fsutil'
 import { isInsideDir } from '../utils/contained'
 import { owningPackage } from '../utils/packages'
 import { getLoader, getScriptLimits } from './config.service'
@@ -59,8 +59,7 @@ export function forgetBinaryDetection(): void {
 
 /** Flatpak, Nix profile or distribution package that owns the binary */
 export function lwePackageOwner(binary: string): string | undefined {
-  let real = binary
-  try { real = fs.realpathSync(binary) } catch { }
+  const real = resolveLinks(binary)
   if (ownerCache?.path === real) return ownerCache.owner
   let owner: string | undefined
   if (isFlatpak() && real.startsWith('/app/')) {
@@ -105,13 +104,7 @@ export function findWeAssetsDir(): string | undefined {
 
 function getLweLibDir(): string {
   const p = findLweBinary()
-  if (!p) return '/usr/local'
-  try {
-    const resolved = fs.realpathSync(p)
-    return path.dirname(resolved)
-  } catch {
-    return path.dirname(p)
-  }
+  return p ? path.dirname(resolveLinks(p)) : '/usr/local'
 }
 
 function getLweLdLibraryPath(): string {
@@ -132,12 +125,7 @@ function getLweLdLibraryPath(): string {
 
 export function getLweBinaryPath(): string {
   const p = findLweBinary()
-  if (!p) return LWE_BINARY
-  try {
-    return fs.realpathSync(p)
-  } catch {
-    return p
-  }
+  return p ? resolveLinks(p) : LWE_BINARY
 }
 
 export function buildLweEnvVars(): string[] {

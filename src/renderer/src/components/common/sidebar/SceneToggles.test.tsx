@@ -10,7 +10,7 @@ function props(meta: Partial<WallpaperMeta> | null, extra: Partial<SceneSectionP
   return {
     id: '1',
     meta: meta ? ({ type: 'scene', ...meta } as WallpaperMeta) : null,
-    localPath: '/lib/1',
+    localPath: '/lib/1', stamp: 's',
     lweInstalled: true,
     live: false,
     persist: vi.fn<SceneSectionProps['persist']>(() => Promise.resolve()),

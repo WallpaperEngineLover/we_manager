@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('./library-disk', () => ({ getDirSize: () => 0, getDirSizeAsync: async () => 0 }))
+vi.mock('./library-disk', () => ({ getDirSizeAsync: async () => 0 }))
 vi.mock('./workshop.service', () => ({ getWorkshopDetails: async () => new Map() }))
 vi.mock('./steam.service', () => ({ isSteamRunning: () => false, getItemDownloadStatus: () => null }))
 

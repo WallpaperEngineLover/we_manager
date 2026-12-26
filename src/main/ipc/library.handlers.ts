@@ -3,13 +3,19 @@ import { IpcChannels } from '@shared/ipc-channels'
 import * as library from '../services/library.service'
 import { checkOutdatedBackups } from '../services/backup.service'
 import { restoreRepairStashes } from '../services/workshop-verify.service'
-import { transferWallpapers, type TransferMode } from '../services/library-transfer.service'
+import { deleteLocalWallpapers, transferWallpapers, type TransferMode } from '../services/library-transfer.service'
+import { editOwnTags } from '../services/own-tags.service'
+import type { OwnTagsPatch } from '@shared/ownWallpaper'
 import type { LibraryFilters, WallpaperMeta } from '@shared/types'
 
 export function registerLibraryHandlers(win: BrowserWindow): void {
   ipcMain.handle(IpcChannels.LIBRARY_TRANSFER, (_e, ids: string[], libraryPath: string, mode: TransferMode) => {
     return transferWallpapers(ids, libraryPath, mode, win)
   })
+
+  ipcMain.handle(IpcChannels.LIBRARY_DELETE_LOCAL, (_e, ids: string[]) => deleteLocalWallpapers(ids))
+
+  ipcMain.handle(IpcChannels.LIBRARY_EDIT_OWN_TAGS, (_e, ids: string[], patch: OwnTagsPatch) => editOwnTags(ids, patch))
 
   ipcMain.handle(IpcChannels.LIBRARY_GET_ALL, (_e, filters?: LibraryFilters) => {
     return library.getAllWallpapers(filters)
@@ -27,29 +33,6 @@ export function registerLibraryHandlers(win: BrowserWindow): void {
   ipcMain.handle(IpcChannels.LIBRARY_UPDATE, (_e, id: string, patch: Partial<WallpaperMeta>) => {
     library.updateWallpaper(id, patch)
     return library.getWallpaper(id)
-  })
-
-  ipcMain.handle(IpcChannels.LIBRARY_DELETE, (_e, id: string) => {
-    library.deleteWallpaper(id)
-    return { ok: true }
-  })
-
-  ipcMain.handle(IpcChannels.LIBRARY_ADD_TAG, (_e, id: string, tag: string) => {
-    library.addTag(id, tag)
-    return library.getWallpaper(id)
-  })
-
-  ipcMain.handle(IpcChannels.LIBRARY_REMOVE_TAG, (_e, id: string, tag: string) => {
-    library.removeTag(id, tag)
-    return library.getWallpaper(id)
-  })
-
-  ipcMain.handle(IpcChannels.LIBRARY_GET_TAGS, () => {
-    return library.getAllTags()
-  })
-
-  ipcMain.handle(IpcChannels.LIBRARY_SEARCH, (_e, query: string) => {
-    return library.getAllWallpapers({ searchText: query })
   })
 
   ipcMain.handle(IpcChannels.LIBRARY_SCAN, async () => {

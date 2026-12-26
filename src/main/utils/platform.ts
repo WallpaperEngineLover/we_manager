@@ -2,6 +2,8 @@ import fs from 'fs'
 import path from 'path'
 import { execFileSync, execSync } from 'child_process'
 import { parseDesktopEnv, type DesktopEnvironment } from '@shared/desktop'
+import { serialQueue } from './concurrency'
+import { execFileAsync } from './exec'
 import { hostCommand } from './flatpak'
 import { COMPOSITOR_VARS } from './compositorVars'
 import { runtimeDir } from './xdg'
@@ -13,6 +15,16 @@ function hostOutput(commandLine: string, timeout: number): string {
   const display = isWaylandSession() ? getWaylandDisplay() : undefined
   const env = display ? { ...process.env, WAYLAND_DISPLAY: display } : process.env
   return execFileSync(file, fileArgs, { encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'ignore'], env })
+}
+
+function firstAnswer<T>(commands: string[], parse: (output: string) => T | null, timeout: number): T | null {
+  for (const command of commands) {
+    try {
+      const value = parse(hostOutput(command, timeout))
+      if (value !== null) return value
+    } catch { }
+  }
+  return null
 }
 
 export type DisplayServer = 'wayland' | 'x11' | 'unknown'
@@ -329,19 +341,63 @@ export function hasStatusNotifierHost(maxAgeMs = TRAY_HOST_CACHE_MS): boolean {
   if (process.platform !== 'linux') return true
   if (trayHostCache && Date.now() - trayHostCache.at < maxAgeMs) return trayHostCache.value
 
-  let value = true
-  for (const command of NAME_HAS_OWNER_COMMANDS) {
-    try {
-      const output = hostOutput(command, 2000)
-      const owned = parseNameHasOwner(output)
-      if (owned !== null) {
-        value = owned
-        break
-      }
-    } catch { }
-  }
+  const value = firstAnswer(NAME_HAS_OWNER_COMMANDS, parseNameHasOwner, 2000) ?? true
   trayHostCache = { value, at: Date.now() }
   return value
+}
+
+/** Answer of the portal's color-scheme setting, from busctl (`v v u 1`) or gdbus (`(<<uint32 1>>,)`): 1 prefers dark */
+export function parseColorScheme(output: string): boolean | null {
+  const m = output.match(/\bu(?:int32)?\s+(\d+)/)
+  return m ? m[1] === '1' : null
+}
+
+const COLOR_SCHEME_COMMANDS = [
+  'busctl --user call org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.portal.Settings Read ss org.freedesktop.appearance color-scheme',
+  'gdbus call --session --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop --method org.freedesktop.portal.Settings.Read org.freedesktop.appearance color-scheme'
+]
+
+const COLOR_SCHEME_TIMEOUT_MS = 1000
+const COLOR_SCHEME_REFRESH_MS = 15_000
+// longer than the minute between two looks of a day / night playlist, so that only a cold start asks synchronously
+const COLOR_SCHEME_CACHE_MS = 90_000
+let colorSchemeCache: { value: boolean | null; at: number } | null = null
+
+function keepColorScheme(answer: boolean | null): boolean | null {
+  // a portal that is slow for once has not changed the theme
+  const value = answer ?? colorSchemeCache?.value ?? null
+  colorSchemeCache = { value, at: Date.now() }
+  return value
+}
+
+/** The desktop's own dark preference, which nativeTheme hides behind the theme picked for the app. Null until something answers */
+export function desktopPrefersDark(): boolean | null {
+  if (process.platform !== 'linux') return null
+  if (colorSchemeCache && Date.now() - colorSchemeCache.at < COLOR_SCHEME_CACHE_MS) return colorSchemeCache.value
+  return keepColorScheme(firstAnswer(COLOR_SCHEME_COMMANDS, parseColorScheme, COLOR_SCHEME_TIMEOUT_MS))
+}
+
+async function askColorScheme(): Promise<boolean | null> {
+  for (const command of COLOR_SCHEME_COMMANDS) {
+    const [program, ...args] = command.split(' ')
+    try {
+      const { stdout } = await execFileAsync(...hostCommand(program, args), { timeout: COLOR_SCHEME_TIMEOUT_MS })
+      const value = parseColorScheme(stdout)
+      if (value !== null) return value
+    } catch { }
+  }
+  return null
+}
+
+const inThemeQueue = serialQueue()
+
+/** Asks for the dark preference without blocking, desktopPrefersDark() has the answer afterwards */
+export function refreshDesktopTheme(maxAgeMs = COLOR_SCHEME_REFRESH_MS): Promise<void> {
+  return inThemeQueue(async () => {
+    if (process.platform !== 'linux') return
+    if (colorSchemeCache && Date.now() - colorSchemeCache.at < maxAgeMs) return
+    keepColorScheme(await askColorScheme())
+  })
 }
 
 const commandCache = new Map<string, boolean>()

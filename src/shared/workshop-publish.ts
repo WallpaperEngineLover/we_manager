@@ -50,7 +50,6 @@ export interface PublishDraft {
 
 export interface PublishProblem {
   code: string
-  message: string
   params?: Record<string, string>
   level: 'error' | 'warning'
 }
@@ -137,14 +136,8 @@ export function tagsFor(
 const safeRelative = (name: string): boolean =>
   name !== '' && !name.startsWith('/') && !name.includes('\\') && !name.split('/').includes('..')
 
-const issue = (level: PublishProblem['level'], code: string, message: string, params?: Record<string, string>): PublishProblem => ({
-  code,
-  message,
-  params,
-  level
-})
-const error = (code: string, message: string, params?: Record<string, string>): PublishProblem => issue('error', code, message, params)
-const warn = (code: string, message: string, params?: Record<string, string>): PublishProblem => issue('warning', code, message, params)
+const error = (code: string, params?: Record<string, string>): PublishProblem => ({ code, params, level: 'error' })
+const warn = (code: string, params?: Record<string, string>): PublishProblem => ({ code, params, level: 'warning' })
 
 const compact = (list: (PublishProblem | false | undefined)[]): PublishProblem[] => list.filter((p): p is PublishProblem => !!p)
 const byteLength = (value: string): number => new TextEncoder().encode(value).length
@@ -155,10 +148,10 @@ export const FORM_TEXT_CODES: ReadonlySet<string> = new Set(['no-title', 'title-
 export function formTextProblems(title: string, description: string): PublishProblem[] {
   const trimmed = title.trim()
   return compact([
-    !trimmed && error('no-title', 'The wallpaper has no title.'),
-    byteLength(trimmed) > TITLE_MAX && error('title-long', `The title is longer than ${TITLE_MAX} bytes.`),
+    !trimmed && error('no-title'),
+    byteLength(trimmed) > TITLE_MAX && error('title-long'),
     byteLength(description) > DESCRIPTION_MAX &&
-      error('description-long', `The description is longer than ${DESCRIPTION_MAX} bytes.`)
+      error('description-long')
   ])
 }
 
@@ -167,37 +160,37 @@ export const isBlocking = (problem: PublishProblem): boolean => problem.level ==
 function textProblems(draft: PublishDraft): PublishProblem[] {
   return compact([
     ...formTextProblems(draft.title, draft.description),
-    !draft.type && error('no-type', 'project.json has no known type (scene, video, web or application).')
+    !draft.type && error('no-type')
   ])
 }
 
 function assetProblems(facts: PublishFolderFacts, draft: PublishDraft): PublishProblem[] {
   if (draft.type !== 'Asset') return []
   return compact([
-    draft.file !== 'assets.json' && draft.file !== 'script.json' && error('asset-file', 'An asset item names assets.json or script.json as its file.'),
+    draft.file !== 'assets.json' && draft.file !== 'script.json' && error('asset-file'),
     draft.file === 'assets.json' &&
       !facts.files.some((name) => name.startsWith('contents/')) &&
-      warn('asset-no-contents', 'The asset has no files below contents/, it only works when the layers use nothing of their own.')
+      warn('asset-no-contents')
   ])
 }
 
 function wallpaperFileProblem(facts: PublishFolderFacts, draft: PublishDraft): PublishProblem | undefined {
-  if (!draft.file || !safeRelative(draft.file)) return error('no-file', 'project.json names no wallpaper file inside the folder.')
+  if (!draft.file || !safeRelative(draft.file)) return error('no-file')
   if (!facts.files.includes(draft.file) && !facts.packaged?.includes(draft.file)) {
-    return error('file-missing', `The wallpaper file "${draft.file}" is not in the folder.`, { file: draft.file })
+    return error('file-missing', { file: draft.file })
   }
   if (draft.type === 'Video' && (facts.sizes[draft.file] ?? 0) > VIDEO_SIZE_LIMIT) {
-    return error('video-large', 'The video is larger than 4 GB, which Wallpaper Engine refuses.')
+    return error('video-large')
   }
 }
 
 function previewProblem(facts: PublishFolderFacts, draft: PublishDraft): PublishProblem | undefined {
-  if (!draft.preview || !safeRelative(draft.preview)) return error('no-preview', 'project.json names no preview picture inside the folder.')
+  if (!draft.preview || !safeRelative(draft.preview)) return error('no-preview')
   if (!facts.files.includes(draft.preview)) {
-    return error('preview-missing', `The preview "${draft.preview}" is not in the folder.`, { file: draft.preview })
+    return error('preview-missing', { file: draft.preview })
   }
   if ((facts.sizes[draft.preview] ?? 0) > PREVIEW_LIMIT) {
-    return error('preview-large', 'The preview picture is larger than 1 MB, which Steam refuses.')
+    return error('preview-large')
   }
 }
 
@@ -206,19 +199,18 @@ function earlierItemProblem(facts: PublishFolderFacts, draft: PublishDraft): Pub
   if (!id) return undefined
   const params = { id }
   if (facts.idOwner === 'other') {
-    return warn('foreign-id', `This folder comes from somebody else's Workshop item (${id}). Publish it only with their permission, a new item is made.`, params)
+    return warn('foreign-id', params)
   }
   if (facts.idOwner === 'gone') {
-    return warn('gone-id', `The item ${id} named in this folder is not on the Workshop any more, a new item is made.`, params)
+    return warn('gone-id', params)
   }
-  return warn('has-id', `This folder says it was published before (item ${id}). If that item is yours the upload updates it, otherwise a new item is made.`, params)
+  return warn('has-id', params)
 }
 
 /** the original editor's publish check: an item this size with the Web tag is refused when it holds one of these files */
 const BIG_WEB_BYTES = 0xb172d0b0
 const WEB_BANNED_EXTENSIONS = ['.com', '.bat', '.zip', '.7z', '.rar', '.exe']
 
-/** application wallpapers are never published; a web wallpaper of about 2.97 GB or more is refused when it carries programs or archives */
 function applicationProblem(facts: PublishFolderFacts, draft: PublishDraft): PublishProblem | undefined {
   const tags = Array.isArray(facts.project?.tags) ? facts.project.tags.map((tag) => text(tag).toLowerCase()) : []
   const application = draft.type === 'Application' || tags.includes('application')
@@ -227,25 +219,25 @@ function applicationProblem(facts: PublishFolderFacts, draft: PublishDraft): Pub
     draft.totalSize >= BIG_WEB_BYTES &&
     facts.files.some((name) => WEB_BANNED_EXTENSIONS.some((extension) => name.toLowerCase().endsWith(extension)))
   if (!application && !bigWeb) return undefined
-  return error('application', 'You cannot publish application wallpapers to the Workshop. You can still use them locally without publishing.')
+  return error('application')
 }
 
 function folderProblems(facts: PublishFolderFacts, draft: PublishDraft): PublishProblem[] {
   return compact([
     draft.type === 'Scene' &&
       !facts.files.some((name) => name.toLowerCase().endsWith('.pkg')) &&
-      warn('no-package', 'A scene is usually published as a scene.pkg, this folder has none.'),
+      warn('no-package'),
     facts.insideWorkshopContent &&
-      error('inside-workshop', 'The folder is part of Steam\'s Workshop downloads, which belong to somebody else. Export a copy first.'),
+      error('inside-workshop'),
     earlierItemProblem(facts, draft),
     facts.files.some((name) => name.split('/').some((part) => part.startsWith('.'))) &&
-      warn('hidden-files', 'The folder has hidden files, they are uploaded with everything else.'),
-    draft.genres.length === 0 && warn('no-genre', 'No genre tag is set, the item will be listed without a genre.')
+      warn('hidden-files'),
+    draft.genres.length === 0 && warn('no-genre')
   ])
 }
 
 export function problemsFor(facts: PublishFolderFacts, draft: PublishDraft): PublishProblem[] {
-  if (!facts.project) return [error('no-project', 'The folder has no readable project.json.')]
+  if (!facts.project) return [error('no-project')]
   return compact([
     ...textProblems(draft),
     applicationProblem(facts, draft),

@@ -109,7 +109,7 @@ describe('WorkshopContextMenu', () => {
   })
 
   it('votes for the selection', async () => {
-    fake.api.steam.vote.mockResolvedValue({ confirmed: true })
+    fake.api.steam.vote.mockResolvedValue({ ok: true })
     open(['1'])
     fireEvent.click(screen.getByText(t('vote.dislike')))
     await waitFor(() => { expect(fake.api.steam.vote).toHaveBeenCalledWith('1', false) })

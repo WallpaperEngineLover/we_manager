@@ -5,6 +5,8 @@
  */
 
 import { clamp } from './math'
+import { minuteOfDay } from './schedule'
+import type { PlaylistMode } from './types'
 
 export function daytimeEnds(requested: number[]): number[] {
   const ends = [...requested]
@@ -53,7 +55,7 @@ export function scheduledIndex(ends: number[], position: number): number {
 }
 
 export function daytimePosition(now: Date): number {
-  return (now.getHours() * 60 + now.getMinutes()) / 1440
+  return minuteOfDay(now) / 1440
 }
 
 /** weekday and firstWeekday count from Sunday = 0 like Date.getDay() */
@@ -62,6 +64,10 @@ export function dayOfWeekPosition(weekday: number, firstWeekday: number): number
 }
 
 export type ScheduledMode = 'daytime' | 'dayofweek'
+
+export function isScheduledMode(mode: PlaylistMode | undefined): mode is ScheduledMode {
+  return mode === 'daytime' || mode === 'dayofweek'
+}
 
 export function scheduledIndexNow(ends: number[], mode: ScheduledMode, now: Date, firstWeekday: number): number {
   return scheduledIndex(

@@ -19,6 +19,7 @@ import {
 import SettingsCard from './SettingsCard'
 import Advanced from '../common/Advanced'
 import Toggle from '../common/Toggle'
+import ToggleRow from '../common/ToggleRow'
 import { inputClass } from '../common/inputClass'
 import { t } from '../../i18n'
 
@@ -64,10 +65,9 @@ export default function VideoDefaultsSettings() {
   return (
     <SettingsCard title={t('videoDefaults.title')} hint={t('videoDefaults.hint')}>
       <div>
-        <label className="flex cursor-pointer items-center gap-3">
-          <Toggle on={settings.backupOriginal} onClick={() => { change({ backupOriginal: !settings.backupOriginal }) }} />
+        <ToggleRow on={settings.backupOriginal} onToggle={() => { change({ backupOriginal: !settings.backupOriginal }) }} margin="">
           <span className="text-sm text-gray-300">{t('videoDefaults.backup')}</span>
-        </label>
+        </ToggleRow>
         <p className="mt-1 pl-12 text-xs text-gray-600">{t('videoDefaults.backupHint')}</p>
       </div>
 

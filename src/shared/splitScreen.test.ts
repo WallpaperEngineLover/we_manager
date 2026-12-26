@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { aspectFromResolutions, splitSlotRects } from './splitScreen'
+import type { ScreenAssignment } from './types'
+import { aspectFromResolutions, shownWallpaperIds, splitSlotRects } from './splitScreen'
 
 const portrait = 9 / 16
 const landscape = 16 / 9
@@ -47,5 +48,15 @@ describe('aspectFromResolutions', () => {
     expect(aspectFromResolutions(['Ultrawide 3440 x 1440'])).toBeCloseTo(3440 / 1440)
     expect(aspectFromResolutions(['Portrait Standard Definition'])).toBeCloseTo(portrait)
     expect(aspectFromResolutions(undefined)).toBeCloseTo(landscape)
+  })
+})
+
+describe('shownWallpaperIds', () => {
+  it('takes every slot of a split that is on, and only the assignment of the others', () => {
+    const slots = (...ids: string[]) => ({ layout: 'equal' as const, slots: ids.map((wallpaperId) => ({ wallpaperId })) })
+    const on = (screen: string, wallpaperId: string, split: boolean): ScreenAssignment => ({ screen, wallpaperId, split, span: null })
+    const splits = { 'DP-1': slots('1', '2'), 'DP-2': slots('8', '9') }
+    expect([...shownWallpaperIds([on('DP-1', '1', true), on('DP-2', '3', false), on('DP-3', '4', true)], splits)]).toEqual(['1', '2', '3', '4'])
+    expect([...shownWallpaperIds([on('DP-1', '1', true)])]).toEqual(['1'])
   })
 })

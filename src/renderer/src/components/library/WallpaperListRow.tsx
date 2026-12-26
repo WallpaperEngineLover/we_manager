@@ -1,45 +1,24 @@
 import { Loader2, Download, Archive, RotateCw, WifiOff } from 'lucide-react'
 import CompatBadge from '../common/CompatBadge'
-import { CardPreview, GridCard, PlayButton } from '../common/GridCard'
+import { CardPreview, PlayButton } from '../common/GridCard'
 import { hasBackup, hasDamagedFiles, verifyProblemLabel } from '../../utils/wallpaper'
 import { t, tagLabel } from '../../i18n'
 import type { CardViewProps } from './cardViewProps'
 
 export default function WallpaperListRow({
   wallpaper,
-  selected,
-  isDetailOpen,
-  steam,
-  borders,
   card,
   previewSrc,
   backupProgress,
   featureBadges,
   actionButtons,
-  playBlocked,
-  onSelect,
-  onContextMenu
+  playBlocked
 }: CardViewProps) {
   const { error, downloadPercentage, isRedownloading, handleRedownload, isApplying, handleApply } = card
 
   const issue = wallpaper.downloadFailed || hasDamagedFiles(wallpaper)
   return (
-    <GridCard
-      row
-      data-wallpaper-id={wallpaper.id}
-      selected={selected}
-      isDetailOpen={isDetailOpen}
-      steam={steam}
-      borders={borders}
-      draggable
-      onDragStart={(e) => {
-        e.dataTransfer.setData('text/wallpaper-id', wallpaper.id)
-        e.dataTransfer.setData('text/wallpaper-selected', 'true')
-        e.dataTransfer.effectAllowed = 'copy'
-      }}
-      onClick={onSelect}
-      onContextMenu={onContextMenu}
-    >
+    <>
       <div className="w-20 shrink-0">
         <CardPreview src={previewSrc} alt={wallpaper.title} dimmed={wallpaper.downloading || issue} />
       </div>
@@ -93,6 +72,6 @@ export default function WallpaperListRow({
           onClick={() => void handleApply()}
         />
       </div>
-    </GridCard>
+    </>
   )
 }

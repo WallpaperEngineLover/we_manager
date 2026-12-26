@@ -9,7 +9,7 @@ import { appImageFreeEnv, isCommandAvailable } from '../utils/platform'
 import { elevateCommand } from '../utils/elevate'
 import { getLweManifestPath, getLwePrebuiltDir } from '../utils/paths'
 import { isFlatpak } from '../utils/flatpak'
-import { isDirSync } from '../utils/fsutil'
+import { isDirSync, resolveLinks } from '../utils/fsutil'
 import { isOwnDirectory, lweBuildDir } from '../utils/buildDir'
 import { getLweRepoUrl, getLweRepoBranch, getLweCmakeArgs } from './config.service'
 import { DEFAULT_LWE_REPO } from '@shared/constants'
@@ -51,11 +51,21 @@ export function buildCleanBuildEnv(): NodeJS.ProcessEnv {
   })
 }
 
+function readIfThere(file: string): string | null {
+  try {
+    return fs.readFileSync(file, 'utf8')
+  } catch {
+    return null
+  }
+}
+
+const cmakeCacheOf = (cmakeBuild: string): string => path.join(cmakeBuild, 'CMakeCache.txt')
+
 /** A cache pointing into an AppImage mount needs a fresh configure */
 function dropPoisonedCmakeCache(cmakeBuild: string): boolean {
-  const cachePath = path.join(cmakeBuild, 'CMakeCache.txt')
-  let cache: string
-  try { cache = fs.readFileSync(cachePath, 'utf8') } catch { return false }
+  const cachePath = cmakeCacheOf(cmakeBuild)
+  const cache = readIfThere(cachePath)
+  if (cache === null) return false
   if (!/\/tmp\/\.mount_[^/\s]+/.test(cache) && !cacheLinksBundledEgl(cache)) return false
   fs.rmSync(cachePath, { force: true })
   return true
@@ -70,6 +80,7 @@ function cacheLinksBundledEgl(cache: string): boolean {
 }
 
 const BUILD_DIR = lweBuildDir()
+const SOURCE_MARKER = path.join(BUILD_DIR, '.lwe-source-path')
 
 async function removeBuildDir(dir: string): Promise<void> {
   if (!fs.existsSync(dir)) return
@@ -98,6 +109,18 @@ function readLweManifest(): LweInstallManifest | undefined {
     if (Array.isArray(parsed.files) && typeof parsed.symlink === 'string') return parsed
   } catch { }
   return undefined
+}
+
+// folders the system comes with, they stay even when nothing else is in them
+const SYSTEM_FOLDER = /^(\/usr(\/local(\/(bin|etc|games|include|lib|lib64|libexec|man|sbin|share|src))?)?)?$/
+
+/** Every folder the files are in, deepest first, so that one is empty once its turn comes */
+function foldersOf(files: string[]): string[] {
+  const folders = new Set<string>()
+  for (const file of files) {
+    for (let dir = path.dirname(file); dir !== path.dirname(dir) && !SYSTEM_FOLDER.test(dir); dir = path.dirname(dir)) folders.add(dir)
+  }
+  return [...folders].sort((a, b) => b.length - a.length)
 }
 
 function writeLweManifest(manifest: LweInstallManifest): void {
@@ -132,10 +155,7 @@ function resolveBuildSource(): BuildSource {
 
 // keep CEF's ~2GB download and objects for the same local source
 async function prepareBuildDir({ repo, isLocalDir }: BuildSource): Promise<boolean> {
-  const sourceMarker = path.join(BUILD_DIR, '.lwe-source-path')
-  const canReuseBuildCache = isLocalDir && (() => {
-    try { return fs.readFileSync(sourceMarker, 'utf8').trim() === repo } catch { return false }
-  })()
+  const canReuseBuildCache = isLocalDir && readIfThere(SOURCE_MARKER)?.trim() === repo
   if (!canReuseBuildCache) {
     await removeBuildDir(BUILD_DIR)
   }
@@ -161,7 +181,7 @@ async function copyLocalSource(repo: string): Promise<void> {
       'bash', repo, BUILD_DIR, ...LOCAL_SOURCE_EXCLUDES.map(tarExclude)
     ], { timeout: 120_000, maxBuffer: BUILD_OUTPUT_LIMIT })
   }
-  fs.writeFileSync(path.join(BUILD_DIR, '.lwe-source-path'), repo, 'utf8')
+  fs.writeFileSync(SOURCE_MARKER, repo, 'utf8')
 }
 
 async function cloneSource({ repo, branch }: BuildSource, send: SendProgress): Promise<void> {
@@ -192,21 +212,19 @@ async function fetchBuildSource(source: BuildSource, send: SendProgress): Promis
   fs.chmodSync(BUILD_DIR, 0o700)
 }
 
+async function runBuildTool(tool: string, args: string[], cmakeBuild: string, buildEnv: NodeJS.ProcessEnv, timeout = 600_000): Promise<void> {
+  await execFileAsync(tool, args, { cwd: cmakeBuild, env: buildEnv, timeout, maxBuffer: BUILD_OUTPUT_LIMIT, encoding: 'utf8' })
+}
+
 async function runCmake(cmakeBuild: string, buildEnv: NodeJS.ProcessEnv): Promise<void> {
-  await execFileAsync('cmake', [
+  await runBuildTool('cmake', [
     '..',
     '-DCMAKE_BUILD_TYPE=Release',
     '-DCMAKE_INSTALL_PREFIX=/usr/local',
     '-DCMAKE_C_FLAGS=-Wno-error',
     '-DCMAKE_CXX_FLAGS=-Wno-error',
     ...parseCustomArgs(getLweCmakeArgs() ?? '')
-  ], {
-    cwd: cmakeBuild,
-    env: buildEnv,
-    timeout: 600_000,
-    maxBuffer: BUILD_OUTPUT_LIMIT,
-    encoding: 'utf8'
-  })
+  ], cmakeBuild, buildEnv)
 }
 
 // the copy only touches files whose content changed, so make's mtime check is right for them. Everything
@@ -215,30 +233,15 @@ async function runCmake(cmakeBuild: string, buildEnv: NodeJS.ProcessEnv): Promis
 async function cleanOnSignatureChange(cmakeBuild: string, buildEnv: NodeJS.ProcessEnv, canReuseBuildCache: boolean): Promise<void> {
   const buildSignature = JSON.stringify([getLweCmakeArgs() ?? '', buildEnv.CC ?? '', buildEnv.CXX ?? '', process.arch])
   const signatureFile = path.join(cmakeBuild, '.lwe-build-signature')
-  const previousSignature = (() => {
-    try { return fs.readFileSync(signatureFile, 'utf8') } catch { return null }
-  })()
-  if (canReuseBuildCache && previousSignature !== buildSignature) {
-    await execFileAsync('make', ['clean'], {
-      cwd: cmakeBuild,
-      env: buildEnv,
-      timeout: 60_000,
-      maxBuffer: BUILD_OUTPUT_LIMIT,
-      encoding: 'utf8'
-    }).catch(() => { })
+  if (canReuseBuildCache && readIfThere(signatureFile) !== buildSignature) {
+    await runBuildTool('make', ['clean'], cmakeBuild, buildEnv, 60_000).catch(() => { })
   }
   fs.writeFileSync(signatureFile, buildSignature, 'utf8')
 }
 
 async function runMake(cmakeBuild: string, buildEnv: NodeJS.ProcessEnv): Promise<void> {
   const cores = Math.max(1, os.cpus().length - 1)
-  await execFileAsync('make', ['-j', String(cores)], {
-    cwd: cmakeBuild,
-    env: buildEnv,
-    timeout: 600_000,
-    maxBuffer: BUILD_OUTPUT_LIMIT,
-    encoding: 'utf8'
-  })
+  await runBuildTool('make', ['-j', String(cores)], cmakeBuild, buildEnv)
 }
 
 async function installBuild(cmakeBuild: string, isLocalDir: boolean): Promise<void> {
@@ -248,7 +251,22 @@ async function installBuild(cmakeBuild: string, isLocalDir: boolean): Promise<vo
   const reclaim = isLocalDir
     ? `chown -R ${process.getuid!()}:${process.getgid!()} ${JSON.stringify(BUILD_DIR)}`
     : `rm -rf ${JSON.stringify(BUILD_DIR)}`
-  const installScript = `cd ${JSON.stringify(cmakeBuild)} && export PATH=${JSON.stringify(pathEnv)} && make install && patchelf --set-rpath /usr/local/lib64:/usr/local/lib ${JSON.stringify(INSTALL_BINARY)} 2>/dev/null; ldconfig; ln -sf ${JSON.stringify(INSTALL_BINARY)} ${JSON.stringify(INSTALL_LINK)} || true; echo ${INSTALL_MANIFEST_MARKER}; cat install_manifest.txt 2>/dev/null; ${reclaim}`
+  const binary = JSON.stringify(INSTALL_BINARY)
+  const installScript = [
+    `cd ${JSON.stringify(cmakeBuild)} || exit`,
+    `export PATH=${JSON.stringify(pathEnv)}`,
+    'make install',
+    'status=$?',
+    'if [ $status -eq 0 ]; then',
+    `  patchelf --set-rpath /usr/local/lib64:/usr/local/lib ${binary} 2>/dev/null`,
+    '  ldconfig',
+    `  ln -sf ${binary} ${JSON.stringify(INSTALL_LINK)}`,
+    `  echo '${INSTALL_MANIFEST_MARKER}'`,
+    '  cat install_manifest.txt 2>/dev/null',
+    'fi',
+    reclaim,
+    'exit $status'
+  ].join('\n')
   const { stdout: installOutput } = await execFileAsync(installTool, ['bash', '-c', installScript], {
     timeout: 120_000,
     maxBuffer: 5 * 1024 * 1024,
@@ -342,13 +360,13 @@ export async function installLwe(win: BrowserWindow): Promise<void> {
     }
 
     // a reused build folder can keep a setting an older engine or environment left behind: once more from a clean cache
-    const hadCache = fs.existsSync(path.join(cmakeBuild, 'CMakeCache.txt'))
+    const hadCache = fs.existsSync(cmakeCacheOf(cmakeBuild))
     try {
       await configureAndMake()
     } catch (err) {
       if (!hadCache) throw err
       send({ stage: 'building', message: t('lwe.discardingCache'), percentage: 20 })
-      fs.rmSync(path.join(cmakeBuild, 'CMakeCache.txt'), { force: true })
+      fs.rmSync(cmakeCacheOf(cmakeBuild), { force: true })
       await configureAndMake()
     }
 
@@ -417,35 +435,18 @@ export async function uninstallLwe(): Promise<{ ok: boolean; message: string }> 
 
   if (manifest) {
     filesToRemove = [...manifest.files, manifest.symlink]
-    // deepest first, so a dir only prunes once its own contents are gone
-    dirsToPrune = [...new Set(manifest.files.map(f => path.dirname(f)))].sort((a, b) => b.length - a.length)
+    dirsToPrune = foldersOf(manifest.files)
   } else {
     const binaryPath = status.path
-    let realPath: string
-    try {
-      realPath = fs.realpathSync(binaryPath)
-    } catch {
-      realPath = binaryPath
-    }
+    const realPath = resolveLinks(binaryPath)
 
     filesToRemove = [realPath]
     if (realPath !== binaryPath) filesToRemove.push(binaryPath)
-
-    const binDir = path.dirname(realPath)
-    const libDir = path.join(binDir, 'lib')
-    if (fs.existsSync(libDir)) {
-      try {
-        const entries = fs.readdirSync(libDir)
-        if (entries.some(e => e.includes('cef') || e.includes('wallpaper'))) {
-          filesToRemove.push(libDir)
-        }
-      } catch { }
-    }
   }
 
   try {
     const script = dirsToPrune.length > 0
-      ? `rm -f ${quotedPaths(filesToRemove)}; rmdir --ignore-fail-on-non-empty -p ${quotedPaths(dirsToPrune)} 2>/dev/null; ldconfig`
+      ? `rm -f ${quotedPaths(filesToRemove)}; rmdir --ignore-fail-on-non-empty ${quotedPaths(dirsToPrune)} 2>/dev/null; ldconfig`
       : `rm -f ${quotedPaths(filesToRemove)}; ldconfig`
     await execFileAsync(elevate, ['bash', '-c', script], {
       timeout: 60_000,

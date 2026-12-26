@@ -1,5 +1,6 @@
 import * as fs from 'fs'
 import * as path from 'path'
+import { compareVersions } from '@shared/updates'
 import type { BrowserWindow } from 'electron'
 import { sendInstallProgress } from '../utils/notifyWindow'
 import { LWE_RELEASE_REPO } from '@shared/constants'
@@ -18,13 +19,12 @@ import { t } from '../i18n'
 import { execFileAsync } from '../utils/exec'
 import { lddMissing } from '../utils/ldd'
 
-/** bundles all but desktop libraries, needs glibc 2.35+ */
+/** portable: bundles all but desktop libraries, needs glibc 2.35+ */
 type PrebuiltDistro = 'ubuntu-26.04' | 'fedora-44' | 'portable'
 
-const DISTRO_LABELS: Record<PrebuiltDistro, string> = {
+const DISTRO_LABELS: Record<Exclude<PrebuiltDistro, 'portable'>, string> = {
   'ubuntu-26.04': 'Ubuntu 26.04',
-  'fedora-44': 'Fedora 44',
-  portable: 'Portable build'
+  'fedora-44': 'Fedora 44'
 }
 
 function distroLabel(distro: PrebuiltDistro): string {
@@ -88,14 +88,11 @@ export function withSameVersionPackages(absent: string[]): string[] {
 
 /** pacman -T prints the requirements nothing installed satisfies and exits with 127 */
 async function absentPacmanPackages(packages: string[]): Promise<string[]> {
-  try {
-    const { stdout } = await execFileAsync('pacman', ['-T', ...packages], { maxBuffer: 1024 * 1024 })
-    return stdout.split('\n').map(line => line.trim()).filter(Boolean)
-  } catch (error) {
-    const stdout = (error as { stdout?: string }).stdout
-    if (typeof stdout !== 'string') throw error
-    return stdout.split('\n').map(line => line.trim()).filter(Boolean)
-  }
+  const { stdout } = await execFileAsync('pacman', ['-T', ...packages], { maxBuffer: 1024 * 1024 }).catch((error: { stdout?: unknown }) => {
+    if (typeof error.stdout !== 'string') throw error
+    return { stdout: error.stdout }
+  })
+  return stdout.split('\n').map(line => line.trim()).filter(Boolean)
 }
 
 async function debianPackageInstalled(name: string): Promise<boolean> {
@@ -127,15 +124,6 @@ function glibcVersion(): string | undefined {
   return header?.glibcVersionRuntime
 }
 
-function versionAtLeast(version: string, minimum: string): boolean {
-  const a = version.split('.').map(Number)
-  const b = minimum.split('.').map(Number)
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0)
-  }
-  return true
-}
-
 function detectPrebuiltDistro(): PrebuiltDistro | undefined {
   const { fields: release, ids } = readOsRelease()
   if (!isOstreeSystem()) {
@@ -146,16 +134,16 @@ function detectPrebuiltDistro(): PrebuiltDistro | undefined {
     if (ids.includes('fedora') && release.VERSION_ID === '44') return 'fedora-44'
   }
   const glibc = glibcVersion()
-  if (glibc && versionAtLeast(glibc, PORTABLE_GLIBC)) return 'portable'
+  if (glibc && (compareVersions(glibc, PORTABLE_GLIBC) ?? -1) >= 0) return 'portable'
   return undefined
-}
-
-function assetName(variant: string, distro: PrebuiltDistro): string {
-  return `linux-wallpaperengine-${variant}-${distro}-x86_64.tar.gz`
 }
 
 function isKdeSession(): boolean {
   return detectDesktopEnv() === 'kde'
+}
+
+function assetName(distro: PrebuiltDistro): string {
+  return `linux-wallpaperengine-${isKdeSession() ? 'kde' : 'generic'}-${distro}-x86_64.tar.gz`
 }
 
 export function getPrebuiltTarget(): LwePrebuiltTarget {
@@ -175,18 +163,17 @@ export function getPrebuiltTarget(): LwePrebuiltTarget {
         : t('lwe.prebuiltGlibc', { required: PORTABLE_GLIBC })
     }
   }
-  const variant = isKdeSession() ? 'kde' : 'generic'
   return {
     supported: true,
-    asset: assetName(variant, distro),
-    label: t(variant === 'kde' ? 'lwe.prebuiltWithKde' : 'lwe.prebuiltWithoutKde', { build: distroLabel(distro) })
+    asset: assetName(distro),
+    label: t(isKdeSession() ? 'lwe.prebuiltWithKde' : 'lwe.prebuiltWithoutKde', { build: distroLabel(distro) })
   }
 }
 
 export function hasPrebuiltAsset(release: GithubRelease): boolean {
   const target = getPrebuiltTarget()
   if (!target.supported || !target.asset) return false
-  const portable = assetName(isKdeSession() ? 'kde' : 'generic', 'portable')
+  const portable = assetName('portable')
   return release.assets.some(a => a.name === target.asset || a.name === portable)
 }
 
@@ -256,7 +243,7 @@ export async function installLwePrebuilt(win: BrowserWindow, tag?: string): Prom
     if (tag !== undefined && !isVersionTag(tag)) throw new Error(`${tag} is not a version of the engine.`)
     const release = tag ? await fetchReleaseByTag(LWE_RELEASE_REPO, tag) : await fetchLatestRelease(LWE_RELEASE_REPO)
     if (!release) throw new Error(tag ? `${LWE_RELEASE_REPO} has no ${tag} release.` : `${LWE_RELEASE_REPO} has no releases yet.`)
-    const portableAsset = assetName(isKdeSession() ? 'kde' : 'generic', 'portable')
+    const portableAsset = assetName('portable')
     const asset = release.assets.find(a => a.name === target.asset) ?? release.assets.find(a => a.name === portableAsset)
     if (!asset) throw new Error(`Release ${release.tag_name} has no ${target.asset}.`)
     const assetDistro: PrebuiltDistro = asset.name === portableAsset ? 'portable' : distro

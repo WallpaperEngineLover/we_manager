@@ -40,7 +40,7 @@ interface Props {
   enqueueSubscribe: (ids: string[]) => void
   unsubscribeIds: (ids: string[]) => Promise<void>
   toggleIgnoreCreator: (creatorSteamId: string) => Promise<void>
-  onBrowseCreator?: (creatorSteamId: string) => void
+  onBrowseCreator: (creatorSteamId: string) => void
 }
 
 export default function WorkshopContextMenu({
@@ -107,7 +107,7 @@ export default function WorkshopContextMenu({
         {t('menu.copyIds')}
       </MenuItem>
       {single && (
-        <MenuItem icon={User} onClick={run(() => onBrowseCreator?.(single.creatorSteamId))}>
+        <MenuItem icon={User} onClick={run(() => onBrowseCreator(single.creatorSteamId))}>
           {t('menu.browseCreator')}
         </MenuItem>
       )}

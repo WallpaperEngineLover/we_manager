@@ -1,14 +1,18 @@
-import { Archive, Loader2, ShieldAlert, X, Zap } from 'lucide-react'
+import { Archive, Loader2, ShieldAlert, Tags, X, Zap } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
+import { isOwnWallpaper } from '@shared/ownWallpaper'
 import type { WallpaperMeta } from '@shared/types'
 import { runQuickOptimize } from '../../hooks/useQuickOptimize'
 import { isOptimizableVideo } from '../../utils/wallpaper'
 import { t } from '../../i18n'
+import { openOwnTags } from './OwnTagsModal'
 import type { LibraryJobs } from './useLibraryJobs'
 
 interface Props {
   jobs: LibraryJobs
-  wallpapers: WallpaperMeta[]
+  shownCount: number
+  /** also from the other pages */
+  selected: WallpaperMeta[]
   selectedIds: Set<string>
   unavailableNotBackedUp: WallpaperMeta[]
   unavailableCount: number
@@ -17,13 +21,16 @@ interface Props {
 
 export default function LibrarySelectionBar({
   jobs,
-  wallpapers,
+  shownCount,
+  selected,
   selectedIds,
   unavailableNotBackedUp,
   unavailableCount,
   isBackupConfigured
 }: Props) {
   const queryClient = useQueryClient()
+  const own = selected.filter(isOwnWallpaper)
+  const optimizable = selected.filter(isOptimizableVideo)
   const { runningTasks, quickRunning, liveProgress, statusLine, clearStatus, handleBackupSelection, handleBackupAllUnavailable } = jobs
 
   return (
@@ -31,8 +38,8 @@ export default function LibrarySelectionBar({
       <div className="flex min-h-10 items-center gap-2 border-b border-fg/5 px-4 py-1.5">
         <span className="text-xs text-gray-600">
           {selectedIds.size > 0
-            ? t('library.countSelected', { selected: selectedIds.size, count: wallpapers.length })
-            : t('playlist.count', { count: wallpapers.length })}
+            ? t('library.countSelected', { selected: selectedIds.size, count: shownCount })
+            : t('playlist.count', { count: shownCount })}
         </span>
         <div className="ml-auto flex items-center gap-2">
           {unavailableNotBackedUp.length > 0 && (
@@ -57,11 +64,20 @@ export default function LibrarySelectionBar({
               {t('library.backupUnavailable', { count: unavailableNotBackedUp.length })}
             </button>
           )}
-          {selectedIds.size > 0 && wallpapers.some((w) => selectedIds.has(w.id) && isOptimizableVideo(w)) && (
+          {own.length > 0 && (
+            <button
+              onClick={() => { openOwnTags(own) }}
+              className="flex items-center gap-1.5 rounded-lg bg-fg/5 px-3 py-1.5 text-xs text-gray-300 hover:bg-fg/10"
+            >
+              <Tags size={12} />
+              {t('ownTags.action')}
+            </button>
+          )}
+          {optimizable.length > 0 && (
             <button
               onClick={() => {
                 void runQuickOptimize(
-                  wallpapers.filter((w) => selectedIds.has(w.id) && isOptimizableVideo(w)).map((w) => w.id),
+                  optimizable.map((w) => w.id),
                   () => { void queryClient.invalidateQueries({ queryKey: ['library'] }) }
                 )
               }}

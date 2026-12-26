@@ -27,7 +27,8 @@ export function useCurrentPlaylist(selectedIds: Set<string>) {
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === '+' && selectedIds.size > 0 && !isEditingText()) {
+      // Ctrl and + is the zoom
+      if (e.key === '+' && !e.ctrlKey && !e.altKey && !e.metaKey && selectedIds.size > 0 && !isEditingText()) {
         void addToCurrentPlaylist([...selectedIds])
       }
     }

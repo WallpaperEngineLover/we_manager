@@ -19,7 +19,8 @@ const h = vi.hoisted(() => ({
     reduceFps: false,
     scene: true,
     video: true,
-    sourceMonitor: ''
+    sourceMonitor: '',
+    devices: {} as Record<string, string>
   }
 }))
 
@@ -41,7 +42,7 @@ vi.mock('./config.service', () => ({
   getLweCmakeArgs: () => null,
   getAudioScreen: () => h.audioScreen,
   getAmbientVolume: () => h.ambient,
-  getLeds: () => h.leds,
+  getEngineLeds: () => (h.leds.enabled ? h.leds : null),
   getFullscreenPauseIgnore: () => h.pauseIgnore,
   getDefaultAudioSensitivity: () => h.sensitivity,
   getDisablePuppetAnimation: () => h.puppet,
@@ -57,7 +58,7 @@ const { resetLweDetection } = await import('./lwe-features')
 
 const ALL_FLAGS = [
   '--image-filter', '--window-background', '--window-normal', '--screen-slot', '--screen-span', '--leds-server',
-  '--leds-no-scene', '--fullscreen-pause-ignore-appid', '--alignment-position', '--clamp', '--expand-canvas',
+  '--leds-no-scene', '--leds-skip-device', '--fullscreen-pause-ignore-appid', '--alignment-position', '--clamp', '--expand-canvas',
   '--repair-assets', '--video-segments', '--video-start', '--list-objects', '--list-effects', '--list-audio-objects',
   '--sound-volume', '--disable-animations', '--hwdec', '--hrtf', '--transition', '--we-glass-shatter', 'we-glass-shatter',
   '--post-processing', '--volumetrics', '--shadows', '--msaa', '--ssaa', '--web-frames', '--frame-limiter',
@@ -122,7 +123,7 @@ beforeEach(() => {
   h.sensitivity = 1
   h.pauseIgnore = []
   h.puppet = false
-  h.leds = { ...h.leds, enabled: false, sourceMonitor: '', boost: true, reduceFps: false, scene: true, video: true }
+  h.leds = { ...h.leds, enabled: false, sourceMonitor: '', boost: true, reduceFps: false, scene: true, video: true, devices: {} }
   resetLweDetection()
 })
 
@@ -530,5 +531,15 @@ describe('buildLweArgs golden output', () => {
         "/w/a",
       ]
     `)
+  })
+})
+
+describe('LED devices', () => {
+  it('names the devices that are off or left alone', () => {
+    h.leds = { ...h.leds, enabled: true, devices: { 'Logitech G733': 'off', 'Mouse, left': 'skip' } }
+    const args = buildLweArgs('/w/scene', {})
+    expect(args.slice(args.indexOf('--leds-off-device'), args.indexOf('--leds-off-device') + 4)).toEqual([
+      '--leds-off-device', 'Logitech G733', '--leds-skip-device', 'Mouse, left'
+    ])
   })
 })

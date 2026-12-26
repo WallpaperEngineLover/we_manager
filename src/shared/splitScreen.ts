@@ -1,4 +1,4 @@
-import type { SplitLayout } from './types'
+import type { ScreenAssignment, SplitLayout, SplitScreen } from './types'
 
 export interface SlotRect {
   x: number
@@ -42,6 +42,16 @@ export function splitSlotRects(
       ? { x: start, y: 0, width: size, height: 1 }
       : { x: 0, y: start, width: 1, height: size }
   })
+}
+
+export function shownWallpaperIds(assignments: ScreenAssignment[], splitScreens: Record<string, SplitScreen> = {}): Set<string> {
+  const ids = new Set<string>()
+  for (const { screen, wallpaperId, split } of assignments) {
+    ids.add(wallpaperId)
+    // the assignment only names the wallpaper of the first slot
+    if (split) for (const slot of splitScreens[screen]?.slots ?? []) ids.add(slot.wallpaperId)
+  }
+  return ids
 }
 
 const SIZE_RE = /(\d+)\s*x\s*(\d+)/

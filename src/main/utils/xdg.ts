@@ -10,7 +10,6 @@ export function dataHome(env: NodeJS.ProcessEnv = process.env): string {
   return set && path.isAbsolute(set) ? set : defaultDataHome()
 }
 
-/** Where desktop entries live, the user's own first */
 export function applicationDirs(env: NodeJS.ProcessEnv = process.env): string[] {
   const dataDirs = (env.XDG_DATA_DIRS || '/usr/local/share:/usr/share').split(':').filter(Boolean)
   return [dataHome(env), ...dataDirs].map((dir) => path.join(dir, 'applications'))

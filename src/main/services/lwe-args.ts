@@ -10,7 +10,7 @@ import { getConnectedScreens, getMirroredScreens, getScreenGeometry } from '../u
 import {
   getAudioScreen,
   getAmbientVolume,
-  getLeds,
+  getEngineLeds,
   getFullscreenPauseIgnore,
   getDefaultAudioSensitivity,
   getDisablePuppetAnimation,
@@ -21,19 +21,11 @@ import { alignmentArgs } from '@shared/alignment'
 import { engineFlagArgs, filterSupportedArgs } from '@shared/engineFlags'
 import { imageAdjustmentArgs, type ImageAdjustments } from '@shared/imageAdjustments'
 import { formatVideoSegments, type VideoSegment } from '@shared/videoTrim'
-import { DEFAULT_LEDS } from '@shared/leds'
+import { validLedServer } from '@shared/leds'
 import { findWeAssetsDir } from './lwe-binary'
 import { flagsForEngine, supports, supportsFlag } from './lwe-features'
 
 export const ALL_SCREENS: ScreenTarget = '*'
-
-function validLedServer(value: string): string {
-  const server = value.trim()
-  const match = /^([^\s:]+)(?::(\d{1,5}))?$/.exec(server)
-  if (!match) return DEFAULT_LEDS.server
-  if (match[2] !== undefined && (Number(match[2]) < 1 || Number(match[2]) > 65535)) return DEFAULT_LEDS.server
-  return server
-}
 
 // shell-like: quotes anywhere in a token group whitespace and are dropped
 export function parseCustomArgs(raw: string): string[] {
@@ -191,7 +183,8 @@ function screenTargetArgs(ctx: LaunchArgsContext): string[] {
 }
 
 function ledArgs(): string[] {
-  const leds = getLeds()
+  const leds = getEngineLeds()
+  if (!leds) return []
   const args = ['--leds-server', validLedServer(leds.server), '--leds-brightness', String(leds.brightness)]
   if (!leds.boost) args.push('--leds-no-boost')
   if (leds.reduceFps) args.push('--leds-reduce-fps')
@@ -199,6 +192,9 @@ function ledArgs(): string[] {
     if (!leds.scene) args.push('--leds-no-scene')
     if (!leds.video) args.push('--leds-no-video')
     if (leds.sourceMonitor.trim()) args.push('--leds-monitor', leds.sourceMonitor.trim())
+  }
+  if (supports('ledsDevices')) {
+    for (const [name, mode] of Object.entries(leds.devices)) args.push(mode === 'off' ? '--leds-off-device' : '--leds-skip-device', name)
   }
   return args
 }
@@ -251,7 +247,7 @@ const LAUNCH_FLAGS: FlagRule[] = [
       return ambientVolume !== null ? ['--ambient-volume', String(ambientVolume)] : []
     }
   },
-  { name: '--leds-server', when: () => getLeds().enabled && supports('ledsServer'), args: ledArgs },
+  { name: '--leds-server', when: () => getEngineLeds() !== null && supports('ledsServer'), args: ledArgs },
   {
     name: '--fullscreen-pause-ignore-appid',
     when: () => supports('fullscreenPauseIgnore'),

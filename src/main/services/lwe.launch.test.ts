@@ -2,6 +2,7 @@ import { EventEmitter } from 'events'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
+import { setTimeout as sleep } from 'timers/promises'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
@@ -59,7 +60,7 @@ vi.mock('./config.service', () => ({
   getLweCmakeArgs: () => null,
   getAudioScreen: () => null,
   getAmbientVolume: () => null,
-  getLeds: () => ({ enabled: false, server: '127.0.0.1:6742', brightness: 100, boost: true, reduceFps: false, scene: true, video: true, sourceMonitor: '' }),
+  getEngineLeds: () => ({ enabled: false, server: '127.0.0.1:6742', brightness: 100, boost: true, reduceFps: false, scene: true, video: true, sourceMonitor: '' }),
   getFullscreenPauseIgnore: () => [],
   getDefaultAudioSensitivity: () => 1,
   getDefaultWallpaperVolume: () => 15,
@@ -147,8 +148,8 @@ describe('launchLweAsync', () => {
     await pending
 
     expect(h.spawned).toHaveLength(1)
-    const { file, args, options } = h.spawned[0]
-    expect(file).toBe('env')
+    const { file, args: [, , , program, ...args], options } = h.spawned[0]
+    expect([file, program]).toEqual(['bash', 'env'])
     expect(options).toEqual({ stdio: ['ignore', 'pipe', 'pipe'], detached: true })
     const controlFile = path.join(h.runtime, 'lwe-control-DP-1')
     expect(args.slice(-8)).toEqual([
@@ -261,6 +262,17 @@ describe('launchLweAsync', () => {
     expect(service.getRunningInstances()[0].swappedAt).not.toBeNull()
   })
 
+  it('sends a new FPS limit without loading the wallpaper again', async () => {
+    const service = await boot()
+    const { hotswapLweSettings } = await import('./lwe-hotswap')
+    await startFor(service, '/w/a', { screen: 'DP-1' })
+    expect(await hotswapLweSettings({ fps: 24 }, { wallpaperPath: '/w/a' })).toBe(true)
+    expect(fs.readFileSync(path.join(h.runtime, 'lwe-control-DP-1'), 'utf8')).toBe('fps=24\n')
+    const { liveInstances } = await import('./lwe-instances')
+    liveInstances()[0].split = true
+    expect(await hotswapLweSettings({ fps: 30 }, { wallpaperPath: '/w/a' })).toBe(false)
+  })
+
   it('restarts the engine when a launch only setting differs', async () => {
     const service = await boot()
     await startFor(service, '/w/a', { screen: 'DP-1' })
@@ -271,6 +283,98 @@ describe('launchLweAsync', () => {
     expect(h.spawned).toHaveLength(2)
     expect(h.signals[0]).toEqual({ pid: first.pid, signal: 'SIGTERM' })
     expect(h.spawned[1].args.at(-2)).toBe('--x')
+  })
+
+  it('starts only the newest of several launches that wait for the same engine to stop', async () => {
+    const service = await boot()
+    await startFor(service, '/w/a', { screen: 'DP-1' })
+    const launches = [
+      service.launchLweAsync('/w/b', { screen: 'DP-1', customArgs: '--x' }),
+      service.launchLweAsync('/w/c', { screen: 'DP-1', customArgs: '--x' }),
+      service.launchLweAsync('/w/d', { screen: 'HDMI-A-1' })
+    ]
+    await vi.advanceTimersByTimeAsync(5000)
+    await Promise.all(launches)
+    expect(h.spawned.map((s) => s.args.at(-1))).toEqual(expect.arrayContaining(['/w/a', '/w/c', '/w/d']))
+    expect(h.spawned).toHaveLength(3)
+    expect(service.getRunningInstances().map((i) => [i.screen, i.wallpaperPath]).sort()).toEqual([['DP-1', '/w/c'], ['HDMI-A-1', '/w/d']])
+  })
+
+  it('does not hand a new wallpaper to an engine that is being stopped', async () => {
+    const service = await boot()
+    await startFor(service, '/w/a', { screen: 'DP-1' })
+    const old = lastChild().pid
+    const signals: (string | number)[] = []
+    let gone = false
+    vi.mocked(process.kill).mockImplementation(((pid: number, signal?: string | number) => {
+      if (signal) signals.push(signal)
+      else if (pid === old && gone) throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' })
+      return true
+    }) as typeof process.kill)
+    const first = service.launchLweAsync('/w/b', { screen: 'DP-1', customArgs: '--x' })
+    await sleep(5)
+    expect(signals).toEqual(['SIGTERM'])
+    const second = service.launchLweAsync('/w/c', { screen: 'DP-1' })
+    await sleep(5)
+    gone = true
+    while (h.spawned.length < 2) await sleep(1)
+    await vi.advanceTimersByTimeAsync(2000)
+    await Promise.all([first, second])
+    expect(signals).not.toContain('SIGUSR1')
+    expect(service.getRunningInstances().map((i) => i.wallpaperPath)).toEqual(['/w/c'])
+  })
+
+  it('keeps the control file of the next engine when a second stop ends later', async () => {
+    const service = await boot()
+    await startFor(service, '/w/a', { screen: 'DP-1' })
+    const old = lastChild().pid
+    let checks: boolean[] | null = null
+    vi.mocked(process.kill).mockImplementation(((pid: number, signal?: string | number) => {
+      if (!signal && pid === old && checks && !checks.shift()) throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' })
+      return true
+    }) as typeof process.kill)
+    const launch = service.launchLweAsync('/w/b', { screen: 'DP-1', customArgs: '--x' })
+    await sleep(5)
+    const stop = service.stopLwe('DP-1')
+    await sleep(10)
+    // the launch looks first and finds it gone, the other stop only one look later
+    checks = [false, true]
+    while (h.spawned.length < 2) await sleep(1)
+    const controlFile = service.controlFileFor('DP-1')
+    fs.writeFileSync(controlFile, 'volume=1\n')
+    await stop
+    await vi.advanceTimersByTimeAsync(2000)
+    await launch
+    expect(fs.existsSync(controlFile)).toBe(true)
+    expect(service.getRunningInstances().map((i) => i.wallpaperPath)).toEqual(['/w/b'])
+  })
+
+  it('leaves the engine of a later launch alone when its own switch came too late', async () => {
+    const service = await boot()
+    const { hotswapLweSettings } = await import('./lwe-hotswap')
+    await startFor(service, '/w/a', { screen: 'DP-1' })
+    await hotswapLweSettings({ volume: 5 })
+    const launches = [
+      // waits until the engine has read the volume, by then the next launch has replaced it
+      service.launchLweAsync('/w/b', { screen: 'DP-1' }),
+      service.launchLweAsync('/w/c', { screen: 'DP-1', customArgs: '--x' })
+    ]
+    await vi.advanceTimersByTimeAsync(5000)
+    await Promise.all(launches)
+    expect(h.spawned).toHaveLength(2)
+    expect(service.getRunningInstances().map((i) => i.wallpaperPath)).toEqual(['/w/c'])
+  })
+
+  it('gives way to a later launch on all screens', async () => {
+    const service = await boot()
+    await startFor(service, '/w/a', { screen: 'DP-1' })
+    const launches = [
+      service.launchLweAsync('/w/b', { screen: 'DP-1', customArgs: '--x' }),
+      service.launchLweAsync('/w/c', { screen: '*' })
+    ]
+    await vi.advanceTimersByTimeAsync(5000)
+    await Promise.all(launches)
+    expect(service.getRunningInstances().map((i) => [i.screen, i.wallpaperPath])).toEqual([['*', '/w/c']])
   })
 
   it('stops an all-screens engine before a per-screen one and the other way round', async () => {
@@ -389,5 +493,76 @@ describe('an engine that is still loading', () => {
 
     expect(h.spawned).toHaveLength(2)
     expect(h.signals.map((s) => s.signal)).not.toContain('SIGUSR1')
+  })
+})
+
+describe('a wallpaper prepared ahead of its switch', () => {
+  async function prepare(options: Parameters<Awaited<ReturnType<typeof boot>>['launchLweAsync']>[1]) {
+    const service = await booted('--control-file --screen-root prepare=<path>')
+    await startFor(service, '/w/a', { screen: 'DP-1', customArgs: options?.customArgs })
+    const sent = await service.prepareLweWallpaper('/w/b', ['DP-1'], async () => options ?? {})
+    return { sent, asked: fs.existsSync(inRuntime('lwe-control-DP-1')) && fs.readFileSync(inRuntime('lwe-control-DP-1'), 'utf8') }
+  }
+
+  it('is built by an engine that will take the switch', async () => {
+    expect(await prepare({})).toEqual({ sent: true, asked: 'prepare=/w/b\n' })
+  })
+
+  it('is not built when its custom arguments bring a new engine, also over one with the same arguments', async () => {
+    expect(await prepare({ customArgs: '--foo' })).toEqual({ sent: false, asked: false })
+    expect(h.signals).toEqual([])
+  })
+
+  it('is not built when it needs a fresh launch', async () => {
+    expect(await prepare({ forceFresh: true })).toEqual({ sent: false, asked: false })
+    expect(h.signals).toEqual([])
+  })
+})
+
+describe('an engine paused behind a window', () => {
+  const control = (): string => fs.readFileSync(inRuntime('lwe-control-DP-1'), 'utf8')
+
+  async function send(service: Awaited<ReturnType<typeof booted>>, options: Parameters<typeof service.hotswapLweSettings>[0]) {
+    const sent = service.hotswapLweSettings(options)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(await sent).toBe(true)
+  }
+
+  it('finds the wallpaper switch and what was changed after it', async () => {
+    const service = await booted()
+    await startFor(service, '/w/a', { screen: 'DP-1' })
+    await send(service, { path: '/w/b', volume: 5 })
+    await send(service, { volume: 7 })
+    await send(service, { volume: 9 })
+    await send(service, { speed: 2 })
+    // atime is what the app looks at, a look of our own must come last
+    expect(control()).toBe('path=/w/b\nvolume=9\nspeed=2\n')
+  })
+
+  it('is not told again what it has read', async () => {
+    const service = await booted()
+    await startFor(service, '/w/a', { screen: 'DP-1' })
+    await send(service, { path: '/w/b' })
+    control()
+    await send(service, { volume: 7 })
+    expect(control()).toBe('volume=7\n')
+  })
+})
+
+describe('mergeRequests', () => {
+  it('keeps the settings of the previous wallpaper off the next one', async () => {
+    const { mergeRequests } = await booted()
+    expect(mergeRequests(
+      ['path=/w/a', 'layers=1', 'disable-object=3', 'property=x=1', 'flip=on', 'ambient-volume=4', 'volume=1'],
+      ['path=/w/b', 'volume=2']
+    )).toEqual(['ambient-volume=4', 'path=/w/b', 'volume=2'])
+  })
+
+  it('replaces a list as a whole and a property by its id', async () => {
+    const { mergeRequests } = await booted()
+    expect(mergeRequests(
+      ['path=/w/a', 'layers=1', 'disable-object=3', 'effects=1', 'property=x=a=b', 'property=y=1'],
+      ['layers=1', 'property=x=c']
+    )).toEqual(['path=/w/a', 'effects=1', 'property=y=1', 'layers=1', 'property=x=c'])
   })
 })

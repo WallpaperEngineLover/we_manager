@@ -5,7 +5,7 @@
 # renaming items is refused for you, for we_manager's Flatpak sandbox and for Flatpak Steam (when they are installed), and that
 # unlocking brings everything back. A root-owned item (needs `sudo -n`) must be skipped without stopping the rest.
 # Without arguments it tries the home folder, Flatpak Steam's data folder, /mnt, /media and /run/media/<you>. Pass the disk your
-# library is on, e.g. /mnt/HolosFields/SteamLibrary/steamapps/workshop (a folder the lock is not on right now).
+# library is on, e.g. /mnt/disk/SteamLibrary/steamapps/workshop (a folder the lock is not on right now).
 # Prints PASS/FAIL/SKIP/INFO lines, exit status 1 when something FAILed.
 APP=${WEM_APP_ID:-io.github.WallpaperEngineLover.we_manager}
 STEAM_FLATPAK=${STEAM_FLATPAK_ID:-com.valvesoftware.Steam}

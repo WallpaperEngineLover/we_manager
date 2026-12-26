@@ -1,34 +1,29 @@
 import { setTimeout as sleep } from 'timers/promises'
 import { WE_APP_ID } from '@shared/constants'
+import { IpcChannels } from '@shared/ipc-channels'
 import type { FavoriteFailure, FavoriteStatus } from '@shared/types'
 import { SteamListCache } from './steam-list-cache'
-import { forEachLimit, serialQueue } from '../utils/concurrency'
-import { getLocalAccountId, isSteamOnline, isSteamRunning, steamCall, withTimeout, workshopCall } from './steam.service'
+import { forEachLimit, serialQueue, withTimeout } from '../utils/concurrency'
+import { sendToRenderer } from '../utils/notifyWindow'
+import { getLocalAccountId, isSteamOnline, isSteamRunning, steamCall, workshopCall } from './steam.service'
 
 // vote bindings come from patches/steamworks-vote/, unpatched builds still work
-let hasPatchedVoteApi: boolean | null = null
-
-async function patchedVoteApiAvailable(): Promise<boolean> {
-  if (hasPatchedVoteApi === null) {
-    const [vote, check] = await Promise.all([
-      steamCall<boolean>('hasMethod', 'workshop.voteItem'),
-      steamCall<boolean>('hasMethod', 'workshop.getUserVote')
-    ])
-    hasPatchedVoteApi = vote && check
+function patchedApi(...methods: string[]): () => Promise<boolean> {
+  let available: boolean | null = null
+  return async () => {
+    available ??= (await Promise.all(methods.map((method) => steamCall<boolean>('hasMethod', method)))).every(Boolean)
+    return available
   }
-  return hasPatchedVoteApi
 }
+
+const patchedVoteApiAvailable = patchedApi('workshop.voteItem', 'workshop.getUserVote')
+const patchedFavoriteApiAvailable = patchedApi('workshop.addFavorite', 'workshop.removeFavorite')
 
 async function checkUserVote(
   itemId: bigint
 ): Promise<{ votedUp: boolean; votedDown: boolean } | null> {
   if (!(await patchedVoteApiAvailable())) return null
-  const result = await steamCall<{ votedUp: boolean; votedDown: boolean }>('workshop.getUserVote', itemId)
-  return { votedUp: result.votedUp, votedDown: result.votedDown }
-}
-
-function voteOnItem(itemId: bigint, voteUp: boolean): Promise<bigint> {
-  return steamCall<bigint>('voteRaw', itemId, voteUp)
+  return steamCall<{ votedUp: boolean; votedDown: boolean }>('workshop.getUserVote', itemId)
 }
 
 const USER_ITEM_TYPE = 13
@@ -37,6 +32,7 @@ const VOTED_UP = 2
 const VOTED_DOWN = 3
 const FAVORITED = 4
 const PAGE_FETCH_TIMEOUT_MS = 8000
+const PAGE_RETRIES = 2
 const VOTE_TIMEOUT_MS = 15000
 
 interface UserItemsPage {
@@ -45,12 +41,7 @@ interface UserItemsPage {
   totalResults: number
 }
 
-async function getUserItemsPage(
-  accountId: number,
-  listType: number,
-  page: number,
-  retries = 2
-): Promise<UserItemsPage> {
+async function getUserItemsPage(accountId: number, listType: number, page: number): Promise<UserItemsPage> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await withTimeout(
@@ -61,7 +52,7 @@ async function getUserItemsPage(
         `getUserItems page ${page}`
       )
     } catch (err) {
-      if (attempt >= retries) throw err
+      if (attempt >= PAGE_RETRIES) throw err
       await sleep(300 * (attempt + 1))
     }
   }
@@ -138,7 +129,6 @@ async function withRetry(what: string, attempt: () => Promise<void>): Promise<vo
 }
 
 const failedVotes = new Map<string, { up: boolean; message: string }>()
-let failedVotesChangeListener: ((failed: Record<string, string>) => void) | null = null
 
 export function getFailedVotes(): Record<string, string> {
   const out: Record<string, string> = {}
@@ -150,20 +140,16 @@ export function getFailedVotes(): Record<string, string> {
   return out
 }
 
-export function onFailedVotesChange(cb: (failed: Record<string, string>) => void): void {
-  failedVotesChangeListener = cb
-}
-
 function setVoteFailure(idStr: string, failure: { up: boolean; message: string } | null): void {
   if (failure === null) {
     if (!failedVotes.delete(idStr)) return
   } else {
     failedVotes.set(idStr, failure)
   }
-  failedVotesChangeListener?.(getFailedVotes())
+  sendToRenderer(IpcChannels.EVENT_FAILED_VOTES_CHANGED, getFailedVotes())
 }
 
-export function voteOnItemAndConfirm(itemId: bigint, voteUp: boolean): Promise<boolean> {
+export function voteOnItemAndConfirm(itemId: bigint, voteUp: boolean): Promise<void> {
   const idStr = itemId.toString()
   return queueSteamWrite(async () => {
     try {
@@ -179,7 +165,6 @@ export function voteOnItemAndConfirm(itemId: bigint, voteUp: boolean): Promise<b
     setVoteFailure(idStr, null)
     likedList.record(idStr, voteUp)
     dislikedList.record(idStr, !voteUp)
-    return true
   })
 }
 
@@ -188,7 +173,7 @@ async function voteOnce(itemId: bigint, voteUp: boolean): Promise<void> {
   if (await patchedVoteApiAvailable()) {
     await withTimeout(steamCall('workshop.voteItem', itemId, voteUp), VOTE_TIMEOUT_MS, 'Vote')
   } else {
-    await voteOnItem(itemId, voteUp)
+    await steamCall<bigint>('voteRaw', itemId, voteUp)
   }
 }
 
@@ -211,19 +196,6 @@ export async function refreshItemVote(itemId: bigint): Promise<boolean | null> {
   return likedList.applyCheck(itemId.toString(), result.votedUp)
 }
 
-let hasPatchedFavoriteApi: boolean | null = null
-
-async function patchedFavoriteApiAvailable(): Promise<boolean> {
-  if (hasPatchedFavoriteApi === null) {
-    const [add, remove] = await Promise.all([
-      steamCall<boolean>('hasMethod', 'workshop.addFavorite'),
-      steamCall<boolean>('hasMethod', 'workshop.removeFavorite')
-    ])
-    hasPatchedFavoriteApi = add && remove
-  }
-  return hasPatchedFavoriteApi
-}
-
 // favorites belong to WE's app id, even when connected as Spacewar
 async function favoriteOnce(itemId: bigint, add: boolean): Promise<void> {
   if (await patchedFavoriteApiAvailable()) {
@@ -235,7 +207,6 @@ async function favoriteOnce(itemId: bigint, add: boolean): Promise<void> {
 }
 
 const failedFavorites = new Map<string, FavoriteFailure>()
-let favoriteStatusListener: ((status: FavoriteStatus) => void) | null = null
 
 export function getFavoriteStatus(): FavoriteStatus {
   const failed: Record<string, FavoriteFailure> = {}
@@ -247,12 +218,8 @@ export function getFavoriteStatus(): FavoriteStatus {
   return { failed, checking: favoriteList.unverified() }
 }
 
-export function onFavoriteStatusChange(cb: (status: FavoriteStatus) => void): void {
-  favoriteStatusListener = cb
-}
-
 function favoriteStatusChanged(): void {
-  favoriteStatusListener?.(getFavoriteStatus())
+  sendToRenderer(IpcChannels.EVENT_FAVORITE_STATUS_CHANGED, getFavoriteStatus())
 }
 
 favoriteList.onVerified((id, add, confirmed) => {
@@ -269,7 +236,7 @@ favoriteList.onVerified((id, add, confirmed) => {
   favoriteStatusChanged()
 })
 
-export function setFavorite(itemId: bigint, add: boolean): Promise<boolean> {
+export function setFavorite(itemId: bigint, add: boolean): Promise<void> {
   const idStr = itemId.toString()
   return queueSteamWrite(async () => {
     try {
@@ -287,7 +254,6 @@ export function setFavorite(itemId: bigint, add: boolean): Promise<boolean> {
     failedFavorites.delete(idStr)
     favoriteList.record(idStr, add)
     favoriteStatusChanged()
-    return true
   })
 }
 
@@ -299,18 +265,14 @@ const SYNC_CHECK_INTERVAL_MS = 10 * 60 * 1000
 const SYNC_STARTUP_DELAY_MS = 20 * 1000
 let listSyncTimer: ReturnType<typeof setInterval> | null = null
 
-export function startUserListSync(listeners: {
-  onLikedChange: (ids: string[]) => void
-  onDislikedChange: (ids: string[]) => void
-  onFavoritesChange: (ids: string[]) => void
-}): void {
-  likedList.onChange(listeners.onLikedChange)
-  dislikedList.onChange(listeners.onDislikedChange)
+export function startUserListSync(): void {
+  if (listSyncTimer) return
+  likedList.onChange((ids) => { sendToRenderer(IpcChannels.EVENT_VOTED_IDS_CHANGED, ids) })
+  dislikedList.onChange((ids) => { sendToRenderer(IpcChannels.EVENT_DISLIKED_IDS_CHANGED, ids) })
   favoriteList.onChange((ids) => {
-    listeners.onFavoritesChange(ids)
+    sendToRenderer(IpcChannels.EVENT_FAVORITE_IDS_CHANGED, ids)
     if (failedFavorites.size > 0) favoriteStatusChanged()
   })
-  if (listSyncTimer) return
   const tick = (): void => {
     likedList.maybeSync()
     dislikedList.maybeSync()

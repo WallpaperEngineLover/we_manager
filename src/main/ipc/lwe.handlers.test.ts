@@ -24,10 +24,12 @@ vi.mock('../services/fonts.service', async () => (await import('../test-utils/au
 vi.mock('../services/display.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/playlist-player.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/kill-all.service', async () => (await import('../test-utils/autoMock')).auto())
+vi.mock('../services/library-store', () => ({ getWallpaper: (id: string) => ({ id }) }))
 vi.mock('../services/wallpaper.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/update.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../utils/platform', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/shortcuts.service', async () => (await import('../test-utils/autoMock')).auto())
+vi.mock('../services/wallpaper-stamp', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../utils/video', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../i18n', async () => (await import('../test-utils/autoMock')).auto({ t: (k: string) => k }))
 
@@ -35,14 +37,10 @@ const { spy } = await import('../test-utils/autoMock')
 const binary = await import('../services/lwe-binary')
 const deps = await import('../services/lwe-deps')
 const install = await import('../services/lwe-install')
-const launch = await import('../services/lwe-launch')
-const instances = await import('../services/lwe-instances')
 const hotswap = await import('../services/lwe-hotswap')
 const list = await import('../services/lwe-list')
 const prebuilt = await import('../services/lwe-prebuilt.service')
 const fonts = await import('../services/fonts.service')
-const display = await import('../services/display.service')
-const playlist = await import('../services/playlist-player.service')
 const wallpaper = await import('../services/wallpaper.service')
 const update = await import('../services/update.service')
 const video = await import('../utils/video')
@@ -78,11 +76,10 @@ describe('lists that fail softly', () => {
 })
 
 describe('install and update', () => {
-  it('refreshes the environment and update status after an install', async () => {
+  it('refreshes the update status after an install', async () => {
     spy(binary.getLweStatus).mockReturnValue({ installed: true })
     await expect(call(IpcChannels.LWE_INSTALL)).resolves.toEqual({ installed: true })
     expect(install.installLwe).toHaveBeenCalledWith(win)
-    expect(wallpaper.invalidateEnvCache).toHaveBeenCalled()
     expect(update.refreshEngineUpdate).toHaveBeenCalled()
   })
 
@@ -105,22 +102,19 @@ describe('install and update', () => {
 })
 
 describe('running the engine', () => {
-  it('launches and says whether it runs', async () => {
-    spy(instances.isLweRunning).mockReturnValue(true)
-    await expect(call(IpcChannels.LWE_LAUNCH, '/w', { screen: 'DP-1' })).resolves.toEqual({ ok: true, running: true })
-    expect(launch.launchLweAsync).toHaveBeenCalledWith('/w', { screen: 'DP-1' })
-  })
-
-  it('stops the playlist and the displays', async () => {
-    await expect(call(IpcChannels.LWE_STOP)).resolves.toEqual({ ok: true })
-    expect(playlist.stopPlaylist).toHaveBeenCalled()
-    expect(display.stopDisplay).toHaveBeenCalled()
-  })
-
   it('hotswaps for the wallpaper being edited', async () => {
     spy(hotswap.hotswapLweSettings).mockResolvedValue(true)
     await expect(call(IpcChannels.LWE_HOTSWAP_SETTINGS, { volume: 1 }, '/w')).resolves.toEqual({ ok: true })
     expect(hotswap.hotswapLweSettings).toHaveBeenCalledWith({ volume: 1 }, { wallpaperPath: '/w' })
+  })
+
+  it('adds the FPS limit the wallpaper has now, and leaves one the engine cannot take to a new start', async () => {
+    spy(hotswap.hotswapLweSettings).mockClear().mockResolvedValue(true)
+    spy(wallpaper.liveFpsOf).mockResolvedValueOnce(24).mockResolvedValueOnce(null)
+    await expect(call(IpcChannels.LWE_HOTSWAP_SETTINGS, { zoom: 2 }, '/w', '1')).resolves.toEqual({ ok: true })
+    expect(hotswap.hotswapLweSettings).toHaveBeenCalledWith({ zoom: 2, fps: 24 }, { wallpaperPath: '/w' })
+    await expect(call(IpcChannels.LWE_HOTSWAP_SETTINGS, {}, '/w', '1')).resolves.toEqual({ ok: false })
+    expect(hotswap.hotswapLweSettings).toHaveBeenCalledOnce()
   })
 })
 
@@ -156,13 +150,9 @@ describe('fonts and shortcuts', () => {
 
 describe('video duration', () => {
   it('measures the wallpaper video, or gives null', async () => {
-    spy(video.findWallpaperVideoFile).mockReturnValueOnce('/w/v.mp4')
-    spy(video.getVideoDurationSec).mockResolvedValueOnce(12)
+    spy(video.wallpaperVideoDuration).mockResolvedValueOnce(12)
     await expect(call(IpcChannels.LWE_VIDEO_DURATION, '/w', 'project.json')).resolves.toBe(12)
-    spy(video.findWallpaperVideoFile).mockReturnValueOnce('/w/v.mp4')
-    spy(video.getVideoDurationSec).mockResolvedValueOnce(undefined)
-    await expect(call(IpcChannels.LWE_VIDEO_DURATION, '/w')).resolves.toBeNull()
-    spy(video.findWallpaperVideoFile).mockReturnValueOnce(undefined)
+    spy(video.wallpaperVideoDuration).mockResolvedValueOnce(undefined)
     await expect(call(IpcChannels.LWE_VIDEO_DURATION, '/w')).resolves.toBeNull()
   })
 })

@@ -4,11 +4,15 @@ import * as os from 'os'
 import * as path from 'path'
 import { app, utilityProcess, type BrowserWindow, type UtilityProcess } from 'electron'
 import { WE_APP_ID, STANDALONE_APP_ID } from '@shared/constants'
-import type { DownloadProgressEvent } from '@shared/types'
-import { getSteamIdentity } from './config.service'
+import { IpcChannels } from '@shared/ipc-channels'
+import type { DownloadProgressEvent, SubscriptionChange } from '@shared/types'
+import { getSteamBlocked, getSteamIdentity } from './config.service'
+import { t } from '../i18n'
 import { encodeBigInts, decodeBigInts, type SteamHostResponse } from '../steam-host-protocol'
 import { hostCommand, isFlatpak } from '../utils/flatpak'
 import { serialQueue } from '../utils/concurrency'
+import { sendToRenderer } from '../utils/notifyWindow'
+import { workshopPageUrl } from '../utils/urlPolicy'
 
 // Steam counts a connected process as a running game, so like WE's ui32.exe connect only while shown
 let windowActive = false
@@ -18,10 +22,17 @@ const RETRY_COOLDOWN_MS = 15000
 let lastInitFailure = 0
 let hasWarnedThisOutage = false
 
+interface PendingRequest {
+  proc: UtilityProcess
+  resolve: (v: unknown) => void
+  reject: (e: Error) => void
+  progress?: (value: unknown) => void
+}
+
 let host: UtilityProcess | null = null
 let hostReady: Promise<void> | null = null
 let nextRequestId = 1
-const pendingRequests = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; progress?: (value: unknown) => void }>()
+const pendingRequests = new Map<number, PendingRequest>()
 let inFlight = 0
 
 const STEAM_PID_FILES = [
@@ -31,47 +42,40 @@ const STEAM_PID_FILES = [
 const PROCESS_CHECK_TTL_MS = 5000
 let processCheck = { at: 0, alive: false }
 
+function isSteamPid(pid: number | string): boolean {
+  try {
+    return fs.readFileSync(`/proc/${pid}/comm`, 'utf8').trim() === 'steam'
+  } catch {
+    return false
+  }
+}
+
+function pidFromFile(file: string): number {
+  try {
+    return Number(fs.readFileSync(file, 'utf8').trim())
+  } catch {
+    return 0
+  }
+}
+
 // Flatpak Steam's pid is from its own namespace, hence the /proc scan
-function steamProcessAlive(): boolean {
-  if (Date.now() - processCheck.at < PROCESS_CHECK_TTL_MS) return processCheck.alive
-  if (isFlatpak()) {
-    let hostAlive = false
-    try {
+function findSteamProcess(): boolean {
+  try {
+    if (isFlatpak()) {
       const [file, args] = hostCommand('pgrep', ['-x', 'steam'])
       execFileSync(file, args, { stdio: 'ignore', timeout: 5000 })
-      hostAlive = true
-    } catch {
-      hostAlive = false
+      return true
     }
-    processCheck = { at: Date.now(), alive: hostAlive }
-    return hostAlive
+    if (STEAM_PID_FILES.map(pidFromFile).some((pid) => pid > 0 && isSteamPid(pid))) return true
+    return fs.readdirSync('/proc').some((entry) => /^\d+$/.test(entry) && isSteamPid(entry))
+  } catch {
+    return false
   }
-  let alive = false
-  for (const file of STEAM_PID_FILES) {
-    try {
-      const pid = Number(fs.readFileSync(file, 'utf8').trim())
-      if (pid > 0 && fs.readFileSync(`/proc/${pid}/comm`, 'utf8').trim() === 'steam') {
-        alive = true
-        break
-      }
-    } catch {
-      // no pid file or the process is gone
-    }
-  }
-  if (!alive) {
-    try {
-      alive = fs.readdirSync('/proc').some((entry) => {
-        if (!/^\d+$/.test(entry)) return false
-        try {
-          return fs.readFileSync(`/proc/${entry}/comm`, 'utf8').trim() === 'steam'
-        } catch {
-          return false
-        }
-      })
-    } catch {
-      alive = false
-    }
-  }
+}
+
+function steamProcessAlive(): boolean {
+  if (Date.now() - processCheck.at < PROCESS_CHECK_TTL_MS) return processCheck.alive
+  const alive = findSteamProcess()
   processCheck = { at: Date.now(), alive }
   return alive
 }
@@ -103,8 +107,14 @@ export function bindSteamToWindow(win: BrowserWindow): void {
   update()
 }
 
+export function applySteamBlock(): void {
+  if (!getSteamBlocked() || !host) return
+  console.log('[Steam] Blocked in the settings, disconnecting')
+  stopHost()
+}
+
 export function isSteamAllowed(): boolean {
-  return windowActive
+  return windowActive && !getSteamBlocked()
 }
 
 // steamworks.js calls have no timeout, a hung one would hold the connection
@@ -124,6 +134,7 @@ function send(proc: UtilityProcess, method: string, args: unknown[], onProgress?
     }
     let timer = setTimeout(expire, limit)
     pendingRequests.set(id, {
+      proc,
       resolve: (v) => {
         clearTimeout(timer)
         resolve(v)
@@ -167,10 +178,11 @@ function startHost(): Promise<void> {
       host = null
       hostReady = null
     }
-    if (pendingRequests.size > 0) {
-      const err = new Error(`Steam host exited (code ${code})`)
-      for (const pending of pendingRequests.values()) pending.reject(err)
-      pendingRequests.clear()
+    // a new host can be up already, its requests are still being answered
+    for (const [id, pending] of pendingRequests) {
+      if (pending.proc !== proc) continue
+      pendingRequests.delete(id)
+      pending.reject(new Error(`Steam host exited (code ${code})`))
     }
   })
 
@@ -193,13 +205,14 @@ function startHost(): Promise<void> {
 }
 
 function assertSteamUsable(): void {
+  if (getSteamBlocked()) throw new Error(t('steam.blocked'))
   if (!windowActive) throw new Error('Steam is only used while the window is open')
   if (!isSteamRunning()) throw new Error('Steam not running')
 }
 
 export async function whenHostReady(): Promise<void> {
   assertSteamUsable()
-  if (!hostReady) hostReady = startHost()
+  hostReady ??= startHost()
   await hostReady
 }
 
@@ -207,11 +220,11 @@ export async function steamCall<T>(method: string, ...args: unknown[]): Promise<
   return steamRequest<T>(method, args)
 }
 
-async function steamRequest<T>(method: string, args: unknown[], onProgress?: (value: unknown) => void): Promise<T> {
+export async function steamRequest<T>(method: string, args: unknown[], onProgress?: (value: unknown) => void): Promise<T> {
   assertSteamUsable()
   inFlight++
   try {
-    if (!hostReady) hostReady = startHost()
+    hostReady ??= startHost()
     await hostReady
     return (await send(host!, method, args, onProgress)) as T
   } finally {
@@ -223,13 +236,8 @@ async function steamRequest<T>(method: string, args: unknown[], onProgress?: (va
   }
 }
 
-/** a call that runs long and reports its state on the way (an upload), see PROGRESS_IDLE_TIMEOUT_MS */
-export function steamCallWithProgress<T>(method: string, args: unknown[], onProgress: (value: unknown) => void): Promise<T> {
-  return steamRequest<T>(method, args, onProgress)
-}
-
 export function isSteamRunning(): boolean {
-  if (!windowActive) return false
+  if (!isSteamAllowed()) return false
   if (Date.now() - lastInitFailure < RETRY_COOLDOWN_MS) return false
   return steamProcessAlive()
 }
@@ -244,10 +252,6 @@ export async function getLocalAccountId(): Promise<number> {
   return id.accountId
 }
 
-function getSubscribedIds(): Promise<bigint[]> {
-  return steamCall<bigint[]>('workshop.getSubscribedItems')
-}
-
 // ISteamUGC::DeleteItem is not bound in steamworks.js, the Steam host calls it through the flat C API (like the votes)
 export async function deleteWorkshopItemRaw(itemId: bigint): Promise<void> {
   await steamCall<bigint>('deleteItemRaw', itemId)
@@ -257,14 +261,20 @@ export function workshopCall<T>(method: string, ...args: unknown[]): Promise<T> 
   return steamCall<T>(`workshop.${method}`, ...args)
 }
 
+function reportSubscription(itemId: bigint, subscribed: boolean): void {
+  const change: SubscriptionChange = { id: itemId.toString(), subscribed }
+  sendToRenderer(IpcChannels.EVENT_SUBSCRIPTION_CHANGED, change)
+}
+
 export async function subscribeToItem(itemId: bigint): Promise<void> {
   await steamCall('workshop.subscribe', itemId)
+  reportSubscription(itemId, true)
 }
 
 // subscribing doesn't reliably start a download, no-op when already there
-export async function downloadItem(itemId: bigint, highPriority = true): Promise<boolean> {
+export async function downloadItem(itemId: bigint): Promise<boolean> {
   try {
-    return await steamCall<boolean>('workshop.download', itemId, highPriority)
+    return await steamCall<boolean>('workshop.download', itemId, true)
   } catch {
     return false
   }
@@ -274,35 +284,22 @@ export async function downloadItem(itemId: bigint, highPriority = true): Promise
 const inUnsubscribeQueue = serialQueue()
 
 export function unsubscribeFromItem(itemId: bigint): Promise<void> {
-  return inUnsubscribeQueue(() => steamCall<void>('workshop.unsubscribe', itemId))
+  return inUnsubscribeQueue(async () => {
+    await steamCall('workshop.unsubscribe', itemId)
+    reportSubscription(itemId, false)
+  })
 }
 
 export function isSteamOnline(): Promise<boolean> {
   return steamCall<boolean>('isOnline')
 }
 
-export function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { reject(new Error(`${label} timed out after ${ms}ms`)); }, ms)
-    promise.then(
-      (value) => {
-        clearTimeout(timer)
-        resolve(value)
-      },
-      (err: unknown) => {
-        clearTimeout(timer)
-        reject(err instanceof Error ? err : new Error(String(err)))
-      }
-    )
-  })
-}
-
 export async function openWorkshopItemOverlay(itemId: bigint): Promise<void> {
-  await steamCall('overlay.activateToWebPage', `https://steamcommunity.com/sharedfiles/filedetails/?id=${itemId}`)
+  await steamCall('overlay.activateToWebPage', workshopPageUrl(itemId))
 }
 
 export async function getSubscribedItems(): Promise<string[]> {
-  return (await getSubscribedIds()).map((id) => id.toString())
+  return (await workshopCall<bigint[]>('getSubscribedItems')).map((id) => id.toString())
 }
 
 export async function getDownloadInfo(itemId: bigint): Promise<DownloadProgressEvent | null> {

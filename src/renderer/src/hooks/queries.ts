@@ -55,18 +55,18 @@ export function useLweInstallProgress() {
       await install()
     } catch (err) {
       setProgress({ stage: 'error', message: t(failedKey, { error: (err as Error).message }), percentage: 0 })
+    } finally {
+      void queryClient.invalidateQueries({ queryKey: ['lwe-status'] })
     }
   }
 
   return { progress, setProgress, run }
 }
 
+export const lweStatusQuery = { queryKey: ['lwe-status'], queryFn: () => window.electronAPI.lwe.status() }
+
 export function useLweInstalled(): boolean {
-  const { data } = useQuery({
-    queryKey: ['lwe-status'],
-    queryFn: () => window.electronAPI.lwe.status()
-  })
-  return data?.installed ?? false
+  return useQuery(lweStatusQuery).data?.installed ?? false
 }
 
 const allWallpapers = { queryKey: ['library'], queryFn: () => window.electronAPI.library.getAll() }
@@ -83,7 +83,7 @@ export function useWallpaperPicker(search: string, keep: (wallpaper: WallpaperMe
   })
   const matches = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return wallpapers.filter((w) => keep(w) && (!q || w.title.toLowerCase().includes(q)))
+    return wallpapers.filter((w) => keep(w) && (!q || w.id === q || w.title.toLowerCase().includes(q)))
   }, [wallpapers, search, keep])
   return { matches, isLoading }
 }
@@ -172,7 +172,8 @@ export function useFolders() {
 
   async function removeFromFolders(ids: string[]): Promise<void> {
     for (const folder of folders) {
-      const overlap = ids.filter((id) => folder.items.includes(id))
+      const members = new Set(folder.items)
+      const overlap = ids.filter((id) => members.has(id))
       if (overlap.length > 0) await window.electronAPI.folders.removeItems(folder.id, overlap)
     }
     void refetchFolders()

@@ -9,7 +9,7 @@ import { containedPath } from '../utils/contained'
 import { readProjectJson } from '../utils/projectJson'
 import { normalizeType } from './library.service'
 import { fsyncPath } from '../utils/fsync'
-import { exists, isDir } from '../utils/fsutil'
+import { exists, isDir, type FileWithSize } from '../utils/fsutil'
 import { dropPageCache, hashFile, syncFilesystem, walkDirs, walkFiles } from './backup-disk'
 import { notifyWindow } from '../utils/notifyWindow'
 import { removeWallpaperDir } from '../utils/workshopLockState'
@@ -85,14 +85,14 @@ export async function findBackupProblem(dir: string): Promise<string | null> {
   return (await findFolderProblem(dir))?.detail ?? null
 }
 
-export async function sameFileList(sourcePath: string, backupDir: string): Promise<boolean> {
+async function matchingFiles(sourcePath: string, backupDir: string): Promise<FileWithSize[] | null> {
   const [src, dst] = await Promise.all([walkFiles(sourcePath), walkFiles(backupDir)])
   const dstSizes = new Map(dst.map((f) => [f.relPath, f.size]))
-  return src.length === dst.length && src.every((f) => dstSizes.get(f.relPath) === f.size)
+  return src.length === dst.length && src.every((f) => dstSizes.get(f.relPath) === f.size) ? src : null
 }
 
-function sendProgress(win: BrowserWindow, progress: BackupProgressEvent): void {
-  notifyWindow(win, IpcChannels.EVENT_BACKUP_PROGRESS, progress)
+export async function sameFileList(sourcePath: string, backupDir: string): Promise<boolean> {
+  return (await matchingFiles(sourcePath, backupDir)) !== null
 }
 
 function percent(done: number, total: number): number {
@@ -100,18 +100,10 @@ function percent(done: number, total: number): number {
 }
 
 export async function backupMatchesSource(sourcePath: string, backupDir: string): Promise<boolean> {
-  let src: { relPath: string; size: number }[]
-  let dst: { relPath: string; size: number }[]
-  try {
-    ;[src, dst] = await Promise.all([walkFiles(sourcePath), walkFiles(backupDir)])
-  } catch {
-    return false
-  }
-  if (src.length !== dst.length) return false
-  const dstSizes = new Map(dst.map((f) => [f.relPath, f.size]))
-  if (src.some((f) => dstSizes.get(f.relPath) !== f.size)) return false
+  const files = await matchingFiles(sourcePath, backupDir).catch(() => null)
+  if (!files) return false
 
-  for (const file of src) {
+  for (const file of files) {
     const [a, b] = await Promise.all([
       hashFile(path.join(sourcePath, file.relPath)),
       hashFile(path.join(backupDir, file.relPath))
@@ -244,6 +236,10 @@ async function stageAndSwap(
   await fs.promises.mkdir(stagingDir)
 
   let bytesDone = 0
+  const report = (status: BackupProgressEvent['status'], extra: Partial<BackupProgressEvent> = {}): void => {
+    const progress: BackupProgressEvent = { itemId: id, action, percentage: percent(bytesDone, bytesTotal), status, ...extra }
+    notifyWindow(win, IpcChannels.EVENT_BACKUP_PROGRESS, progress)
+  }
   try {
     for (const file of files) {
       const srcFile = path.join(sourcePath, file.relPath)
@@ -265,14 +261,7 @@ async function stageAndSwap(
       if (!(srcStat.mode & 0o200)) await fs.promises.chmod(destFile, (srcStat.mode & 0o7777) | 0o200)
       await fsyncPath(destFile)
       bytesDone += file.size
-      sendProgress(win, {
-        itemId: id,
-        action,
-        bytesCopied: bytesDone,
-        bytesTotal,
-        percentage: percent(bytesDone, bytesTotal),
-        status: 'copying'
-      })
+      report('copying')
     }
     for (const dir of await walkDirs(stagingDir)) await fsyncPath(dir)
     await syncFilesystem(stagingDir)
@@ -295,14 +284,7 @@ async function stageAndSwap(
         throw new Error(`Verification failed for ${file.relPath}: hash mismatch`)
       }
       bytesDone += file.size
-      sendProgress(win, {
-        itemId: id,
-        action,
-        bytesCopied: bytesDone,
-        bytesTotal,
-        percentage: percent(bytesDone, bytesTotal),
-        status: 'verifying'
-      })
+      report('verifying')
     }
 
     await fs.promises.writeFile(verifiedMark, '')
@@ -321,19 +303,11 @@ async function stageAndSwap(
     await syncFilesystem(destRoot)
   } catch (err) {
     await Promise.all([removeTree(stagingDir), removeTree(verifiedMark)].map((removal) => removal.catch(() => {})))
-    sendProgress(win, {
-      itemId: id,
-      action,
-      bytesCopied: bytesDone,
-      bytesTotal,
-      percentage: 0,
-      status: 'error',
-      message: (err as Error).message
-    })
+    report('error', { percentage: 0, message: (err as Error).message })
     throw err
   }
 
-  sendProgress(win, { itemId: id, action, bytesCopied: bytesTotal, bytesTotal, percentage: 100, status: 'completed' })
+  report('completed')
   return destDir
 }
 

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { IpcChannels } from '@shared/ipc-channels'
 
 vi.mock('timers/promises', () => ({ setTimeout: () => Promise.resolve() }))
 
@@ -36,12 +37,14 @@ const steam = vi.hoisted(() => ({
   workshopCall: vi.fn<(method: string, ...args: unknown[]) => Promise<unknown>>(),
   isSteamRunning: vi.fn<() => boolean>(() => true),
   isSteamOnline: vi.fn<() => Promise<boolean>>(() => Promise.resolve(true)),
-  getLocalAccountId: vi.fn<() => Promise<number>>(() => Promise.resolve(7)),
-  withTimeout: <T>(p: Promise<T>) => p
+  getLocalAccountId: vi.fn<() => Promise<number>>(() => Promise.resolve(7))
 }))
 vi.mock('./steam.service', () => steam)
+const sent = vi.hoisted(() => vi.fn<(channel: string, payload: unknown) => void>())
+vi.mock('../utils/notifyWindow', () => ({ sendToRenderer: sent }))
 
 const votes = await import('./steam-votes')
+const payloads = (channel: string) => sent.mock.calls.filter(([c]) => c === channel).map(([, payload]) => payload)
 
 const liked = () => caches.all.get('Liked list')!
 const disliked = () => caches.all.get('Disliked list')!
@@ -62,7 +65,7 @@ beforeEach(() => {
 
 describe('voteOnItemAndConfirm', () => {
   it('votes through the patched api and records the vote in both lists', async () => {
-    await expect(votes.voteOnItemAndConfirm(5n, true)).resolves.toBe(true)
+    await expect(votes.voteOnItemAndConfirm(5n, true)).resolves.toBeUndefined()
     expect(steam.steamCall).toHaveBeenCalledWith('workshop.voteItem', 5n, true)
     expect(liked().recorded).toEqual([['5', true]])
     expect(disliked().recorded).toEqual([['5', false]])
@@ -70,11 +73,9 @@ describe('voteOnItemAndConfirm', () => {
 
   it('refuses when Steam is not running and reports the failure', async () => {
     steam.isSteamRunning.mockReturnValue(false)
-    const seen: Record<string, string>[] = []
-    votes.onFailedVotesChange((failed) => seen.push(failed))
     await expect(votes.voteOnItemAndConfirm(8n, true)).rejects.toThrow(/Steam is not running/)
     expect(votes.getFailedVotes()['8']).toMatch(/Like failed after 4 attempts/)
-    expect(seen.length).toBeGreaterThan(0)
+    expect(payloads(IpcChannels.EVENT_FAILED_VOTES_CHANGED).length).toBeGreaterThan(0)
   })
 
   it('retries a failing call and succeeds on a later attempt', async () => {
@@ -84,7 +85,7 @@ describe('voteOnItemAndConfirm', () => {
       if (++tries < 3) return Promise.reject(new Error('flaky'))
       return Promise.resolve(undefined)
     })
-    await expect(votes.voteOnItemAndConfirm(9n, true)).resolves.toBe(true)
+    await expect(votes.voteOnItemAndConfirm(9n, true)).resolves.toBeUndefined()
     expect(tries).toBe(3)
   })
 
@@ -131,7 +132,7 @@ describe('refreshItemVote', () => {
 
 describe('favorites', () => {
   it('adds a favorite and records it', async () => {
-    await expect(votes.setFavorite(20n, true)).resolves.toBe(true)
+    await expect(votes.setFavorite(20n, true)).resolves.toBeUndefined()
     expect(steam.steamCall).toHaveBeenCalledWith('workshop.addFavorite', expect.anything(), 20n)
     expect(favorites().recorded).toEqual([['20', true]])
   })
@@ -143,22 +144,19 @@ describe('favorites', () => {
 
   it('keeps a failed change in the status until the list agrees', async () => {
     steam.isSteamRunning.mockReturnValue(false)
-    const statuses: unknown[] = []
-    votes.onFavoriteStatusChange((s) => statuses.push(s))
     await expect(votes.setFavorite(22n, true)).rejects.toThrow(/Could not reach Steam to favorite/)
     expect(votes.getFavoriteStatus().failed['22'].add).toBe(true)
-    expect(statuses.length).toBe(1)
+    expect(payloads(IpcChannels.EVENT_FAVORITE_STATUS_CHANGED)).toHaveLength(1)
     favorites().ids.add('22')
     expect(votes.getFavoriteStatus().failed['22']).toBeUndefined()
   })
 
   it('marks a change that did not stick after the read-back', () => {
-    const statuses: { failed: Record<string, { readBack: boolean }> }[] = []
-    votes.onFavoriteStatusChange((s) => statuses.push(s as never))
+    const failed = () => (payloads(IpcChannels.EVENT_FAVORITE_STATUS_CHANGED).at(-1) as { failed: Record<string, { readBack: boolean }> }).failed
     favorites().verifiedCb!('30', true, false)
-    expect(statuses.at(-1)!.failed['30'].readBack).toBe(true)
+    expect(failed()['30'].readBack).toBe(true)
     favorites().verifiedCb!('30', true, true)
-    expect(statuses.at(-1)!.failed['30']).toBeUndefined()
+    expect(failed()['30']).toBeUndefined()
   })
 
   it('lists ids from the caches', async () => {
@@ -208,13 +206,12 @@ describe('list crawling', () => {
 describe('startUserListSync', () => {
   it('forwards list changes and syncs on a timer, once', () => {
     vi.useFakeTimers()
-    const listeners = { onLikedChange: vi.fn<(ids: string[]) => void>(), onDislikedChange: vi.fn<(ids: string[]) => void>(), onFavoritesChange: vi.fn<(ids: string[]) => void>() }
-    votes.startUserListSync(listeners)
-    votes.startUserListSync(listeners)
+    votes.startUserListSync()
+    votes.startUserListSync()
     liked().changeCb!(['a'])
     favorites().changeCb!(['b'])
-    expect(listeners.onLikedChange).toHaveBeenCalledWith(['a'])
-    expect(listeners.onFavoritesChange).toHaveBeenCalledWith(['b'])
+    expect(payloads(IpcChannels.EVENT_VOTED_IDS_CHANGED)).toEqual([['a']])
+    expect(payloads(IpcChannels.EVENT_FAVORITE_IDS_CHANGED)).toEqual([['b']])
     vi.advanceTimersByTime(21_000)
     expect(liked().syncs).toBe(1)
     vi.advanceTimersByTime(10 * 60 * 1000)

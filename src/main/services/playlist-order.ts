@@ -2,14 +2,17 @@ import type { Playlist, PlaylistItem } from '@shared/types'
 import {
   dayOfWeekEnds,
   daytimeEnds,
+  isScheduledMode,
   logonIndex,
   scheduledIndexNow,
   type ScheduledMode
 } from '@shared/playlistSchedule'
 import { compatStatus } from '@shared/compat'
+import { activeDayNight, dayNightItems, isNightAt } from '@shared/dayNight'
 import { getWallpaper } from './library.service'
 import { getFavoriteItemIds } from './steam.service'
 import { loginSessionToken } from '../utils/loginSession'
+import { desktopIsDark } from '../utils/desktopTheme'
 import { store } from './playlist-store'
 
 export function shuffle<T>(arr: T[]): T[] {
@@ -23,7 +26,14 @@ export function shuffle<T>(arr: T[]): T[] {
 
 export function clockMode(playlist: Playlist): ScheduledMode | null {
   const mode = playlist.settings.mode
-  return (mode === 'daytime' || mode === 'dayofweek') && playlist.items.length > 1 ? mode : null
+  return isScheduledMode(mode) && playlist.items.length > 1 ? mode : null
+}
+
+export function playlistNight(playlist: Playlist): boolean | undefined {
+  const settings = activeDayNight(playlist.settings)
+  if (!settings) return undefined
+  const dark = settings.source === 'theme' && desktopIsDark()
+  return isNightAt(settings, new Date(), dark)
 }
 
 export function fixedOrder(playlist: Playlist): boolean {
@@ -54,21 +64,27 @@ export function clockIndex(playlist: Playlist, mode: ScheduledMode, now = new Da
   return Math.min(scheduledIndexNow(ends, mode, now, firstWeekday()), playlist.items.length - 1)
 }
 
-export function logonItem(playlist: Playlist): number {
+export function clockIndexNow(playlist: Playlist): number | null {
+  const mode = clockMode(playlist)
+  return mode ? clockIndex(playlist, mode) : null
+}
+
+export function logonItem(playlist: Playlist, count: number): number {
   const saved = store.get('logon')
-  const entry = logonIndex(saved[playlist.id], playlist.items.length, loginSessionToken())
+  const entry = logonIndex(saved[playlist.id], count, loginSessionToken())
   if (saved[playlist.id]?.index !== entry.index || saved[playlist.id]?.session !== entry.session) {
     store.set('logon', { ...saved, [playlist.id]: entry })
   }
   return entry.index
 }
 
-export function buildOrder(playlist: Playlist): string[] {
-  if (fixedOrder(playlist)) return playlist.items.map((i) => i.wallpaperId)
+export function buildOrder(playlist: Playlist, night = playlistNight(playlist)): string[] {
+  const listed = night === undefined ? playlist.items : dayNightItems(playlist.items, night)
+  if (fixedOrder(playlist)) return listed.map((i) => i.wallpaperId)
   if (playlist.settings.randomize) {
-    return shuffle(playlist.items.map((i) => i.wallpaperId))
+    return shuffle(listed.map((i) => i.wallpaperId))
   }
-  const items = [...playlist.items]
+  const items = [...listed]
   switch (playlist.settings.sortBy) {
     case 'title':
       items.sort((a, b) => {

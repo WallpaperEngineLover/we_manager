@@ -1,6 +1,7 @@
 import { Loader2, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { cancelBackgroundOptimize, dismissBackgroundError, finishBackgroundOptimize, useBackgroundOptimize } from '../../hooks/useBackgroundOptimize'
+import { resultGrew } from './OptimizeVideoParts'
 import { useToast } from './Toast'
 import { formatFileSize } from '../../utils/format'
 import { t } from '../../i18n'
@@ -11,7 +12,7 @@ export default function BackgroundOptimizeNotice() {
   const { showToast } = useToast()
   if (!phase && !error) return null
 
-  const grew = !!result && result.newSize >= result.originalSize
+  const grew = resultGrew(result)
   const finish = (keep: boolean): void => {
     void finishBackgroundOptimize(keep, () => {
       showToast(t('optimize.applied'))

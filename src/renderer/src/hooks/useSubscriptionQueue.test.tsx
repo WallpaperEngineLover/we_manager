@@ -99,6 +99,24 @@ describe('useSubscriptionQueue', () => {
     expect(result.current.entries.has('1')).toBe(false)
   })
 
+  it('waits on as long as the download reports progress', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const { result } = renderHookWithProviders(() => useSubscriptionQueue())
+      act(() => { result.current.enqueue(['1']) })
+      await vi.waitFor(() => { expect(stateOf(result, '1')?.state).toBe('downloading') })
+      for (const percentage of [10, 20, 30]) {
+        await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+        act(() => { fake.emit('downloadProgress', { itemId: '1', status: 'downloading', percentage }) })
+      }
+      expect(stateOf(result, '1')).toEqual({ state: 'downloading', percentage: 30 })
+      await act(async () => { await vi.advanceTimersByTimeAsync(91_000) })
+      await vi.waitFor(() => { expect(stateOf(result, '1')?.state).toBe('download-error') })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('gives up on a download that goes quiet', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {

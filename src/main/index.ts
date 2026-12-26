@@ -2,9 +2,9 @@ import { app, BrowserWindow, dialog, net, protocol, session, shell } from 'elect
 import path from 'path'
 import { pathToFileURL } from 'url'
 import { IpcChannels } from '@shared/ipc-channels'
-import { isSteamRunning, startUserListSync, onFailedVotesChange, onFavoriteStatusChange, bindSteamToWindow } from './services/steam.service'
+import { isSteamRunning, startUserListSync, bindSteamToWindow } from './services/steam.service'
 import { rememberPlaylistFolders } from './services/playlist-transfer.service'
-import { initLibrary, checkUnavailableWallpapers, backfillResolutions, onHdrDetected, onVideoDurationsChanged, queueHdrCheck } from './services/library.service'
+import { initLibrary, checkUnavailableWallpapers, backfillResolutions, queueHdrCheck } from './services/library.service'
 import { startWatcher } from './services/watcher.service'
 import { initWorkshopLock, checkSteamChanges, retryUnfinished } from './services/workshop-lock.service'
 import { checkOutdatedBackups, recoverInterruptedCopiesIn } from './services/backup.service'
@@ -13,16 +13,17 @@ import { holdLaunchIntent, parseLaunchIntent, takeLaunchIntent, type LaunchInten
 import { applyEditorWallpaper } from './services/editor-apply.service'
 import { installVideoCli, VIDEO_CLI_NAME } from './utils/editorTools'
 import { flushDurationCache } from './utils/videoDurationCache'
-import { setVideoProbe } from './utils/video'
-import { probeFile } from './services/video-tools.service'
+import { setFfprobe } from './utils/video'
+import { ffprobeSource, run } from './services/video-ffmpeg'
 import { initDesktopIcons, cleanupDesktopIcons } from './services/desktop-icons.service'
-import { getTrayEnabled, getAutostartEnabled, getAutostartMinimized, getAutostartPlaylistId, getKillLweOnQuit, getConfiguredBackupPath, getWeConfigPath } from './services/config.service'
+import { getTrayEnabled, getAutostartEnabled, getAutostartMinimized, getAutostartPlaylistId, getKillLweOnQuit, getConfiguredBackupPath, getSteamBlocked, getWeConfigPath } from './services/config.service'
 import { refreshAutostartExec } from './services/autostart.service'
 import { createTray } from './services/tray.service'
 import { initHotkeys } from './services/hotkeys.service'
-import { initPlaylistPlayer, playlistRestoreSkipScreens, restoreVolume, startPlaylist } from './services/playlist-player.service'
-import { initPlaylistPause } from './services/playlist-pause.service'
+import { initPlaylistPlayer, playlistRestoreSkipScreens, startPlaylist } from './services/playlist-player.service'
+import { initPlaylistPause, setWallpapersPaused } from './services/playlist-pause.service'
 import { initLanSync, noteLanRole } from './services/lan-sync.service'
+import { initLedEffect, stopLedEffect } from './services/led-effect.service'
 import { checkEarlierRunEngines, killAllLweProcesses } from './services/lwe-instances'
 import { blockLaunches } from './services/lwe-launch'
 import { getLweStatus } from './services/lwe-binary'
@@ -38,7 +39,7 @@ import { needsSoftwareCompositing, readGpuVendors } from './utils/gpuWorkaround'
 import { takeResetStores } from './utils/safeStore'
 import { t } from './i18n'
 import { getExtraLibraryRoots, getPreviewCachePath, getThumbnailsPath, getWorkshopPath } from './utils/paths'
-import { isAppUrl, isSafeExternalUrl, isServablePreview } from './utils/urlPolicy'
+import { externalTarget, isAppUrl, isServablePreview } from './utils/urlPolicy'
 import { rangeResponse } from './utils/rangeResponse'
 import { attachAppearance, prepareAppearance, windowAppearanceOptions } from './services/appearance.service'
 import appIcon from '../../resources/icon.png?asset'
@@ -88,23 +89,11 @@ function runLaunchIntent(intent: LaunchIntent): void {
 const BACKGROUND_SYNC_INTERVAL_MS = 3 * 60 * 1000
 const TRAY_HOST_WAIT_MS = 10_000
 
-function forwardSteamListEvents(): void {
-  startUserListSync({
-    onLikedChange: (ids) => { sendToRenderer(IpcChannels.EVENT_VOTED_IDS_CHANGED, ids) },
-    onDislikedChange: (ids) => { sendToRenderer(IpcChannels.EVENT_DISLIKED_IDS_CHANGED, ids) },
-    onFavoritesChange: (ids) => { sendToRenderer(IpcChannels.EVENT_FAVORITE_IDS_CHANGED, ids) }
-  })
-  onFailedVotesChange((failed) => { sendToRenderer(IpcChannels.EVENT_FAILED_VOTES_CHANGED, failed) })
-  onFavoriteStatusChange((status) => { sendToRenderer(IpcChannels.EVENT_FAVORITE_STATUS_CHANGED, status) })
-}
-
 function libraryBackgroundSync() {
   const notifyLibraryChanged = (): void => { sendToRenderer(IpcChannels.EVENT_LIBRARY_CHANGED) }
-  onHdrDetected(notifyLibraryChanged)
-  onVideoDurationsChanged(notifyLibraryChanged)
-  setVideoProbe(async (file) => {
-    const info = await probeFile(file).catch(() => null)
-    return info?.duration ? { duration: info.duration, codec: info.codec || undefined } : undefined
+  setFfprobe(async (args) => {
+    const source = ffprobeSource()
+    return source && run(source, 'ffprobe', args, 30_000)
   })
 
   return {
@@ -123,7 +112,7 @@ function libraryBackgroundSync() {
 }
 
 function startBackgroundSync(win: BrowserWindow): void {
-  forwardSteamListEvents()
+  startUserListSync()
   const { notifyLibraryChanged, syncResolutions, syncOutdatedBackups } = libraryBackgroundSync()
   win.webContents.once('did-finish-load', () => {
     void syncResolutions()
@@ -192,8 +181,12 @@ function createWindow(): BrowserWindow {
   const devUrl = process.env.NODE_ENV === 'development' ? process.env['ELECTRON_RENDERER_URL'] : undefined
   const appUrl = devUrl ?? pathToFileURL(path.join(__dirname, '../renderer/index.html')).toString()
 
+  const openLink = (url: string): void => {
+    const target = externalTarget(url, getSteamBlocked())
+    if (target) void shell.openExternal(target)
+  }
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (isSafeExternalUrl(url)) void shell.openExternal(url)
+    openLink(url)
     return { action: 'deny' }
   })
 
@@ -202,7 +195,7 @@ function createWindow(): BrowserWindow {
   const keepOnApp = (event: { url: string; preventDefault: () => void }, openLinks: boolean): void => {
     if (isAppUrl(event.url, appUrl)) return
     event.preventDefault()
-    if (openLinks && isSafeExternalUrl(event.url)) void shell.openExternal(event.url)
+    if (openLinks) openLink(event.url)
   }
   // will-frame-navigate comes first, for the main frame as well, and will-navigate is skipped once that one prevents it
   win.webContents.on('will-frame-navigate', (event) => { keepOnApp(event, event.isMainFrame) })
@@ -291,7 +284,7 @@ function startAutostartPlaylist(resumed: boolean, targets: string[]): string[] {
 function restoreScreensOnStart(targets: string[], skipped: string[][]): void {
   const playlistScreens = playlistRestoreSkipScreens().flatMap((screen) => expandScreen(screen, targets))
   const skip = mergeSkipScreens(playlistScreens, ...skipped)
-  void restoreAssignedWallpapers(skip, restoreVolume)
+  void restoreAssignedWallpapers(skip)
     .catch((err: unknown) => { console.error('[Display] Restore failed:', err) })
     .finally(() => {
       const apply = takeLaunchIntent('apply')
@@ -338,6 +331,7 @@ app.whenReady().then(async () => {
   initAppRules()
   initUpdates()
   initLanSync()
+  initLedEffect()
 
   restoreScreensOnStart(targets, [autostartScreens, scheduleScreens])
 }).catch((err: unknown) => { console.error('[Main] startup failed:', err) })
@@ -355,6 +349,9 @@ app.on('before-quit', (event) => {
 })
 
 app.on('will-quit', () => {
+  stopLedEffect()
+  // engines go on without the app, and nothing else could wake them
+  setWallpapersPaused(false)
   flushDurationCache()
   cleanupDesktopIcons()
 })

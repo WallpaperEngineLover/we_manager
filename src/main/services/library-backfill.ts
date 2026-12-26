@@ -1,7 +1,9 @@
+import { IpcChannels } from '@shared/ipc-channels'
 import type { WallpaperMeta } from '@shared/types'
 import { resolutionsFromTags } from '@shared/resolutions'
 import { detectFeatures, type WallpaperFeatures } from '../utils/hdr'
 import { forEachLimit } from '../utils/concurrency'
+import { sendToRenderer } from '../utils/notifyWindow'
 import { isSteamRunning } from './steam.service'
 import { getWorkshopDetails, type WorkshopDetails } from './workshop.service'
 import { sameTags, store } from './library-store'
@@ -53,19 +55,20 @@ export async function backfillResolutions(): Promise<boolean> {
 }
 
 // undecided this session (no ffprobe, unreadable files), not re-read every tick
-export const hdrUndecided = new Set<string>()
+const hdrUndecided = new Set<string>()
 let hdrPassRunning = false
 let hdrPassQueued = false
-let hdrListener: (() => void) | undefined
-
-export function onHdrDetected(listener: () => void): void {
-  hdrListener = listener
-}
 
 export function queueHdrCheck(): void {
   void backfillHdr().then((changed) => {
-    if (changed) hdrListener?.()
+    if (changed) sendToRenderer(IpcChannels.EVENT_LIBRARY_CHANGED)
   })
+}
+
+/** Also asks again about those that could not be decided so far */
+export function recheckHdr(): void {
+  hdrUndecided.clear()
+  queueHdrCheck()
 }
 
 // HDR and HRTF share one scene read

@@ -20,7 +20,9 @@ import { normalizeRating, normalizeType } from './library.service'
 async function buildBackupMeta(id: string, localPath: string, existing?: WallpaperMeta): Promise<WallpaperMeta> {
   const [pj, files] = await Promise.all([readProjectJson(localPath), walkFiles(localPath)])
   const now = Date.now()
+  const { downloading: _d, downloadFailed: _df, ...kept } = existing ?? {}
   return {
+    ...kept,
     id,
     title: pj?.title ?? existing?.title ?? `Wallpaper ${id}`,
     type: normalizeType(pj?.type, pj?.file),
@@ -36,10 +38,13 @@ async function buildBackupMeta(id: string, localPath: string, existing?: Wallpap
     appliedCount: existing?.appliedCount ?? 0,
     source: 'backup',
     tags: pj?.tags ?? existing?.tags ?? [],
-    resolutions: existing?.resolutions,
     categories: existing?.categories ?? [],
     backedUp: true,
-    backupDir: localPath
+    backupOutdated: undefined,
+    backupDir: localPath,
+    hdr: undefined,
+    hrtf: undefined,
+    verifyProblem: undefined
   }
 }
 

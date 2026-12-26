@@ -1,3 +1,4 @@
+import { activeDayNight, DAY_NIGHT_SOURCES, dayNightMinutes, type DayNightSettings } from './dayNight'
 import { asList, asNumber, asRecord, asRecords, asText, type JsonRecord } from './jsonValues'
 import { clamp } from './math'
 import { WE_TRANSITIONS, isWeTransition } from './weTransitions'
@@ -92,6 +93,7 @@ export interface PlaylistExportResult {
 export interface ExportItem {
   file: string
   endMinute?: number
+  night?: boolean
 }
 
 export class PlaylistFileError extends Error {
@@ -136,7 +138,26 @@ export function ownSettings(raw: unknown): PlaylistSettings {
   settings.randomize = r.randomize === true
   settings.finishVideos = r.finishVideos === true
   if (r.favoritesOnly === true) settings.favoritesOnly = true
+  const dayNight = asRecord(r.dayNight)
+  if (dayNight) settings.dayNight = dayNightSettings(dayNight, dayNight.source, readPlace(dayNight))
   return settings
+}
+
+type Place = Required<Pick<DayNightSettings, 'latitude' | 'longitude'>>
+
+function readPlace(r: JsonRecord | null): Place | null {
+  const latitude = asNumber(r?.latitude)
+  const longitude = asNumber(r?.longitude)
+  return latitude !== undefined && longitude !== undefined ? { latitude, longitude } : null
+}
+
+function dayNightSettings(r: JsonRecord, source: unknown, place: Place | null): DayNightSettings {
+  return {
+    source: oneOf(DAY_NIGHT_SOURCES, source) ?? 'times',
+    sunrise: dayNightMinutes(r.sunrise),
+    sunset: dayNightMinutes(r.sunset),
+    ...place
+  }
 }
 
 export function ownItem(raw: JsonRecord): PlaylistItem | null {
@@ -149,6 +170,7 @@ export function ownItem(raw: JsonRecord): PlaylistItem | null {
   if (volume !== undefined) item.volume = clamp(Math.round(volume), 0, 100)
   if (duration !== undefined && duration >= 1) item.durationSec = Math.round(duration)
   if (end !== undefined) item.endMinute = clamp(Math.round(end), 0, 1440)
+  if (raw.night === true) item.night = true
   return item
 }
 
@@ -183,16 +205,19 @@ function nearestDuration(ms: number): TransitionDuration {
   return TRANSITION_DURATIONS.reduce((best, next) => (Math.abs(Number(next) - ms) < Math.abs(Number(best) - ms) ? next : best))
 }
 
-function fromWeSettings(raw: unknown): PlaylistSettings {
+// WE 2.9: "daynight" holds the timing of both lists in daynighttiming (timer unless logon or never)
+function fromWeSettings(raw: unknown, place: Place | null): PlaylistSettings {
   const r = asRecord(raw) ?? {}
   const delay = asNumber(r.delay)
+  const dayNight = r.mode === 'daynight'
   const settings: PlaylistSettings = {
     ...DEFAULT_PLAYLIST_SETTINGS,
-    mode: oneOf(PLAYLIST_MODES, r.mode) ?? 'timer',
+    mode: dayNight ? (r.daynighttiming === 'logon' ? 'logon' : 'timer') : (oneOf(PLAYLIST_MODES, r.mode) ?? 'timer'),
     randomize: r.order === 'random',
     defaultDurationSec: Math.max(1, Math.round((delay && delay > 0 ? delay : WE_DEFAULT_DELAY_MIN) * 60)),
     finishVideos: r.videosequence === true
   }
+  if (dayNight) settings.dayNight = dayNightSettings(r, r.daynightsource, place)
   const transition = fromWeTransition(r.transition)
   if (transition) settings.transition = transition
   const time = asNumber(r.transitiontime)
@@ -206,7 +231,14 @@ function fromWeItem(raw: unknown): IncomingItem | null {
   const file = asText(record?.file)
   if (!file) return null
   const end = asNumber(record?.daytimeend)
-  return end !== undefined && end > 0 ? { file, endMinute: clamp(Math.round(end * 1440), 0, 1440) } : { file }
+  const item: IncomingItem = end !== undefined && end > 0 ? { file, endMinute: clamp(Math.round(end * 1440), 0, 1440) } : { file }
+  if (record?.tag === 'night') item.night = true
+  return item
+}
+
+// general.user.geolocation, the place a location sourced day / night playlist follows
+function weGeolocation(general: JsonRecord): Place | null {
+  return readPlace(asRecord(asRecord(general.user)?.geolocation))
 }
 
 function monitorPlaylists(general: JsonRecord): JsonRecord[] {
@@ -221,19 +253,23 @@ function readWeConfig(data: JsonRecord): IncomingPlaylist[] {
   const generals = mostAppRulesFirst(data)
   const raw = generals.flatMap((g) => {
     const saved = asRecords(g.playlists)
+    const place = weGeolocation(g)
     // a user who never saved one only has it on the monitor playing it
-    return saved.length > 0 ? saved : monitorPlaylists(g).filter((p) => asList(p.items).length > 0)
+    return (saved.length > 0 ? saved : monitorPlaylists(g).filter((p) => asList(p.items).length > 0)).map((p) => ({ p, place }))
   })
 
   const seen = new Set<string>()
   const playlists: IncomingPlaylist[] = []
-  for (const p of raw) {
+  for (const { p, place } of raw) {
     const playlist: IncomingPlaylist = {
       title: asText(p.name) ?? '',
-      settings: fromWeSettings(p.settings),
+      settings: fromWeSettings(p.settings, place),
       items: asList(p.items).map(fromWeItem).filter((i) => i !== null)
     }
-    if (asRecord(p.settings)?.mode === 'never') playlist.neverChanges = true
+    const weSettings = asRecord(p.settings)
+    if (weSettings?.mode === 'never' || (weSettings?.mode === 'daynight' && weSettings.daynighttiming === 'never')) {
+      playlist.neverChanges = true
+    }
     const key = JSON.stringify(playlist)
     if (seen.has(key)) continue
     seen.add(key)
@@ -259,9 +295,10 @@ function toWeTransition(transition: TransitionMode | undefined): string | undefi
 export function toWePlaylist(name: string, settings: PlaylistSettings, items: ExportItem[]): JsonRecord {
   const mode = settings.mode ?? 'timer'
   const transition = toWeTransition(settings.transition)
+  const dayNight = activeDayNight(settings)
   const weSettings: JsonRecord = {
     delay: Math.max(1, Math.round(settings.defaultDurationSec / 60)),
-    mode,
+    mode: dayNight ? 'daynight' : mode,
     order: settings.randomize ? 'random' : 'sorted',
     updateonpause: false,
     videosequence: mode === 'timer' && settings.finishVideos === true
@@ -270,10 +307,17 @@ export function toWePlaylist(name: string, settings: PlaylistSettings, items: Ex
     weSettings.transition = transition
     weSettings.transitiontime = Number(settings.transitionDuration ?? 1000)
   }
+  if (dayNight) {
+    weSettings.daynighttiming = mode
+    if (dayNight.source !== 'times') weSettings.daynightsource = dayNight.source
+    weSettings.sunrise = dayNight.sunrise
+    weSettings.sunset = dayNight.sunset
+  }
   return {
-    items: items.map(({ file, endMinute }) =>
-      mode === 'daytime' && endMinute ? { file, daytimeend: endMinute / 1440 } : file
-    ),
+    items: items.map(({ file, endMinute, night }) => {
+      if (dayNight) return night ? { file, tag: 'night' } : file
+      return mode === 'daytime' && endMinute ? { file, daytimeend: endMinute / 1440 } : file
+    }),
     name,
     settings: weSettings
   }

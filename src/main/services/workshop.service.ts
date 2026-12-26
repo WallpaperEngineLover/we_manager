@@ -1,5 +1,4 @@
 import { WE_APP_ID } from '@shared/constants'
-import { CodedError } from '@shared/ipcError'
 import type {
   WorkshopQueryParams,
   WorkshopQueryResult,
@@ -8,6 +7,7 @@ import type {
 } from '@shared/types'
 import type { workshop } from 'steamworks.js/client'
 import { app } from 'electron'
+import { Cooldown, ThrottledError } from '../utils/cooldown'
 import { openCacheStore, type CacheStore } from '../utils/safeStore'
 import { workshopCall, getSubscribedItems, getLocalAccountId } from './steam.service'
 
@@ -39,7 +39,6 @@ const USER_LIST_ORDER_MAP: Record<string, number> = {
 }
 
 export async function queryWorkshop(params: WorkshopQueryParams): Promise<WorkshopQueryResult> {
-  const appId = params.appId ?? WE_APP_ID
   const page = params.page ?? 1
   if (params.source === 'subscribed') {
     return queryUserList(await getLocalAccountId(), 5, params)
@@ -54,8 +53,8 @@ export async function queryWorkshop(params: WorkshopQueryParams): Promise<Worksh
     page,
     queryType,
     13,
-    appId,
-    appId,
+    WE_APP_ID,
+    WE_APP_ID,
     {
       ...queryConfig(params),
       rankedByTrendDays: queryType === QUERY_TYPE_MAP.RankedByTrend ? params.trendDays : undefined,
@@ -123,7 +122,6 @@ function queryConfig(params: CreatorWorkshopQueryParams): workshop.WorkshopItemQ
   return {
     searchText: params.searchText,
     requiredTags: params.tags,
-    excludedTags: params.excludedTags,
     includeLongDescription: true
   }
 }
@@ -204,16 +202,8 @@ let sizeStore: CacheStore<{ sizes: [string, SizeEntry][] }> | null = null
 let fileSizeCache: Map<string, SizeEntry> | null = null
 let sizePersistTimer: ReturnType<typeof setTimeout> | null = null
 let sizesDirty = false
-let quitHooked = false
-let sizeCooldownUntil = 0
-let sizeCooldownMs = 0
+const sizeCooldown = new Cooldown(FILE_SIZE_COOLDOWN_BASE_MS, FILE_SIZE_COOLDOWN_MAX_MS)
 const sizeFailedAt = new Map<string, number>()
-
-class FileSizeThrottledError extends CodedError {
-  constructor() {
-    super('throttled')
-  }
-}
 
 function sizeEntries(): Map<string, SizeEntry> {
   if (!fileSizeCache) {
@@ -223,10 +213,7 @@ function sizeEntries(): Map<string, SizeEntry> {
       ? saved.filter((entry) => Array.isArray(entry) && typeof entry[0] === 'string' && !!entry[1] && typeof entry[1] === 'object')
       : []
     fileSizeCache = new Map(valid)
-    if (!quitHooked) {
-      quitHooked = true
-      app.on('will-quit', flushFileSizes)
-    }
+    app.on('will-quit', flushFileSizes)
   }
   return fileSizeCache
 }
@@ -250,14 +237,6 @@ function persistFileSizes(): void {
   sizePersistTimer = setTimeout(flushFileSizes, FILE_SIZE_PERSIST_DELAY_MS)
 }
 
-function startFileSizeCooldown(retryAfterSeconds: number): void {
-  sizeCooldownMs =
-    retryAfterSeconds > 0
-      ? Math.min(retryAfterSeconds * 1000, FILE_SIZE_COOLDOWN_MAX_MS)
-      : Math.min(sizeCooldownMs ? sizeCooldownMs * 2 : FILE_SIZE_COOLDOWN_BASE_MS, FILE_SIZE_COOLDOWN_MAX_MS)
-  sizeCooldownUntil = Date.now() + sizeCooldownMs
-}
-
 async function fetchFileSizesBatch(items: WorkshopItem[]): Promise<void> {
   if (items.length === 0) return
   const body = new URLSearchParams({ itemcount: String(items.length) })
@@ -268,10 +247,7 @@ async function fetchFileSizesBatch(items: WorkshopItem[]): Promise<void> {
     body,
     signal: AbortSignal.timeout(FILE_SIZE_TIMEOUT_MS)
   })
-  if (res.status === 429) {
-    startFileSizeCooldown(Number(res.headers.get('retry-after')))
-    throw new FileSizeThrottledError()
-  }
+  sizeCooldown.refuseThrottled(res)
   if (!res.ok) throw new Error(`file sizes: HTTP ${res.status}`)
   const data = (await res.json()) as { response?: { publishedfiledetails?: ({ publishedfileid?: string; file_size?: string | number | null } | null)[] } } | null
   const details = data?.response?.publishedfiledetails ?? []
@@ -286,7 +262,7 @@ async function fetchFileSizesBatch(items: WorkshopItem[]): Promise<void> {
     }
   }
   for (const id of updated.keys()) if (!answered.has(id)) sizeFailedAt.set(id, Date.now())
-  sizeCooldownMs = 0
+  sizeCooldown.succeeded()
   persistFileSizes()
 }
 
@@ -311,8 +287,8 @@ async function fetchMissingSizes(uncached: WorkshopItem[]): Promise<void> {
     try {
       await fetchFileSizesBatch(batch)
     } catch (err) {
-      if (err instanceof FileSizeThrottledError) {
-        console.warn(`[Workshop] File size lookups are rate limited, pausing for ${Math.round(sizeCooldownMs / 1000)}s`)
+      if (err instanceof ThrottledError) {
+        console.warn(`[Workshop] File size lookups are rate limited, pausing for ${sizeCooldown.seconds}s`)
       } else {
         console.warn('[Workshop] Failed to fetch file sizes:', err)
         for (const item of batch) sizeFailedAt.set(item.publishedFileId, Date.now())
@@ -324,9 +300,8 @@ async function fetchMissingSizes(uncached: WorkshopItem[]): Promise<void> {
 
 async function attachFileSizes(items: WorkshopItem[]): Promise<void> {
   const cache = sizeEntries()
-  const now = Date.now()
-  const uncached = itemsNeedingSize(items, cache, now)
-  if (uncached.length > 0 && now >= sizeCooldownUntil) await fetchMissingSizes(uncached)
+  const uncached = itemsNeedingSize(items, cache, Date.now())
+  if (uncached.length > 0 && !sizeCooldown.active) await fetchMissingSizes(uncached)
   for (const item of items) {
     const known = cache.get(item.publishedFileId)
     if (known) item.fileSize = known.size
@@ -344,7 +319,6 @@ function transformItem(
     previewUrl: item.previewUrl ?? '',
     creatorSteamId: item.owner.steamId64.toString(),
     tags: item.tags ?? [],
-    timeCreated: item.timeCreated,
     timeUpdated: item.timeUpdated,
     subscriptions: Number(item.statistics?.numSubscriptions ?? 0),
     upvotes: item.numUpvotes,

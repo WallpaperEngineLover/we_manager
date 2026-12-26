@@ -1,32 +1,38 @@
 import type { Playlist, ScreenTarget, WallpaperMeta } from '@shared/types'
 import type { ScheduledMode } from '@shared/playlistSchedule'
+import { activeDayNight, dayNightItems, isNightItem } from '@shared/dayNight'
 import { trimmedVideoLength, videoSegmentsOf } from '@shared/videoTrim'
-import { needsFreshLaunch } from '@shared/compat'
 import { getPlaylist } from './playlist.service'
-import { getWallpaper, updateWallpaper } from './library.service'
+import { countApplied, getWallpaper } from './library.service'
 import { showWallpaper } from './display.service'
 import { ALL_SCREENS } from './lwe-args'
-import { isAnimatedWallpaper } from './wallpaper.service'
+import { isAnimatedWallpaper, lweOptionsFor } from './wallpaper.service'
 import { prepareLweWallpaper } from './lwe-hotswap'
+import { playedMs } from './lwe-instances'
 import {
   anyPlayableIn,
   buildOrder,
   clockIndex,
+  clockIndexNow,
   clockMode,
   findItem,
+  playlistNight,
   itemVolume,
   known,
   rotationFilter,
   wallpaperAt,
   wasPlayable
 } from './playlist-order'
-import { findWallpaperVideoFile, getVideoDurationSec } from '../utils/video'
+import { refreshDesktopTheme } from '../utils/platform'
+import { wallpaperVideoDuration } from '../utils/video'
 import {
   controls,
   players,
   assignedId,
   clearTimer,
+  emitItemShowing,
   emitUpcoming,
+  engineLost,
   isFollowingServer,
   emitState,
   owns,
@@ -34,12 +40,15 @@ import {
   type Player
 } from './playlist-player-state'
 
+function transitionOf({ settings }: Playlist): Pick<Playlist['settings'], 'transition' | 'transitionDuration'> {
+  return { transition: settings.transition, transitionDuration: settings.transitionDuration }
+}
+
 async function showItem(player: Player, playlist: Playlist, wallpaper: WallpaperMeta): Promise<boolean> {
   try {
     await showWallpaper(wallpaper, player.state.screen, {
       volume: itemVolume(playlist, findItem(playlist, wallpaper.id)),
-      transition: playlist.settings.transition,
-      transitionDuration: playlist.settings.transitionDuration,
+      ...transitionOf(playlist),
       dependencyPrompt: 'once'
     })
     return true
@@ -50,15 +59,11 @@ async function showItem(player: Player, playlist: Playlist, wallpaper: Wallpaper
 }
 
 function markShown(player: Player, wallpaper: WallpaperMeta): void {
-  updateWallpaper(wallpaper.id, {
-    appliedCount: (wallpaper.appliedCount ?? 0) + 1,
-    lastAppliedAt: Date.now()
-  })
+  countApplied(wallpaper.id)
   player.state.currentItemId = wallpaper.id
   player.lastShown = wallpaper.id
 }
 
-/** Which items of this order the player shows in turn: in rotation, and known to play when any one is */
 function eligibleItems(playlist: Playlist, order: string[]): (id: string) => boolean {
   const inRotation = rotationFilter(playlist, order)
   const anyPlayable = anyPlayableIn(order, inRotation)
@@ -86,6 +91,8 @@ export async function applyCurrent(player: Player, playlist: Playlist, mine: num
       if (!wallpaper) continue
       if (wallpaper.id !== picked && !eligible(wallpaper.id)) continue
 
+      player.showingId = wallpaper.id
+      emitItemShowing()
       const shown = await showItem(player, playlist, wallpaper)
       // stepping on after a failure would move the position of whatever overtook this apply
       if (stale()) return false
@@ -121,23 +128,20 @@ export async function showCurrent(player: Player, playlist: Playlist, picked?: s
 // a longer delay overflows and fires at once
 const MAX_TIMER_MS = 2 ** 31 - 1
 
-// covers engine startup/hotswap time
-const VIDEO_END_GRACE_SEC = 2
-
 async function getVideoLengthSec(wallpaperId: string): Promise<number | undefined> {
   const wallpaper = getWallpaper(wallpaperId)
   if (wallpaper?.type !== 'video' || !wallpaper.localPath) return undefined
-  const videoFile = findWallpaperVideoFile(wallpaper.localPath, wallpaper.file)
-  const duration = videoFile ? await getVideoDurationSec(videoFile) : undefined
-  return duration === undefined ? undefined : trimmedVideoLength(duration, videoSegmentsOf(wallpaper))
+  const duration = await wallpaperVideoDuration(wallpaper.localPath, wallpaper.file)
+  return duration === undefined ? undefined : trimmedVideoLength(duration, videoSegmentsOf(wallpaper)) / (wallpaper.playbackSpeed ?? 1)
 }
 
 /** The order advance() starts the next round with: drawn once, so a look ahead and the round itself agree */
 function nextRound(player: Player, playlist: Playlist): string[] {
   const kept = player.nextOrder
-  if (kept?.playlistId === playlist.id && kept.updatedAt === playlist.updatedAt) return kept.order
-  const order = buildOrder(playlist)
-  player.nextOrder = { playlistId: playlist.id, updatedAt: playlist.updatedAt, order }
+  const night = playlistNight(playlist)
+  if (kept?.playlistId === playlist.id && kept.updatedAt === playlist.updatedAt && kept.night === night) return kept.order
+  const order = buildOrder(playlist, night)
+  player.nextOrder = { playlistId: playlist.id, updatedAt: playlist.updatedAt, night, order }
   return order
 }
 
@@ -150,12 +154,11 @@ function upcomingItemId(player: Player, playlist: Playlist): string | undefined 
   return ahead.find((id) => getWallpaper(id) !== null && eligible(id))
 }
 
-export function prepareItem(wallpaperId: string, screens?: ScreenTarget[]): void {
+function prepareItem(wallpaperId: string, screens: ScreenTarget[], playlist: Playlist): void {
   const wallpaper = getWallpaper(wallpaperId)
   if (!wallpaper?.localPath || !isAnimatedWallpaper(wallpaper)) return
-  // these always get a fresh engine, a build made ahead in the current one would be thrown away
-  if (wallpaper.customArgs?.trim() || needsFreshLaunch(wallpaper.compat)) return
-  prepareLweWallpaper(wallpaper.localPath, screens).catch((error: unknown) => console.warn('[Playlist] could not prepare the next item:', error))
+  prepareLweWallpaper(wallpaper.localPath, screens.includes(ALL_SCREENS) ? undefined : screens, () => lweOptionsFor(wallpaper, transitionOf(playlist)))
+    .catch((error: unknown) => console.warn('[Playlist] could not prepare the next item:', error))
 }
 
 // only the screens this playlist still plays on, a screen the user put something else on keeps its engine idle
@@ -163,8 +166,9 @@ export function prepareFollowedItem(playlistId: string, wallpaperId: string): vo
   const screens = [...players.values()]
     .filter((p) => p.state.playlistId === playlistId && p.state.isPlaying && p.hold !== 'released')
     .map((p) => p.state.screen)
-  if (screens.length === 0) return
-  prepareItem(wallpaperId, screens.includes(ALL_SCREENS) ? undefined : screens)
+  const playlist = getPlaylist(playlistId)
+  if (!playlist || screens.length === 0) return
+  prepareItem(wallpaperId, screens, playlist)
 }
 
 // the next item is known as soon as this one shows: its engine build goes ahead of the switch (and LAN clients hear of it)
@@ -174,14 +178,121 @@ function noteUpcoming(player: Player, playlist: Playlist): void {
   const itemId = upcomingItemId(player, playlist)
   if (!itemId) return
   emitUpcoming({ screen, itemId })
-  prepareItem(itemId, screen === ALL_SCREENS ? undefined : [screen])
+  prepareItem(itemId, [screen], playlist)
+}
+
+// an item marked while the playlist plays changes lists, the order drawn before still has both
+export function holdsBothLists(player: Player, playlist: Playlist): boolean {
+  if (!activeDayNight(playlist.settings)) return false
+  const order = new Set(player.state.order)
+  return new Set(playlist.items.filter((item) => order.has(item.wallpaperId)).map(isNightItem)).size > 1
+}
+
+// switched on or marked while playing: an item of the list that is up stays, any other one goes at the next look
+function joinDayNight(player: Player, playlist: Playlist, night: boolean): void {
+  const order = buildOrder(playlist, night)
+  const at = order.indexOf(player.state.order[player.state.currentIndex])
+  player.night = at === -1 ? undefined : night
+  if (at === -1) return
+  player.state.order = order
+  player.state.currentIndex = at
+}
+
+// Wallpaper Engine 2.9 looks again whenever the local minute changes and starts the other list at its first item
+function watchDayNight(player: Player, playlist: Playlist): void {
+  const night = playlistNight(playlist)
+  if (night === undefined) {
+    player.night = undefined
+    return
+  }
+  if (player.night === undefined || holdsBothLists(player, playlist)) joinDayNight(player, playlist, night)
+  const nextMinute = 60_000 - (Date.now() % 60_000) + 50
+  player.dayNightTimer = setTimeout(() => {
+    void followDayNight(player, playlist.id)
+  }, nextMinute)
+}
+
+async function followDayNight(player: Player, playlistId: string): Promise<void> {
+  const settings = getPlaylist(playlistId)?.settings
+  if (settings && activeDayNight(settings)?.source === 'theme') {
+    const token = player.scheduleToken
+    await refreshDesktopTheme()
+    // whatever rescheduled the player meanwhile has its own look at the clock running
+    if (token !== player.scheduleToken) return
+  }
+  if (players.get(player.state.screen) !== player || !player.state.isPlaying || isFollowingServer()) return
+  const current = getPlaylist(playlistId)
+  if (!current || player.state.playlistId !== playlistId) return
+  const night = playlistNight(current)
+  if (night !== undefined && night !== player.night && !player.applying) {
+    const startsOver = player.night === undefined || current.items.some((item) => isNightItem(item) === night)
+    player.night = night
+    if (startsOver) {
+      player.state.order = buildOrder(current, night)
+      player.state.currentIndex = 0
+      await showCurrent(player, current)
+      return
+    }
+  }
+  watchDayNight(player, current)
+}
+
+// Wallpaper Engine leaves a list of one item looping, loading it again would only restart it. The same goes for the only
+// one left to show, when the others crash or are no favorites
+function onlyItemUp(player: Player, playlist: Playlist, wallpaperId: string | undefined): boolean {
+  if (!owns(player) || player.lastShown !== wallpaperId) return false
+  const night = playlistNight(playlist)
+  const list = (night === undefined ? playlist.items : dayNightItems(playlist.items, night)).map((item) => item.wallpaperId)
+  const eligible = eligibleItems(playlist, list)
+  const left = list.filter((id) => getWallpaper(id) !== null && eligible(id))
+  return left.length === 1 && left[0] === wallpaperId
+}
+
+// an engine that ends without a crash (killed, or one of an earlier run) is reported to nobody, and no other item follows
+function watchOnlyItem(player: Player, playlist: Playlist, sec: number): void {
+  // no kind of schedule: any edit of the playlist is looked at anew
+  player.scheduledMode = null
+  player.timer = setTimeout(() => {
+    if (owns(player) && !engineLost(player)) scheduleNext(player, playlist)
+    else void advance(player)
+  }, Math.min(sec * 1000, MAX_TIMER_MS))
+}
+
+export function scheduleKind(playlist: Playlist): string {
+  const mode = playlist.settings.mode ?? 'timer'
+  return [mode, activeDayNight(playlist.settings) && 'by day and night', playlist.settings.finishVideos && 'finishing videos'].filter(Boolean).join(' ')
+}
+
+const VIDEO_END_SLACK_MS = 100
+
+/** Like Wallpaper Engine a video plays to its end once and the duration does not count, one already looping ends its round */
+function waitForVideoEnd(player: Player, wallpaperId: string, lengthMs: number): void {
+  const armedAt = Date.now()
+  const localPath = getWallpaper(wallpaperId)?.localPath
+  const played = (): number => (localPath ? playedMs(localPath, player.state.screen) : null) ?? Date.now() - armedAt
+  let last = played()
+  let end = (Math.floor(last / lengthMs) + 1) * lengthMs
+
+  const wait = (): void => {
+    player.timer = setTimeout(() => {
+      const now = played()
+      // an engine that was started again plays it from the start
+      if (now < last) end = lengthMs
+      last = now
+      // a paused or slowly loading video is not there yet
+      if (end - now > VIDEO_END_SLACK_MS) wait()
+      else void advance(player)
+    }, Math.min(Math.max(end - last, VIDEO_END_SLACK_MS), MAX_TIMER_MS))
+  }
+  wait()
 }
 
 export function scheduleNext(player: Player, stale: Playlist): void {
   clearTimer(player)
   if (!player.state.isPlaying || isFollowingServer()) return
   const playlist = getPlaylist(stale.id) ?? stale
-  player.scheduledMode = playlist.settings.mode ?? 'timer'
+  player.scheduledMode = scheduleKind(playlist)
+  watchDayNight(player, playlist)
 
   const mode = clockMode(playlist)
   if (mode) {
@@ -196,7 +307,11 @@ export function scheduleNext(player: Player, stale: Playlist): void {
 
   const wallpaperId = player.state.order[player.state.currentIndex]
   const item = wallpaperId ? findItem(playlist, wallpaperId) : undefined
-  const durationSec = item?.durationSec ?? playlist.settings.defaultDurationSec
+  const durationSec = Math.max(1, item?.durationSec ?? playlist.settings.defaultDurationSec)
+  if (onlyItemUp(player, playlist, wallpaperId)) {
+    watchOnlyItem(player, playlist, durationSec)
+    return
+  }
   const token = player.scheduleToken
 
   const arm = (sec: number): void => {
@@ -206,18 +321,17 @@ export function scheduleNext(player: Player, stale: Playlist): void {
     noteUpcoming(player, playlist)
   }
 
-  if (!playlist.settings.finishVideos || !wallpaperId) {
+  if (!playlist.settings.finishVideos || !wallpaperId || (player.state.order.length < 2 && !owns(player))) {
     arm(durationSec)
     return
   }
 
   void getVideoLengthSec(wallpaperId).then((videoSec) => {
     if (token !== player.scheduleToken) return
-    if (videoSec !== undefined && videoSec > durationSec) {
-      arm(videoSec + VIDEO_END_GRACE_SEC)
-    } else {
-      arm(durationSec)
-    }
+    if (videoSec) {
+      waitForVideoEnd(player, wallpaperId, videoSec * 1000)
+      noteUpcoming(player, playlist)
+    } else arm(durationSec)
   })
 }
 
@@ -291,8 +405,7 @@ export function noteClockApply(player: Player, playlist: Playlist, target: numbe
 
 /** A manual pick holds until the clock moves on from where it is now */
 export function holdClock(player: Player, playlist: Playlist): void {
-  const mode = clockMode(playlist)
-  player.clockItem = mode ? clockIndex(playlist, mode) : null
+  player.clockItem = clockIndexNow(playlist)
   player.clockWallpaper = player.clockItem === null ? null : wallpaperAt(playlist, player.clockItem)
   player.clockFellBack = null
 }
@@ -309,6 +422,8 @@ export async function advance(player: Player): Promise<void> {
   if (player.state.currentIndex >= player.state.order.length) {
     player.state.order = nextRound(player, playlist)
     player.state.currentIndex = 0
+    // this round is already the list that is up, the look at the clock must not start it again
+    player.night = player.nextOrder?.night
     player.nextOrder = null
   }
 

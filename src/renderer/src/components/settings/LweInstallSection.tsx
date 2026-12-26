@@ -6,6 +6,7 @@ import LweKillSection from './LweKillSection'
 import { LweEditorBlock, LweInstalledStatus, LweProgressLine, installButtonLabel } from './LweInstallParts'
 import LweSourceBuild from './LweSourceBuild'
 import type { LweSettings } from './useLweSettings'
+import { SectionTitle } from './SettingsCard'
 
 interface Props {
   lwe: LweSettings
@@ -39,12 +40,7 @@ export default function LweInstallSection({ lwe }: Props) {
 
   return (
     <div>
-      <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">
-        linux-wallpaperengine
-      </label>
-      <p className="mt-1 text-xs text-gray-600">
-        {t('settings.lweHint')}
-      </p>
+      <SectionTitle title="linux-wallpaperengine" hint={t('settings.lweHint')} />
 
       {lweStatus === null ? (
         <p className="mt-3 text-xs text-gray-500">{t('settings.checking')}</p>

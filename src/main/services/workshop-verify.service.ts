@@ -5,9 +5,10 @@ import * as library from './library.service'
 import * as steam from './steam.service'
 import { getSteamIdentity } from './config.service'
 import { findFolderProblem } from './backup.service'
-import { forEachLimit } from '../utils/concurrency'
+import { forEachLimit, withTimeout } from '../utils/concurrency'
 import { exists } from '../utils/fsutil'
 import { getWorkshopPath } from '../utils/paths'
+import { presetDependency } from '../utils/projectJson'
 import { removeWallpaperDir, replaceWallpaperDir } from '../utils/workshopLockState'
 
 // the workshop folder is often on a HDD
@@ -17,11 +18,6 @@ const VERIFY_CONCURRENCY = 4
   problem: VerifyProblem | null
   detail?: string
   busy?: boolean
-}
-
-export function presetDependency(pj: { dependency?: string | number }): string | null {
-  const id = pj.dependency == null ? '' : String(pj.dependency)
-  return /^\d+$/.test(id) ? id : null
 }
 
 // EItemState and install size vs the folder; a failed Steam call throws instead of reporting "not installed"
@@ -67,24 +63,10 @@ const STASH_NAME = /^\.reverify-(\d+)$/
 const STATE_CHECK_TIMEOUT_MS = 3000
 const HOST_START_TIMEOUT_MS = 15_000
 
-async function within<T>(promise: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => { reject(new Error('Steam did not answer')) }, ms)
-      })
-    ])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 async function steamIsFetching(itemId: string): Promise<boolean> {
   try {
-    await within(steam.whenHostReady(), HOST_START_TIMEOUT_MS)
-    const state = await within(steam.fetchItemState(BigInt(itemId)), STATE_CHECK_TIMEOUT_MS)
+    await withTimeout(steam.whenHostReady(), HOST_START_TIMEOUT_MS, 'Steam start')
+    const state = await withTimeout(steam.fetchItemState(BigInt(itemId)), STATE_CHECK_TIMEOUT_MS, 'Item state')
     return (state & (steam.ITEM_STATE_DOWNLOADING | steam.ITEM_STATE_DOWNLOAD_PENDING)) !== 0
   } catch {
     return false

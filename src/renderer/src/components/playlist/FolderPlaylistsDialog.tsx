@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ipcMessage } from '@shared/ipcError'
 import { leftSomethingOut, type PlaylistImportResult } from '@shared/playlistFile'
-import PromptDialog from '../common/PromptDialog'
+import PromptDialog, { PromptButton } from '../common/PromptDialog'
 import ToggleRow from '../common/ToggleRow'
 import { useToast } from '../common/Toast'
 import { useBusy } from '../../hooks/useBusy'
@@ -39,8 +39,7 @@ export default function FolderPlaylistsDialog({ onClose, onRestored }: Props) {
   if (report) return <PlaylistImportReport report={report} onClose={onClose} />
 
   return (
-    <PromptDialog titleId="folder-playlists-title" onCancel={onClose}>
-      <h3 id="folder-playlists-title" className="text-sm font-semibold text-gray-100">{t('playlist.foldersTitle')}</h3>
+    <PromptDialog title={t('playlist.foldersTitle')} onCancel={onClose}>
       <p className="mt-1 text-xs text-gray-500">{t('playlist.foldersIntro')}</p>
       <ul className="mt-3 max-h-48 overflow-y-auto text-sm text-gray-200">
         {folders.map((f) => (
@@ -56,18 +55,18 @@ export default function FolderPlaylistsDialog({ onClose, onRestored }: Props) {
         <span className="text-xs text-gray-400">{t('playlist.foldersDelete')}</span>
       </ToggleRow>
       <div className="mt-4 flex justify-end gap-2">
-        <button type="button" onClick={onClose} className="rounded-lg px-3 py-1.5 text-sm text-gray-300 hover:bg-fg/5">
+        <PromptButton onClick={onClose}>
           {t('common.cancel')}
-        </button>
-        <button
-          type="button"
+        </PromptButton>
+        <PromptButton
+          primary
           autoFocus
           disabled={busy}
           onClick={() => void restore()}
-          className="rounded-lg bg-accent-600 px-3 py-1.5 text-sm text-white hover:bg-accent-500 disabled:opacity-50"
+          className="disabled:opacity-50"
         >
           {t('playlist.foldersConfirm')}
-        </button>
+        </PromptButton>
       </div>
     </PromptDialog>
   )

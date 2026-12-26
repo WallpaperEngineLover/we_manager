@@ -5,6 +5,7 @@ import type { ExtraLibrary } from '@shared/types'
 import { useConfig } from '../../hooks/queries'
 import { t } from '../../i18n'
 import { blurOnEnter } from '../../utils/dom'
+import { SectionTitle } from './SettingsCard'
 
 function folderName(p: string): string {
   return p.split('/').filter(Boolean).pop() ?? p
@@ -57,12 +58,7 @@ export default function LibraryFoldersSettings() {
 
   return (
     <div>
-      <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">
-        {t('folders.title')}
-      </label>
-      <p className="mt-1 text-xs text-gray-600">
-        {t('folders.description')}
-      </p>
+      <SectionTitle title={t('folders.title')} hint={t('folders.description')} />
       {libraries.length > 0 && (
         <ul className="mt-2 space-y-1">
           {libraries.map((l) => (

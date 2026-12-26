@@ -27,5 +27,6 @@ export function useNewWallpaperQueue() {
     window.addEventListener(EVENT, add)
     return () => { window.removeEventListener(EVENT, add) }
   }, [])
-  return { queue, next: () => { setQueue((prev) => prev.slice(1)) } }
+  const drop = (files: QueuedFile[]): void => { setQueue((prev) => prev.filter((file) => !files.includes(file))) }
+  return { queue, next: () => { setQueue((prev) => prev.slice(1)) }, drop }
 }

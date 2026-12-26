@@ -3,7 +3,7 @@ import type { LibraryFilters } from '@shared/types'
 import PreviewSizeToggle from '../common/PreviewSizeToggle'
 import { pickNewWallpapers } from '../create/newWallpaperQueue'
 import { FiltersToggle, PageSizeSelect, PanelToggle, ResetFiltersButton, SearchInput, ToolbarButton } from '../common/GridControls'
-import { DEFAULT_STATE, type LibraryFilterControls } from './libraryFilters'
+import type { LibraryFilterControls } from './libraryFilters'
 import type { LibraryJobs } from './useLibraryJobs'
 import type { PreviewSize } from '../../hooks/usePreviewSize'
 import { usePersistentState } from '../../hooks/usePersistentState'
@@ -36,7 +36,7 @@ export default function LibraryToolbar({
   setPreviewSize,
   isBackupConfigured
 }: Props) {
-  const { search, setSearch, sort, setSort, setFilterState, activeCount, videoOnly, sortBy } = controls
+  const { search, setSearch, sort, setSort, resetFilters, activeCount, videoOnly, sortBy } = controls
   const [showActions, setShowActions] = usePersistentState('we-library-show-actions', false, (stored) => stored === true)
   const { runningTasks, handleScan, handleScanBackups, handleCheckUnavailable, handleVerifyFiles } = jobs
 
@@ -76,7 +76,7 @@ export default function LibraryToolbar({
           className="rounded-lg bg-card px-3 py-2 text-sm text-gray-200 outline-none focus:ring-1 focus:ring-accent-500"
         />
         <PreviewSizeToggle value={previewSize} onChange={setPreviewSize} />
-        {activeCount > 0 && <ResetFiltersButton onClick={() => { setFilterState(DEFAULT_STATE) }} />}
+        {activeCount > 0 && <ResetFiltersButton onClick={resetFilters} />}
         <button
           onClick={() => { setShowActions((v) => !v) }}
           title={showActions ? t('library.actionsHide') : t('library.actionsShow')}

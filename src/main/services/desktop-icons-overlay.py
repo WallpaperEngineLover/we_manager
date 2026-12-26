@@ -10,7 +10,10 @@ Launch with: LD_PRELOAD=<libgtk4-layer-shell.so.0> GDK_BACKEND=wayland python3 t
 A connector GDK does not name (HDMI-1 against HDMI-A-1) is matched by the output's position and size from kscreen-doctor.
 Exit codes: 2 a Python module or typelib is missing, 3 no layer-shell, 4 no monitor, 5 monitors plugged or unplugged
 (the caller starts the overlays again, one per monitor)
-The overlay quits by itself when its parent process goes away (we_manager crashed or was killed)
+When we_manager goes away (quit, crash, kill: the stdin pipe closes) the overlay keeps drawing as long as an engine
+still runs, the engines outlive the app (WEM_OVERLAY_AFTER_QUIT=0: it quits with the app). Monitors plugged or unplugged
+after that start it again in place (WEM_OVERLAY_ORPHANED=1), a missing monitor is waited for. A new overlay stops the one an
+earlier run left on its screen, and with WEM_OVERLAY_RUN set (we_manager started it) the ones on every other screen too
 """
 
 import configparser
@@ -18,8 +21,10 @@ import json
 import locale
 import math
 import os
+import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -50,11 +55,110 @@ RETRY_LIMIT = 5
 ACTIVE_POLL_MS = 16
 ACTIVE_QUIET_TICKS = 90
 DEBUG = os.environ.get('WEM_OVERLAY_DEBUG') == '1'
+AFTER_QUIT = os.environ.get('WEM_OVERLAY_AFTER_QUIT') != '0'
+RUN = os.environ.get('WEM_OVERLAY_RUN', '')
+ORPHANED = os.environ.get('WEM_OVERLAY_ORPHANED') == '1'
+PID_FILE_PREFIX = 'we-manager-desktop-icons-'
+ENGINE_COMMAND = re.compile(r'^((/[^ ]*/)?(ba|da)?sh )?(/[^ ]*/)?linux-wallpaperengine(\.bin)?( |$)')
 
 
 def trace(*parts):
     if DEBUG:
-        print('[overlay]', *parts, file=sys.stderr, flush=True)
+        try:
+            print('[overlay]', *parts, file=sys.stderr, flush=True)
+        except OSError:
+            pass
+
+
+def is_engine(pid):
+    """An engine of this user, same rule as we_manager's isLweCommandLine: the program itself is
+    linux-wallpaperengine[.bin], maybe through a shell"""
+    try:
+        if os.stat(f'/proc/{pid}').st_uid != os.getuid():
+            return False
+        with open(f'/proc/{pid}/cmdline', 'rb') as f:
+            raw = f.read()
+    except OSError:
+        return False
+    return bool(ENGINE_COMMAND.match(raw.rstrip(b'\0').replace(b'\0', b' ').decode('utf-8', 'replace')))
+
+
+last_engine = None
+
+
+def engine_running():
+    global last_engine
+    if last_engine is None or not is_engine(last_engine):
+        last_engine = next((pid for pid in os.listdir('/proc') if pid.isdigit() and is_engine(pid)), None)
+    return last_engine is not None
+
+
+def pid_file(connector):
+    runtime = os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}'
+    name = re.sub(r'[^A-Za-z0-9_.-]', '_', connector or 'default')
+    return os.path.join(runtime, f'{PID_FILE_PREFIX}{name}.pid')
+
+
+def overlay_of(path):
+    """The overlay a pid file names and the we_manager run that started it, None when it is gone"""
+    try:
+        with open(path) as f:
+            pid, _, run = f.read().strip().partition(' ')
+        pid = int(pid)
+        with open(f'/proc/{pid}/cmdline', 'rb') as f:
+            if pid != os.getpid() and b'desktop-icons-overlay' in f.read():
+                return pid, run
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def take_over_screen(path):
+    """Stops what an earlier we_manager run left drawing: the overlay of this screen, and for an overlay we_manager
+    started the ones on every other screen too (this run may have none for them). Notes this one"""
+    folder = os.path.dirname(path)
+    try:
+        names = [name for name in os.listdir(folder) if name.startswith(PID_FILE_PREFIX) and name.endswith('.pid')]
+    except OSError:
+        names = []
+    for name in names:
+        other = os.path.join(folder, name)
+        found = overlay_of(other)
+        # one of this run is left alone, also when it took the pid of an overlay that died without its cleanup
+        if found and not (RUN and found[1] == RUN) and (other == path or RUN):
+            try:
+                os.kill(found[0], signal.SIGTERM)
+            except OSError:
+                pass
+    try:
+        with open(path + '.tmp', 'w') as f:
+            f.write(f'{os.getpid()} {RUN}')
+        os.replace(path + '.tmp', path)
+    except OSError:
+        pass
+
+
+def release_screen(path):
+    try:
+        with open(path) as f:
+            if f.read().strip().partition(' ')[0] == str(os.getpid()):
+                os.remove(path)
+    except OSError:
+        pass
+
+
+def start_again():
+    """Left drawing after we_manager quit, nobody else starts it again: the same process with the same arguments"""
+    os.environ['WEM_OVERLAY_ORPHANED'] = '1'
+    os.execv(sys.executable, [sys.executable, *sys.argv])
+
+
+def wait_for_monitor(display):
+    """Its monitor went away after we_manager quit: waits for the monitors to change while an engine runs"""
+    loop = GLib.MainLoop()
+    display.get_monitors().connect('items-changed', lambda *_: GLib.timeout_add(3000, start_again))
+    GLib.timeout_add_seconds(1, lambda: engine_running() or loop.quit())
+    loop.run()
 
 
 def read_config(path):
@@ -235,10 +339,26 @@ def widget_entry(local_path, url):
     return {'file': name, 'label': label or name or url, 'icon': icons, 'dir': bool(path) and os.path.isdir(path)}
 
 
+def config_list(raw):
+    """The entries of a KConfig list: the file escapes backslashes, and commas inside an entry have one before them"""
+    escapes = {'s': ' ', 't': '\t', 'n': '\n', 'r': '\r'}
+    text = re.sub(r'\\(.)', lambda m: escapes.get(m[1], m[1]), raw)
+    entries = ['']
+    characters = iter(text)
+    for c in characters:
+        if c == '\\':
+            entries[-1] += next(characters, '')
+        elif c == ',':
+            entries.append('')
+        else:
+            entries[-1] += c
+    return entries
+
+
 def screen_mapping(cp):
     """Which screen shows which file of the desktop folder: desktop:/<name>,<screen>,<activity> triples"""
     raw = cp.get('ScreenMapping', 'screenMapping', fallback='') if cp.has_section('ScreenMapping') else ''
-    parts = raw.split(',')
+    parts = config_list(raw)
     mapping = {}
     for i in range(0, len(parts) - 2, 3):
         name = parts[i]
@@ -354,15 +474,20 @@ def read_entries(directory, dirs_first, descending, entry_names):
     return entries
 
 
+def whole_number(general, key, default):
+    text = str(general.get(key, default))
+    return int(text) if text.isdigit() else default
+
+
 class Metrics:
     """Cell size of Folder View's icon grid (FolderView.qml, gridView.cellWidth/cellHeight)"""
 
     def __init__(self, general, font_px, view_w, view_h):
-        size_idx = int(general.get('iconSize', 3)) if str(general.get('iconSize', 3)).isdigit() else 3
+        size_idx = whole_number(general, 'iconSize', 3)
         self.icon = ICON_SIZES[size_idx] if 0 <= size_idx < len(ICON_SIZES) else 64
         grid_unit = font_px
-        label_width = int(general.get('labelWidth', 1)) if str(general.get('labelWidth', 1)).isdigit() else 1
-        text_lines = int(general.get('textLines', 2)) if str(general.get('textLines', 2)).isdigit() else 2
+        label_width = whole_number(general, 'labelWidth', 1)
+        text_lines = whole_number(general, 'textLines', 2)
         cell_w = max(self.icon + 2 * grid_unit + 2 * SMALL_SPACING, SMALL_ICON * (label_width * 2 + 4))
         cell_h = self.icon + grid_unit * text_lines + SMALL_SPACING * 3
         self.cell_w = cell_w + self._extra(cell_w, view_w)
@@ -436,7 +561,7 @@ def place(entries, saved, general, m, view_w, view_h):
             cursor += 1
         cells[e['file']] = cell_at(cursor)
         taken.add(cell_at(cursor))
-    return cells, right, per_row
+    return cells, right
 
 
 def same_output(a, b):
@@ -529,6 +654,8 @@ def choose_monitor(display, connector):
         index = pick_monitor_index(listed, connector, kscreen_outputs())
     if index is None:
         print(f'no monitor {connector} (have {", ".join(name or "?" for name, _rect in listed) or "none"})', file=sys.stderr)
+        if ORPHANED:
+            wait_for_monitor(display)
         sys.exit(4)
     return monitors, index
 
@@ -594,6 +721,7 @@ class Overlay:
         self.window = None
         self.app = None
         self.parent = os.getppid()
+        self.orphaned = ORPHANED
 
     def font_height_px(self):
         layout = Pango.Layout.new(self.window.get_pango_context())
@@ -661,7 +789,7 @@ class Overlay:
             trace('screen mapping', mapping)
             entries = split_between_screens(entries, mapping, containment, cp, live)
             trace('kept for this screen', [e['file'] for e in entries])
-        cells, right, _per_row = place(entries, saved, general, m, view_w, view_h)
+        cells, right = place(entries, saved, general, m, view_w, view_h)
         theme = Gtk.IconTheme.get_for_display(self.display)
 
         self.draw_entries(entries, cells, right, m, view_w, pad_left, pad_top, theme)
@@ -672,7 +800,7 @@ class Overlay:
             self.retries = 0
         self.draw_widgets(widgets, m, theme)
         if self.widgets:
-            self.arm_follow(ACTIVE_POLL_MS if self.quiet <= ACTIVE_QUIET_TICKS else IDLE_POLL_MS)
+            self.follow_on()
         return False
 
     def draw_entries(self, entries, cells, right, m, view_w, pad_left, pad_top, theme):
@@ -727,6 +855,9 @@ class Overlay:
             GLib.source_remove(self.poll)
         self.poll = GLib.timeout_add(ms, self.follow_widgets)
 
+    def follow_on(self):
+        self.arm_follow(ACTIVE_POLL_MS if self.quiet <= ACTIVE_QUIET_TICKS else IDLE_POLL_MS)
+
     def follow_widgets(self):
         """Plasma's widget geometry is live while one is dragged but its config file is only rewritten after the drop:
         asks for it every 150 ms, every 16 ms while something moves, and moves the drawn icons along"""
@@ -753,7 +884,7 @@ class Overlay:
                 self.layer.move(item['node'], max(0, x), max(0, y))
                 self.quiet = 0
         self.quiet += 1
-        self.arm_follow(ACTIVE_POLL_MS if self.quiet <= ACTIVE_QUIET_TICKS else IDLE_POLL_MS)
+        self.follow_on()
         return False
 
     def on_config_changed(self, _monitor, changed, *_):
@@ -762,8 +893,22 @@ class Overlay:
             self.arm_follow(ACTIVE_POLL_MS)
         self.schedule_rebuild()
 
+    def on_parent_gone(self, *_):
+        if not self.orphaned:
+            self.orphaned = True
+            trace('we_manager is gone, drawing on while an engine runs')
+            try:
+                devnull = os.open(os.devnull, os.O_WRONLY)
+                os.dup2(devnull, 2)
+                os.close(devnull)
+            except OSError:
+                pass
+        return False
+
     def watch_parent(self):
         if os.getppid() != self.parent:
+            self.on_parent_gone()
+        if self.orphaned and (not AFTER_QUIT or not engine_running()):
             self.app.quit()
             return False
         return True
@@ -846,11 +991,20 @@ class Overlay:
 
     def run(self):
         GLib.timeout_add_seconds(1, self.watch_parent)
+        try:
+            mode = os.fstat(0).st_mode
+            piped = stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode)
+        except OSError:
+            piped = False
+        if piped:
+            GLib.io_add_watch(0, GLib.PRIORITY_DEFAULT, GLib.IOCondition.HUP | GLib.IOCondition.ERR, self.on_parent_gone)
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: self.app.quit() or False)
         self.app = Gtk.Application(application_id=f'com.wemanager.desktop-icons-overlay.screen{self.index}',
                                    flags=Gio.ApplicationFlags.NON_UNIQUE)
         self.app.connect('activate', self.on_activate)
         self.app.run(None)
+        if self.orphaned and AFTER_QUIT and self.exit == EXIT_MONITORS_CHANGED:
+            start_again()
         sys.exit(self.exit)
 
 
@@ -868,7 +1022,12 @@ def main():
         Gtk.Settings.get_for_display(display).set_property('gtk-icon-theme-name', theme)
 
     monitors, index = choose_monitor(display, connector)
-    Overlay(index, monitors.get_item(index), monitors, display, read_font()).run()
+    screen_pid = pid_file(connector)
+    take_over_screen(screen_pid)
+    try:
+        Overlay(index, monitors.get_item(index), monitors, display, read_font()).run()
+    finally:
+        release_screen(screen_pid)
 
 
 if __name__ == '__main__':

@@ -14,6 +14,9 @@ vi.mock('electron', () => ({
 }))
 
 vi.mock('../utils/platform', () => ({ isCommandAvailable: () => false }))
+const steam = vi.hoisted(() => ({ blocked: false }))
+vi.mock('../services/config.service', () => ({ getSteamBlocked: () => steam.blocked }))
+vi.mock('../i18n', () => ({ t: (key: string) => key }))
 
 const { registerShellHandlers } = await import('./shell.handlers')
 
@@ -50,6 +53,26 @@ describe('shell handlers', () => {
   })
 })
 
+describe('steam links while Steam is blocked', () => {
+  it('open as web pages, others not at all', async () => {
+    registerShellHandlers()
+    openExternal.mockClear()
+    await call(IpcChannels.SHELL_OPEN_EXTERNAL, 'steam://url/CommunityFilePage/42')
+    steam.blocked = true
+    await call(IpcChannels.SHELL_OPEN_EXTERNAL, 'steam://url/CommunityFilePage/42')
+    await call(IpcChannels.SHELL_OPEN_EXTERNAL, 'steam://url/SteamIDPage/7')
+    await call(IpcChannels.SHELL_OPEN_EXTERNAL, 'steam://url/CommunityFilePage/43/')
+    expect(await call(IpcChannels.SHELL_OPEN_EXTERNAL, 'steam://run/431960')).toEqual({ ok: false, error: 'steam.blocked' })
+    steam.blocked = false
+    expect(openExternal.mock.calls.map(([url]) => url)).toEqual([
+      'steam://url/CommunityFilePage/42',
+      'https://steamcommunity.com/sharedfiles/filedetails/?id=42',
+      'https://steamcommunity.com/profiles/7',
+      'https://steamcommunity.com/sharedfiles/filedetails/?id=43'
+    ])
+  })
+})
+
 describe('opening files and folders', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sh-'))
   const other = fs.mkdtempSync(path.join(os.tmpdir(), 'sh2-'))
@@ -61,11 +84,6 @@ describe('opening files and folders', () => {
     await expect(call(IpcChannels.SHELL_OPEN_WITH_DEFAULT, path.join(dir, 'nope'))).resolves.toEqual({ ok: false, error: 'File not found' })
     openPath.mockResolvedValueOnce('no application')
     await expect(call(IpcChannels.SHELL_OPEN_WITH_DEFAULT, dir)).resolves.toEqual({ ok: false, error: 'no application' })
-  })
-
-  it('shows a folder in the file manager only when it exists', async () => {
-    await expect(Promise.resolve(call(IpcChannels.SHELL_OPEN_IN_FILE_MANAGER, dir))).resolves.toEqual({ ok: true })
-    await expect(Promise.resolve(call(IpcChannels.SHELL_OPEN_IN_FILE_MANAGER, path.join(dir, 'nope')))).resolves.toEqual({ ok: false, error: 'Path not found' })
   })
 
   it('opens one path directly, and says so when none exist', async () => {

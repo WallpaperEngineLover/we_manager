@@ -193,7 +193,6 @@ interface EncoderChoice {
   skipped: HevcEncoder[]
 }
 
-// the first candidate whose trial on the real video passes; a copy-only job needs no encoder
 async function chooseEncoder(
   current: Job,
   file: string,

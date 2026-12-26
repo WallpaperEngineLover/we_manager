@@ -14,7 +14,7 @@ const m = vi.hoisted(() => ({
   ensureDependency: vi.fn<(w: unknown, mode?: string) => Promise<void>>(() => Promise.resolve()),
   cfg: { volume: 15, defaultFps: null as number | null, recommended: false, recommendedWeb: false, flags: {} as Record<string, unknown> },
   videoFps: vi.fn<(file: string) => Promise<number | undefined>>(),
-  hyprpaper: { has: false, prefers: false },
+  hyprpaper: false,
   swww: null as string | null
 }))
 
@@ -40,8 +40,7 @@ vi.mock('./static-wallpaper.service', () => ({
   applyHyprpaper: vi.fn<(p: string) => Promise<void>>(() => Promise.resolve()),
   applySwaybg: vi.fn<(p: string) => Promise<void>>(() => Promise.resolve()),
   applySwww: vi.fn<(p: string) => Promise<void>>(() => Promise.resolve()),
-  hasHyprpaper: () => m.hyprpaper.has,
-  prefersHyprpaper: () => m.hyprpaper.prefers,
+  prefersHyprpaper: () => m.hyprpaper,
   swwwCommand: () => m.swww
 }))
 
@@ -58,95 +57,55 @@ beforeEach(() => {
   m.commands = new Set()
   m.lweInstalled = true
   m.cfg = { volume: 15, defaultFps: null, recommended: false, recommendedWeb: false, flags: {} }
-  m.hyprpaper = { has: false, prefers: false }
+  m.hyprpaper = false
   m.swww = null
-  svc.invalidateEnvCache()
-})
-
-describe('detectEnvironment', () => {
-  it('recommends the desktop setting tool on GNOME and KDE', () => {
-    m.desktop = 'gnome'
-    expect(svc.detectEnvironment().recommendedBackend).toBe('gsettings')
-    svc.invalidateEnvCache()
-    m.desktop = 'kde'
-    m.commands.add('qdbus')
-    const env = svc.detectEnvironment()
-    expect(env.recommendedBackend).toBe('qdbus')
-    expect(env.availableBackends).toContain('qdbus')
-  })
-
-  it('prefers swww, then swaybg, on a Wayland compositor', () => {
-    m.swww = 'swww'
-    m.commands.add('swaybg')
-    expect(svc.detectEnvironment().recommendedBackend).toBe('swww')
-    svc.invalidateEnvCache()
-    m.swww = null
-    expect(svc.detectEnvironment().recommendedBackend).toBe('swaybg')
-  })
-
-  it('falls back to feh and to auto', () => {
-    m.displayServer = 'x11'
-    m.commands.add('feh')
-    expect(svc.detectEnvironment().recommendedBackend).toBe('feh')
-    svc.invalidateEnvCache()
-    m.commands.clear()
-    expect(svc.detectEnvironment().recommendedBackend).toBe('auto')
-  })
-
-  it('recommends what applying without a choice would use', () => {
-    m.desktop = 'kde'
-    expect(svc.detectEnvironment().recommendedBackend).toBe('auto')
-    svc.invalidateEnvCache()
-    m.desktop = 'i3'
-    m.displayServer = 'x11'
-    m.commands.add('xwallpaper')
-    expect(svc.detectEnvironment().recommendedBackend).toBe('xwallpaper')
-    svc.invalidateEnvCache()
-    m.commands.add('swaybg')
-    const env = svc.detectEnvironment()
-    expect(env.availableBackends).toContain('swaybg')
-    expect(env.recommendedBackend).toBe('xwallpaper')
-  })
-
-  it('uses hyprpaper on Hyprland when it is set up for it', () => {
-    m.desktop = 'hyprland'
-    m.hyprpaper = { has: true, prefers: true }
-    const env = svc.detectEnvironment()
-    expect(env.availableBackends).toContain('hyprpaper')
-    expect(env.recommendedBackend).toBe('hyprpaper')
-  })
-
-  it('knows the other platforms and caches the answer', () => {
-    m.platform = 'win32'
-    expect(svc.detectEnvironment()).toMatchObject({ availableBackends: ['windows'], recommendedBackend: 'windows' })
-    m.platform = 'linux'
-    expect(svc.detectEnvironment().recommendedBackend).toBe('windows')
-    svc.invalidateEnvCache()
-    m.platform = 'darwin'
-    expect(svc.detectEnvironment().recommendedBackend).toBe('macos')
-  })
 })
 
 describe('applyWallpaper', () => {
-  it('uses the chosen backend', async () => {
-    await svc.applyWallpaper('/i.png', 'feh')
-    expect(m.exec).toHaveBeenCalledWith('feh', ['--bg-fill', '/i.png'])
-    await svc.applyWallpaper('/i.png', 'xwallpaper')
-    expect(m.exec).toHaveBeenLastCalledWith('xwallpaper', ['--zoom', '/i.png'])
-    await svc.applyWallpaper('/i.png', 'gsettings')
-    expect(m.exec.mock.calls.at(-1)![0]).toBe('gsettings')
-    await svc.applyWallpaper('/i.png', 'qdbus')
-    expect(m.exec.mock.calls.at(-1)![0]).toBe('qdbus')
-    await svc.applyWallpaper('/i.png', 'swww')
-    expect(statics.applySwww).toHaveBeenCalledWith('/i.png')
-    await svc.applyWallpaper('/i.png', 'swaybg')
-    await svc.applyWallpaper('/i.png', 'hyprpaper')
-    expect(statics.applySwaybg).toHaveBeenCalled()
-    expect(statics.applyHyprpaper).toHaveBeenCalled()
+  it('knows the Qt 6 names of qdbus', async () => {
+    m.desktop = 'kde'
+    m.commands.add('qdbus-qt6')
+    await svc.applyWallpaper('/i.png')
+    expect(m.exec.mock.calls.at(-1)![0]).toBe('qdbus-qt6')
   })
 
-  it('rejects a backend it does not know', async () => {
-    await expect(svc.applyWallpaper('/i.png', 'nope' as never)).rejects.toThrow(/Unknown backend/)
+  it('prefers swww to swaybg on a Wayland compositor', async () => {
+    m.swww = 'swww'
+    m.commands.add('swaybg')
+    await svc.applyWallpaper('/i.png')
+    expect(statics.applySwww).toHaveBeenCalledWith('/i.png')
+    expect(statics.applySwaybg).not.toHaveBeenCalled()
+  })
+
+  it('leaves the Wayland tools alone on X11', async () => {
+    m.desktop = 'i3'
+    m.displayServer = 'x11'
+    m.swww = 'swww'
+    m.commands = new Set(['swaybg', 'xwallpaper'])
+    await svc.applyWallpaper('/i.png')
+    expect(m.exec).toHaveBeenLastCalledWith('xwallpaper', ['--zoom', '/i.png'])
+    m.commands.add('feh')
+    await svc.applyWallpaper('/i.png')
+    expect(m.exec).toHaveBeenLastCalledWith('feh', ['--bg-fill', '/i.png'])
+  })
+
+  it('uses hyprpaper on Hyprland only when it is set up for it', async () => {
+    m.desktop = 'hyprland'
+    m.swww = 'swww'
+    await svc.applyWallpaper('/i.png')
+    expect(statics.applySwww).toHaveBeenCalledOnce()
+    m.hyprpaper = true
+    await svc.applyWallpaper('/i.png')
+    expect(statics.applyHyprpaper).toHaveBeenCalledWith('/i.png')
+    expect(statics.applySwww).toHaveBeenCalledOnce()
+  })
+
+  it('sets the picture of the dark style too, which older GNOME versions do not have', async () => {
+    m.desktop = 'gnome'
+    await svc.applyWallpaper('/i.png')
+    expect(m.exec.mock.calls.map((c) => (c[1] as string[])[2])).toEqual(['picture-uri', 'picture-uri-dark'])
+    m.exec.mockResolvedValueOnce({ stdout: '' }).mockRejectedValueOnce(new Error('No such key'))
+    await expect(svc.applyWallpaper('/i.png')).resolves.toBeUndefined()
   })
 
   it.each([
@@ -154,7 +113,7 @@ describe('applyWallpaper', () => {
     ['kde', 'wayland', ['qdbus'], 'qdbus'],
     ['i3', 'x11', ['feh'], 'feh'],
     ['i3', 'x11', ['xwallpaper'], 'xwallpaper']
-  ])('picks a backend on %s/%s when none is given', async (desktop, server, commands, expected) => {
+  ])('picks a backend on %s/%s', async (desktop, server, commands, expected) => {
     m.desktop = desktop
     m.displayServer = server
     m.commands = new Set(commands)
@@ -227,6 +186,16 @@ describe('lweOptionsFor', () => {
   })
 })
 
+describe('liveFpsOf', () => {
+  it('takes the override, falls back to the engine default, and refuses a web page above 60', async () => {
+    expect(await svc.liveFpsOf(wp({ fpsOverride: 24 }))).toBe(24)
+    expect(await svc.liveFpsOf(wp())).toBeGreaterThan(0)
+    expect(await svc.liveFpsOf(wp({ type: 'web', fpsOverride: 144 }))).toBeNull()
+    expect(await svc.liveFpsOf(wp({ type: 'web', fpsOverride: 60 }))).toBe(60)
+    expect(await svc.liveFpsOf(wp({ fpsOverride: 144 }))).toBe(144)
+  })
+})
+
 describe('classification', () => {
   it('knows which types animate', () => {
     expect(svc.isAnimatedWallpaper(wp({ type: 'video' }))).toBe(true)
@@ -252,6 +221,14 @@ describe('applyWallpaperMeta', () => {
     expect(m.launch).toHaveBeenCalledWith('/w/1', expect.objectContaining({ screen: 'DP-1', forceFresh: true }))
   })
 
+  it('says that a wallpaper which only survives a fresh launch needs one, also to what is worked out ahead', async () => {
+    const compat = { freshLaunch: 'ok', hotswapCrash: true }
+    expect((await svc.lweOptionsFor(wp({ compat }))).forceFresh).toBe(true)
+    expect((await svc.lweOptionsFor(wp())).forceFresh).toBe(false)
+    await svc.applyWallpaperMeta(wp({ compat }))
+    expect(m.launch).toHaveBeenCalledWith('/w/1', expect.objectContaining({ forceFresh: true }))
+  })
+
   it('needs a local path', async () => {
     await expect(svc.applyWallpaperMeta(wp({ localPath: undefined }))).rejects.toThrow(/no local path/)
   })
@@ -262,17 +239,19 @@ describe('applyWallpaperMeta', () => {
     fs.writeFileSync(path.join(dir, 'preview.jpg'), '')
     m.commands.add('feh')
     m.displayServer = 'x11'
-    await expect(svc.applyWallpaperMeta(wp({ type: 'application', localPath: dir }), { backend: 'feh' })).resolves.toBe(path.join(dir, 'preview.jpg'))
+    await expect(svc.applyWallpaperMeta(wp({ type: 'application', localPath: dir }))).resolves.toBe(path.join(dir, 'preview.jpg'))
   })
 
   it('takes any image, or a file as it is, and complains about empty or missing folders', async () => {
+    m.commands.add('feh')
+    m.displayServer = 'x11'
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-'))
     fs.writeFileSync(path.join(dir, 'pic.PNG'), '')
-    await expect(svc.applyWallpaperMeta(wp({ type: 'application', localPath: dir }), { backend: 'feh' })).resolves.toBe(path.join(dir, 'pic.PNG'))
+    await expect(svc.applyWallpaperMeta(wp({ type: 'application', localPath: dir }))).resolves.toBe(path.join(dir, 'pic.PNG'))
     const file = path.join(dir, 'pic.PNG')
-    await expect(svc.applyWallpaperMeta(wp({ type: 'application', localPath: file }), { backend: 'feh' })).resolves.toBe(file)
+    await expect(svc.applyWallpaperMeta(wp({ type: 'application', localPath: file }))).resolves.toBe(file)
     const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-'))
-    await expect(svc.applyWallpaperMeta(wp({ type: 'application', localPath: empty }), { backend: 'feh' })).rejects.toThrow(/No image found/)
-    await expect(svc.applyWallpaperMeta(wp({ type: 'application', localPath: '/does/not/exist' }), { backend: 'feh' })).rejects.toThrow(/Directory not found/)
+    await expect(svc.applyWallpaperMeta(wp({ type: 'application', localPath: empty }))).rejects.toThrow(/No image found/)
+    await expect(svc.applyWallpaperMeta(wp({ type: 'application', localPath: '/does/not/exist' }))).rejects.toThrow(/Directory not found/)
   })
 })

@@ -30,7 +30,7 @@ import type {
   WorkshopAuthorInfo,
   ApplyWallpaperOptions,
   DownloadProgressEvent,
-  WallpaperEnvironment,
+  SubscriptionChange,
   LweStatus,
   EditorStatus,
   GnomeExtensionStatus,
@@ -55,6 +55,8 @@ import type {
   PlaylistSettings,
   PlaylistPlaybackState,
   SteamIdentity,
+  LedDeviceList,
+  LedEffectStatus,
   LedSettings,
   LoaderSettings,
   ExtraLibrary,
@@ -75,13 +77,24 @@ import type {
   WorkshopLockState,
   StaleAcfReport,
   StaleAcfClearResult,
-  UpdateTarget
+  UpdateTarget,
+  PlaylistItemPatch,
+  TransferFailure
 } from '../shared/types'
 import type { FolderPlaylist, FolderRestore, PlaylistExportResult, PlaylistFileKind, PlaylistImportResult } from '../shared/playlistFile'
-import type { LanServerInfo, LanSyncSettings, LanSyncStatus } from '../shared/lanSync'
+import type { OwnTagsPatch } from '../shared/ownWallpaper'
+import type { LanCommand, LanServerInfo, LanSyncSettings, LanSyncStatus } from '../shared/lanSync'
 
 import type { EditorCommand, EditUploadResult } from '../shared/editorCommand'
 import type { PublishInspection, PublishProgress, PublishRequest, PublishResult } from '../shared/workshop-publish'
+
+const subscription =
+  <T>(channel: string) =>
+  (cb: (payload: T) => void): (() => void) => {
+    const listener = (_: Electron.IpcRendererEvent, payload: T) => { cb(payload) }
+    ipcRenderer.on(channel, listener)
+    return () => ipcRenderer.off(channel, listener)
+  }
 
 const api = {
   workshop: {
@@ -117,13 +130,7 @@ const api = {
       ipcRenderer.invoke(IpcChannels.STEAM_REDOWNLOAD, itemId),
     verify: (itemIds?: string[]): Promise<VerifyResult> => ipcRenderer.invoke(IpcChannels.STEAM_VERIFY, itemIds),
     repair: (itemIds: string[]): Promise<RepairResult> => ipcRenderer.invoke(IpcChannels.STEAM_REPAIR, itemIds),
-    getSubscribedItems: (): Promise<string[]> =>
-      ipcRenderer.invoke(IpcChannels.STEAM_GET_SUBSCRIBED),
-    downloadInfo: (itemId: string): Promise<DownloadProgressEvent | null> =>
-      ipcRenderer.invoke(IpcChannels.STEAM_DOWNLOAD_INFO, itemId),
-    itemState: (itemId: string): Promise<number> =>
-      ipcRenderer.invoke(IpcChannels.STEAM_ITEM_STATE, itemId),
-    vote: (itemId: string, voteUp: boolean): Promise<{ ok: boolean; confirmed: boolean }> =>
+    vote: (itemId: string, voteUp: boolean): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.STEAM_VOTE, itemId, voteUp),
     openWorkshopItem: (itemId: string): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.STEAM_OPEN_WORKSHOP, itemId),
@@ -135,7 +142,7 @@ const api = {
       ipcRenderer.invoke(IpcChannels.STEAM_GET_FAILED_VOTES),
     checkVote: (itemId: string): Promise<boolean | null> =>
       ipcRenderer.invoke(IpcChannels.STEAM_CHECK_VOTE, itemId),
-    favorite: (itemId: string, add: boolean): Promise<{ ok: boolean; confirmed: boolean }> =>
+    favorite: (itemId: string, add: boolean): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.STEAM_FAVORITE, itemId, add),
     getFavoriteIds: (): Promise<string[]> =>
       ipcRenderer.invoke(IpcChannels.STEAM_GET_FAVORITE_IDS),
@@ -153,15 +160,6 @@ const api = {
       ipcRenderer.invoke(IpcChannels.LIBRARY_GET_ONE, id),
     update: (id: string, patch: Partial<WallpaperMeta>): Promise<WallpaperMeta | null> =>
       ipcRenderer.invoke(IpcChannels.LIBRARY_UPDATE, id, patch),
-    delete: (id: string): Promise<{ ok: boolean }> =>
-      ipcRenderer.invoke(IpcChannels.LIBRARY_DELETE, id),
-    addTag: (id: string, tag: string): Promise<WallpaperMeta | null> =>
-      ipcRenderer.invoke(IpcChannels.LIBRARY_ADD_TAG, id, tag),
-    removeTag: (id: string, tag: string): Promise<WallpaperMeta | null> =>
-      ipcRenderer.invoke(IpcChannels.LIBRARY_REMOVE_TAG, id, tag),
-    getTags: (): Promise<string[]> => ipcRenderer.invoke(IpcChannels.LIBRARY_GET_TAGS),
-    search: (query: string): Promise<WallpaperMeta[]> =>
-      ipcRenderer.invoke(IpcChannels.LIBRARY_SEARCH, query),
     scan: (): Promise<{ imported: number; skipped: number; removed: number }> =>
       ipcRenderer.invoke(IpcChannels.LIBRARY_SCAN),
     distinctTags: (): Promise<string[]> =>
@@ -174,8 +172,12 @@ const api = {
       ids: string[],
       libraryPath: string,
       mode: 'copy' | 'move'
-    ): Promise<{ done: number; alreadyThere: number; failed: { id: string; title: string; reason: string }[] }> =>
-      ipcRenderer.invoke(IpcChannels.LIBRARY_TRANSFER, ids, libraryPath, mode)
+    ): Promise<{ done: number; alreadyThere: number; failed: TransferFailure[] }> =>
+      ipcRenderer.invoke(IpcChannels.LIBRARY_TRANSFER, ids, libraryPath, mode),
+    deleteLocal: (ids: string[]): Promise<{ removed: number; failed: TransferFailure[] }> =>
+      ipcRenderer.invoke(IpcChannels.LIBRARY_DELETE_LOCAL, ids),
+    editOwnTags: (ids: string[], patch: OwnTagsPatch): Promise<{ changed: number; failed: TransferFailure[] }> =>
+      ipcRenderer.invoke(IpcChannels.LIBRARY_EDIT_OWN_TAGS, ids, patch)
   },
 
   config: {
@@ -254,8 +256,6 @@ const api = {
       playlistId: string | null
     ): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.CONFIG_SET_AUTOSTART, enabled, minimized, playlistId),
-    getAutostartSupported: (): Promise<boolean> =>
-      ipcRenderer.invoke(IpcChannels.CONFIG_GET_AUTOSTART_SUPPORTED),
     setAudioScreen: (screen: string | null): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.CONFIG_SET_AUDIO_SCREEN, screen),
     setAmbientVolume: (volume: number | null): Promise<{ ok: boolean }> =>
@@ -271,6 +271,9 @@ const api = {
     setLoader: (loader: LoaderSettings): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.CONFIG_SET_LOADER, loader),
     setLeds: (leds: LedSettings): Promise<{ ok: boolean }> => ipcRenderer.invoke(IpcChannels.CONFIG_SET_LEDS, leds),
+    getLedEffectStatus: (): Promise<LedEffectStatus> => ipcRenderer.invoke(IpcChannels.CONFIG_LED_EFFECT_STATUS),
+    listLedDevices: (server: string): Promise<LedDeviceList> => ipcRenderer.invoke(IpcChannels.CONFIG_LIST_LED_DEVICES, server),
+    setSteamBlocked: (blocked: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke(IpcChannels.CONFIG_SET_STEAM_BLOCKED, blocked),
     setFullscreenPauseIgnore: (ids: string[]): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.CONFIG_SET_FULLSCREEN_PAUSE_IGNORE, ids),
     setSteamIdentity: (identity: SteamIdentity): Promise<{ ok: boolean }> =>
@@ -285,6 +288,7 @@ const api = {
     get: (): Promise<{ settings: LanSyncSettings; status: LanSyncStatus }> => ipcRenderer.invoke(IpcChannels.LAN_SYNC_GET),
     set: (patch: Partial<LanSyncSettings>): Promise<{ settings: LanSyncSettings; status: LanSyncStatus }> => ipcRenderer.invoke(IpcChannels.LAN_SYNC_SET, patch),
     discover: (port: number): Promise<LanServerInfo[]> => ipcRenderer.invoke(IpcChannels.LAN_SYNC_DISCOVER, port),
+    command: (command: LanCommand): Promise<void> => ipcRenderer.invoke(IpcChannels.LAN_SYNC_COMMAND, command),
   },
   playlist: {
     findFolderPlaylists: (): Promise<FolderPlaylist[]> => ipcRenderer.invoke(IpcChannels.PLAYLIST_FIND_FOLDERS),
@@ -294,8 +298,6 @@ const api = {
     exportFile: (id: string, format: PlaylistFileKind): Promise<PlaylistExportResult | null> =>
       ipcRenderer.invoke(IpcChannels.PLAYLIST_EXPORT_FILE, id, format),
     getAll: (): Promise<Playlist[]> => ipcRenderer.invoke(IpcChannels.PLAYLIST_GET_ALL),
-    getOne: (id: string): Promise<Playlist | null> =>
-      ipcRenderer.invoke(IpcChannels.PLAYLIST_GET_ONE, id),
     create: (title: string): Promise<Playlist> =>
       ipcRenderer.invoke(IpcChannels.PLAYLIST_CREATE, title),
     rename: (id: string, title: string): Promise<Playlist | null> =>
@@ -313,7 +315,7 @@ const api = {
     updateItem: (
       id: string,
       wallpaperId: string,
-      patch: { volume?: number; durationSec?: number; endMinute?: number }
+      patch: PlaylistItemPatch
     ): Promise<Playlist | null> =>
       ipcRenderer.invoke(IpcChannels.PLAYLIST_UPDATE_ITEM, id, wallpaperId, patch),
     start: (id: string, screen?: ScreenTarget): Promise<PlaylistPlaybackState[]> =>
@@ -322,14 +324,14 @@ const api = {
       ipcRenderer.invoke(IpcChannels.PLAYLIST_PLAY_ITEM, id, wallpaperId, screen),
     stop: (screen?: ScreenTarget): Promise<PlaylistPlaybackState[]> =>
       ipcRenderer.invoke(IpcChannels.PLAYLIST_STOP, screen),
-    pause: (screen?: ScreenTarget): Promise<PlaylistPlaybackState[]> =>
-      ipcRenderer.invoke(IpcChannels.PLAYLIST_PAUSE, screen),
-    resume: (screen?: ScreenTarget): Promise<PlaylistPlaybackState[]> =>
-      ipcRenderer.invoke(IpcChannels.PLAYLIST_RESUME, screen),
-    next: (screen?: ScreenTarget): Promise<PlaylistPlaybackState[]> =>
-      ipcRenderer.invoke(IpcChannels.PLAYLIST_NEXT, screen),
-    previous: (screen?: ScreenTarget): Promise<PlaylistPlaybackState[]> =>
-      ipcRenderer.invoke(IpcChannels.PLAYLIST_PREVIOUS, screen),
+    pause: (screens?: ScreenTarget[]): Promise<PlaylistPlaybackState[]> =>
+      ipcRenderer.invoke(IpcChannels.PLAYLIST_PAUSE, screens),
+    resume: (screens?: ScreenTarget[]): Promise<PlaylistPlaybackState[]> =>
+      ipcRenderer.invoke(IpcChannels.PLAYLIST_RESUME, screens),
+    next: (screens?: ScreenTarget[]): Promise<PlaylistPlaybackState[]> =>
+      ipcRenderer.invoke(IpcChannels.PLAYLIST_NEXT, screens),
+    previous: (screens?: ScreenTarget[]): Promise<PlaylistPlaybackState[]> =>
+      ipcRenderer.invoke(IpcChannels.PLAYLIST_PREVIOUS, screens),
     getState: (): Promise<PlaylistPlaybackState[]> =>
       ipcRenderer.invoke(IpcChannels.PLAYLIST_GET_STATE)
   },
@@ -379,14 +381,10 @@ const api = {
   wallpaper: {
     apply: (options: ApplyWallpaperOptions): Promise<{ ok: boolean; appliedPath: string }> =>
       ipcRenderer.invoke(IpcChannels.WALLPAPER_APPLY, options),
-    getActive: (): Promise<WallpaperMeta | null> =>
-      ipcRenderer.invoke(IpcChannels.WALLPAPER_GET_ACTIVE),
     getAssignments: (): Promise<ScreenAssignment[]> =>
       ipcRenderer.invoke(IpcChannels.WALLPAPER_GET_ASSIGNMENTS),
     getTargets: (): Promise<ScreenTarget[]> =>
       ipcRenderer.invoke(IpcChannels.WALLPAPER_GET_TARGETS),
-    stop: (screen?: ScreenTarget): Promise<{ ok: boolean }> =>
-      ipcRenderer.invoke(IpcChannels.WALLPAPER_STOP, screen),
     setSplit: (screen: ScreenTarget, split: SplitScreen | null): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.WALLPAPER_SET_SPLIT, screen, split),
     showSplit: (screen: ScreenTarget): Promise<{ ok: boolean }> =>
@@ -400,9 +398,7 @@ const api = {
     pickThumbnail: (wallpaperId: string): Promise<WallpaperMeta | null> =>
       ipcRenderer.invoke(IpcChannels.WALLPAPER_PICK_THUMBNAIL, wallpaperId),
     deleteThumbnail: (wallpaperId: string): Promise<WallpaperMeta> =>
-      ipcRenderer.invoke(IpcChannels.WALLPAPER_DELETE_THUMBNAIL, wallpaperId),
-    detectEnvironment: (): Promise<WallpaperEnvironment> =>
-      ipcRenderer.invoke(IpcChannels.WALLPAPER_DETECT_ENV)
+      ipcRenderer.invoke(IpcChannels.WALLPAPER_DELETE_THUMBNAIL, wallpaperId)
   },
 
   lwe: {
@@ -424,16 +420,13 @@ const api = {
       ipcRenderer.invoke(IpcChannels.LWE_INSTALL_PREBUILT, tag),
     uninstall: (): Promise<{ ok: boolean; message: string }> =>
       ipcRenderer.invoke(IpcChannels.LWE_UNINSTALL),
-    launch: (wallpaperPath: string, options?: { screen?: ScreenTarget; fps?: number }): Promise<{ ok: boolean; running: boolean }> =>
-      ipcRenderer.invoke(IpcChannels.LWE_LAUNCH, wallpaperPath, options),
-    stop: (): Promise<{ ok: boolean }> =>
-      ipcRenderer.invoke(IpcChannels.LWE_STOP),
     killAll: (): Promise<{ ok: boolean; message: string }> =>
       ipcRenderer.invoke(IpcChannels.LWE_KILL_ALL),
     listObjects: (wallpaperPath: string): Promise<LweSceneObject[]> =>
       ipcRenderer.invoke(IpcChannels.LWE_LIST_OBJECTS, wallpaperPath),
-    hotswapSettings: (options: HotswapSettings, wallpaperPath?: string): Promise<{ ok: boolean }> =>
-      ipcRenderer.invoke(IpcChannels.LWE_HOTSWAP_SETTINGS, options, wallpaperPath),
+    /** `fpsOfId`: also sends the FPS limit that wallpaper has now */
+    hotswapSettings: (options: HotswapSettings, wallpaperPath?: string, fpsOfId?: string): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke(IpcChannels.LWE_HOTSWAP_SETTINGS, options, wallpaperPath, fpsOfId),
     listProperties: (wallpaperPath: string): Promise<LweProperty[]> =>
       ipcRenderer.invoke(IpcChannels.LWE_LIST_PROPERTIES, wallpaperPath),
     listScreens: (): Promise<string[]> =>
@@ -444,6 +437,7 @@ const api = {
       ipcRenderer.invoke(IpcChannels.LWE_SPAN_SUPPORTED),
     inputFiles: (): Promise<{ screen: string; path: string }[]> =>
       ipcRenderer.invoke(IpcChannels.LWE_INPUT_FILES),
+    wallpaperStamp: (wallpaperPath: string): Promise<string> => ipcRenderer.invoke(IpcChannels.LWE_WALLPAPER_STAMP, wallpaperPath),
     videoDuration: (wallpaperPath: string, projectFile?: string): Promise<number | null> =>
       ipcRenderer.invoke(IpcChannels.LWE_VIDEO_DURATION, wallpaperPath, projectFile),
     listAudioObjects: (wallpaperPath: string): Promise<LweAudioObject[]> =>
@@ -530,6 +524,10 @@ const api = {
       ipcRenderer.invoke(IpcChannels.DESKTOP_ICONS_SET_AUTO, auto),
     getAuto: (): Promise<boolean> =>
       ipcRenderer.invoke(IpcChannels.DESKTOP_ICONS_GET_AUTO),
+    setAfterQuit: (keep: boolean): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke(IpcChannels.DESKTOP_ICONS_SET_AFTER_QUIT, keep),
+    getAfterQuit: (): Promise<boolean> =>
+      ipcRenderer.invoke(IpcChannels.DESKTOP_ICONS_GET_AFTER_QUIT),
     getStatus: (): Promise<DesktopIconsStatus> => ipcRenderer.invoke(IpcChannels.DESKTOP_ICONS_GET_STATUS),
     installDeps: (): Promise<{ ok: boolean; error?: string }> =>
       ipcRenderer.invoke(IpcChannels.DESKTOP_ICONS_INSTALL_DEPS)
@@ -595,8 +593,6 @@ const api = {
   },
 
   shell: {
-    openInFileManager: (folderPath: string): Promise<{ ok: boolean; error?: string }> =>
-      ipcRenderer.invoke(IpcChannels.SHELL_OPEN_IN_FILE_MANAGER, folderPath),
     openWithDefault: (filePath: string): Promise<{ ok: boolean; error?: string }> =>
       ipcRenderer.invoke(IpcChannels.SHELL_OPEN_WITH_DEFAULT, filePath),
     openPath: (targetPath: string): Promise<{ ok: boolean; error?: string }> =>
@@ -608,146 +604,34 @@ const api = {
   },
 
   on: {
-    lanSyncStatus: (cb: (status: LanSyncStatus) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, status: LanSyncStatus) => { cb(status) }
-      ipcRenderer.on(IpcChannels.EVENT_LAN_SYNC_STATUS, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_LAN_SYNC_STATUS, listener)
-    },
-    playlistsSynced: (cb: () => void): (() => void) => {
-      const listener = () => { cb() }
-      ipcRenderer.on(IpcChannels.EVENT_PLAYLISTS_SYNCED, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_PLAYLISTS_SYNCED, listener)
-    },
-    hotkeysChanged: (cb: (state: HotkeyState) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, state: HotkeyState) => { cb(state) }
-      ipcRenderer.on(IpcChannels.EVENT_HOTKEYS_CHANGED, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_HOTKEYS_CHANGED, listener)
-    },
-    downloadProgress: (cb: (info: DownloadProgressEvent) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, info: DownloadProgressEvent) => { cb(info) }
-      ipcRenderer.on(IpcChannels.EVENT_DOWNLOAD_PROGRESS, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_DOWNLOAD_PROGRESS, listener)
-    },
-    wallpaperImported: (cb: (meta: WallpaperMeta) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, meta: WallpaperMeta) => { cb(meta) }
-      ipcRenderer.on(IpcChannels.EVENT_WALLPAPER_IMPORTED, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_WALLPAPER_IMPORTED, listener)
-    },
-    steamStatus: (cb: (running: boolean) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, running: boolean) => { cb(running) }
-      ipcRenderer.on(IpcChannels.EVENT_STEAM_STATUS, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_STEAM_STATUS, listener)
-    },
-    lweInstallProgress: (cb: (progress: LweInstallProgress) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, progress: LweInstallProgress) => { cb(progress) }
-      ipcRenderer.on(IpcChannels.EVENT_LWE_INSTALL_PROGRESS, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_LWE_INSTALL_PROGRESS, listener)
-    },
-    verifyProgress: (cb: (progress: VerifyProgressEvent) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, progress: VerifyProgressEvent) => { cb(progress) }
-      ipcRenderer.on(IpcChannels.EVENT_VERIFY_PROGRESS, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_VERIFY_PROGRESS, listener)
-    },
-    repairProgress: (cb: (progress: VerifyProgressEvent) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, progress: VerifyProgressEvent) => { cb(progress) }
-      ipcRenderer.on(IpcChannels.EVENT_REPAIR_PROGRESS, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_REPAIR_PROGRESS, listener)
-    },
-    editorCommand: (cb: (command: EditorCommand) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, command: EditorCommand) => { cb(command) }
-      ipcRenderer.on(IpcChannels.EVENT_EDITOR_COMMAND, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_EDITOR_COMMAND, listener)
-    },
-    openPublish: (cb: (folder: string) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, folder: string) => { cb(folder) }
-      ipcRenderer.on(IpcChannels.EVENT_OPEN_PUBLISH, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_OPEN_PUBLISH, listener)
-    },
-    publishProgress: (cb: (progress: PublishProgress) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, progress: PublishProgress) => { cb(progress) }
-      ipcRenderer.on(IpcChannels.EVENT_WORKSHOP_PUBLISH_PROGRESS, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_WORKSHOP_PUBLISH_PROGRESS, listener)
-    },
-    videoToolsProgress: (cb: (progress: OptimizeProgress) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, progress: OptimizeProgress) => { cb(progress) }
-      ipcRenderer.on(IpcChannels.EVENT_VIDEO_TOOLS_PROGRESS, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_VIDEO_TOOLS_PROGRESS, listener)
-    },
-    videoToolsQuick: (cb: (progress: QuickProgress) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, progress: QuickProgress) => { cb(progress) }
-      ipcRenderer.on(IpcChannels.EVENT_VIDEO_TOOLS_QUICK, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_VIDEO_TOOLS_QUICK, listener)
-    },
-    backupProgress: (cb: (progress: BackupProgressEvent) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, progress: BackupProgressEvent) => { cb(progress) }
-      ipcRenderer.on(IpcChannels.EVENT_BACKUP_PROGRESS, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_BACKUP_PROGRESS, listener)
-    },
-    playlistStateChanged: (cb: (states: PlaylistPlaybackState[]) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, states: PlaylistPlaybackState[]) => { cb(states) }
-      ipcRenderer.on(IpcChannels.EVENT_PLAYLIST_STATE_CHANGED, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_PLAYLIST_STATE_CHANGED, listener)
-    },
-    votedIdsChanged: (cb: (ids: string[]) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, ids: string[]) => { cb(ids) }
-      ipcRenderer.on(IpcChannels.EVENT_VOTED_IDS_CHANGED, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_VOTED_IDS_CHANGED, listener)
-    },
-    dislikedIdsChanged: (cb: (ids: string[]) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, ids: string[]) => { cb(ids) }
-      ipcRenderer.on(IpcChannels.EVENT_DISLIKED_IDS_CHANGED, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_DISLIKED_IDS_CHANGED, listener)
-    },
-    favoriteIdsChanged: (cb: (ids: string[]) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, ids: string[]) => { cb(ids) }
-      ipcRenderer.on(IpcChannels.EVENT_FAVORITE_IDS_CHANGED, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_FAVORITE_IDS_CHANGED, listener)
-    },
-    favoriteStatusChanged: (cb: (status: FavoriteStatus) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, status: FavoriteStatus) => { cb(status) }
-      ipcRenderer.on(IpcChannels.EVENT_FAVORITE_STATUS_CHANGED, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_FAVORITE_STATUS_CHANGED, listener)
-    },
-    failedVotesChanged: (cb: (failed: Record<string, string>) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, failed: Record<string, string>) => { cb(failed) }
-      ipcRenderer.on(IpcChannels.EVENT_FAILED_VOTES_CHANGED, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_FAILED_VOTES_CHANGED, listener)
-    },
-    libraryChanged: (cb: () => void): (() => void) => {
-      const listener = () => { cb() }
-      ipcRenderer.on(IpcChannels.EVENT_LIBRARY_CHANGED, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_LIBRARY_CHANGED, listener)
-    },
-    displayChanged: (cb: () => void): (() => void) => {
-      const listener = () => { cb() }
-      ipcRenderer.on(IpcChannels.EVENT_DISPLAY_CHANGED, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_DISPLAY_CHANGED, listener)
-    },
-    wallpaperCrashed: (cb: (event: CrashEvent) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, event: CrashEvent) => { cb(event) }
-      ipcRenderer.on(IpcChannels.EVENT_WALLPAPER_CRASHED, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_WALLPAPER_CRASHED, listener)
-    },
-    scheduleFired: (cb: (ruleName: string) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, ruleName: string) => { cb(ruleName) }
-      ipcRenderer.on(IpcChannels.EVENT_SCHEDULE_FIRED, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_SCHEDULE_FIRED, listener)
-    },
-    appRule: (cb: (event: { name: string; state: 'started' | 'ended' | 'restoreFailed' | 'failed' }) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, event: { name: string; state: 'started' | 'ended' | 'restoreFailed' | 'failed' }) => { cb(event) }
-      ipcRenderer.on(IpcChannels.EVENT_APP_RULE, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_APP_RULE, listener)
-    },
-    updateStatus: (cb: (status: UpdateStatus) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, status: UpdateStatus) => { cb(status) }
-      ipcRenderer.on(IpcChannels.EVENT_UPDATE_STATUS, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_UPDATE_STATUS, listener)
-    },
-    workshopLock: (cb: (state: WorkshopLockState) => void): (() => void) => {
-      const listener = (_: Electron.IpcRendererEvent, state: WorkshopLockState) => { cb(state) }
-      ipcRenderer.on(IpcChannels.EVENT_WORKSHOP_LOCK, listener)
-      return () => ipcRenderer.off(IpcChannels.EVENT_WORKSHOP_LOCK, listener)
-    }
+    lanSyncStatus: subscription<LanSyncStatus>(IpcChannels.EVENT_LAN_SYNC_STATUS),
+    playlistsSynced: subscription<void>(IpcChannels.EVENT_PLAYLISTS_SYNCED),
+    hotkeysChanged: subscription<HotkeyState>(IpcChannels.EVENT_HOTKEYS_CHANGED),
+    downloadProgress: subscription<DownloadProgressEvent>(IpcChannels.EVENT_DOWNLOAD_PROGRESS),
+    steamStatus: subscription<boolean>(IpcChannels.EVENT_STEAM_STATUS),
+    lweInstallProgress: subscription<LweInstallProgress>(IpcChannels.EVENT_LWE_INSTALL_PROGRESS),
+    verifyProgress: subscription<VerifyProgressEvent>(IpcChannels.EVENT_VERIFY_PROGRESS),
+    repairProgress: subscription<VerifyProgressEvent>(IpcChannels.EVENT_REPAIR_PROGRESS),
+    editorCommand: subscription<EditorCommand>(IpcChannels.EVENT_EDITOR_COMMAND),
+    openPublish: subscription<string>(IpcChannels.EVENT_OPEN_PUBLISH),
+    publishProgress: subscription<PublishProgress>(IpcChannels.EVENT_WORKSHOP_PUBLISH_PROGRESS),
+    videoToolsProgress: subscription<OptimizeProgress>(IpcChannels.EVENT_VIDEO_TOOLS_PROGRESS),
+    videoToolsQuick: subscription<QuickProgress>(IpcChannels.EVENT_VIDEO_TOOLS_QUICK),
+    backupProgress: subscription<BackupProgressEvent>(IpcChannels.EVENT_BACKUP_PROGRESS),
+    playlistStateChanged: subscription<PlaylistPlaybackState[]>(IpcChannels.EVENT_PLAYLIST_STATE_CHANGED),
+    votedIdsChanged: subscription<string[]>(IpcChannels.EVENT_VOTED_IDS_CHANGED),
+    dislikedIdsChanged: subscription<string[]>(IpcChannels.EVENT_DISLIKED_IDS_CHANGED),
+    favoriteIdsChanged: subscription<string[]>(IpcChannels.EVENT_FAVORITE_IDS_CHANGED),
+    favoriteStatusChanged: subscription<FavoriteStatus>(IpcChannels.EVENT_FAVORITE_STATUS_CHANGED),
+    failedVotesChanged: subscription<Record<string, string>>(IpcChannels.EVENT_FAILED_VOTES_CHANGED),
+    subscriptionChanged: subscription<SubscriptionChange>(IpcChannels.EVENT_SUBSCRIPTION_CHANGED),
+    libraryChanged: subscription<void>(IpcChannels.EVENT_LIBRARY_CHANGED),
+    displayChanged: subscription<void>(IpcChannels.EVENT_DISPLAY_CHANGED),
+    wallpaperCrashed: subscription<CrashEvent>(IpcChannels.EVENT_WALLPAPER_CRASHED),
+    scheduleFired: subscription<string>(IpcChannels.EVENT_SCHEDULE_FIRED),
+    appRule: subscription<{ name: string; state: 'started' | 'ended' | 'restoreFailed' | 'failed' }>(IpcChannels.EVENT_APP_RULE),
+    updateStatus: subscription<UpdateStatus>(IpcChannels.EVENT_UPDATE_STATUS),
+    workshopLock: subscription<WorkshopLockState>(IpcChannels.EVENT_WORKSHOP_LOCK)
   }
 }
 

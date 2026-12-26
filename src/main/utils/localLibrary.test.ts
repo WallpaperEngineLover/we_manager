@@ -3,6 +3,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { findLocalWallpapers, localIdsByPath, localWallpaperId } from './localLibrary'
+import { readProjectJson, readProjectJsonSync } from './projectJson'
 
 let tmp = ''
 
@@ -32,6 +33,16 @@ describe('localWallpaperId', () => {
     expect(await localWallpaperId(wallpaper(path.join(tmp, 'nulljson'), null))).toBe('nulljson')
   })
 
+  it('reads a project.json with a byte order mark and trailing commas, not a half written one', async () => {
+    const dir = wallpaper(path.join(tmp, 'edited'))
+    fs.writeFileSync(path.join(dir, 'project.json'), '\uFEFF{"workshopid": "789", "tags": ["Nature",],}')
+    expect(await localWallpaperId(dir)).toBe('789')
+    expect(await readProjectJson(dir)).toEqual({ workshopid: '789', tags: ['Nature'] })
+    expect(readProjectJsonSync(dir)).toEqual({ workshopid: '789', tags: ['Nature'] })
+    fs.writeFileSync(path.join(dir, 'project.json'), '{"workshopid": "789",')
+    expect(await localWallpaperId(dir)).toBeNull()
+  })
+
   it('is null without a project.json', async () => {
     fs.mkdirSync(path.join(tmp, 'empty'))
     expect(await localWallpaperId(path.join(tmp, 'empty'))).toBeNull()
@@ -54,6 +65,19 @@ describe('findLocalWallpapers', () => {
     expect(found.sort((x, y) => x.id.localeCompare(y.id))).toEqual([
       { id: '1', localPath: path.join(a, '1') },
       { id: '2', localPath: path.join(b, '2') }
+    ])
+  })
+})
+
+describe('copies of a published wallpaper', () => {
+  it('keep the entries their folders already have, whichever comes first', async () => {
+    const root = path.join(tmp, 'copies')
+    for (const name of ['A copy', 'Mine', 'New copy']) wallpaper(path.join(root, name), { workshopid: '123' })
+    const known = new Map([[path.join(root, 'A copy'), '123'], [path.join(root, 'Mine'), 'Mine']])
+    const { found } = await findLocalWallpapers([root], known)
+    expect(found).toEqual([
+      { id: '123', localPath: path.join(root, 'A copy') },
+      { id: 'Mine', localPath: path.join(root, 'Mine') }
     ])
   })
 })

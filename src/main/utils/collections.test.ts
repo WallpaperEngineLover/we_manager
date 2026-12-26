@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findAndMutate } from './collections'
+import { findAndMutate, upsertById } from './collections'
 
 describe('findAndMutate', () => {
   it('mutates and returns the matching item', () => {
@@ -19,5 +19,14 @@ describe('findAndMutate', () => {
     const items = [{ id: 'a', n: 1 }]
     expect(findAndMutate(items, 'a', (item) => { item.n = 2; return false })).toBeNull()
     expect(items[0].n).toBe(2)
+  })
+})
+
+describe('upsertById', () => {
+  it('replaces an item in its place and adds a new one at the end, without touching the list it got', () => {
+    const items = [{ id: 'a', n: 1 }, { id: 'b', n: 2 }]
+    expect(upsertById(items, { id: 'a', n: 3 })).toEqual([{ id: 'a', n: 3 }, { id: 'b', n: 2 }])
+    expect(upsertById(items, { id: 'c', n: 4 }).map((i) => i.id)).toEqual(['a', 'b', 'c'])
+    expect(items).toEqual([{ id: 'a', n: 1 }, { id: 'b', n: 2 }])
   })
 })

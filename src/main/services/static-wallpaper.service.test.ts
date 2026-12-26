@@ -14,7 +14,6 @@ import {
 
 const IMAGE = '/home/user/wall paper.png'
 
-/** answers each command line with the first matching reply, records every call */
 function fakeRunner(replies: Array<[RegExp, CommandResult | (() => CommandResult)]>) {
   const calls: string[] = []
   const run = async (cmd: string, args: string[]) => {

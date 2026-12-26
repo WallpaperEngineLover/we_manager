@@ -27,14 +27,13 @@ function setup(extra: { filterState?: typeof DEFAULT_STATE; sortBy?: string; act
 beforeEach(() => {
   fake = installElectronApi({
     library: {
-      getAll: (filters?: { type?: string }) =>
-        [
-          wp('1'),
-          wp('2', { resolutions: ['1080p'], unavailable: true }),
-          wp('3', { type: 'video', resolutions: ['1080p', '4k'], tags: ['Anime'] }),
-          wp('4', { type: 'video', unavailable: true, backedUp: true }),
-          wp('5', { type: 'video', unavailable: true })
-        ].filter((w) => !filters?.type || w.type === filters.type),
+      getAll: [
+        wp('1'),
+        wp('2', { resolutions: ['1080p'], unavailable: true }),
+        wp('3', { type: 'video', resolutions: ['1080p', '4k'], tags: ['Anime'] }),
+        wp('4', { type: 'video', unavailable: true, backedUp: true }),
+        wp('5', { type: 'video', unavailable: true })
+      ],
       distinctTags: ['Anime']
     },
     steam: { getVotedIds: ['2'], getDislikedIds: [], getFavoriteIds: [] }
@@ -63,7 +62,7 @@ describe('useLibraryItems', () => {
     expect(result.current.resolutionCounts.get('1080p')).toBe(2)
     await waitFor(() => { expect(result.current.unavailableNotBackedUp.map((w) => w.id)).toEqual(['2', '5']) })
     expect(result.current.unavailableTotal).toBe(3)
-    await waitFor(() => { expect(result.current.statusCounts.liked).toBe(1) })
+    await waitFor(() => { expect(result.current.statusCounts.likedOnly).toBe(1) })
   })
 
   it('counts unavailable items of the whole library whatever the filters hide', async () => {
@@ -92,11 +91,11 @@ describe('useLibraryItems', () => {
   it('refreshes the library when a download ends', async () => {
     const { result, client } = setup()
     await waitFor(() => { expect(result.current.allWallpapers).toHaveLength(5) })
-    await waitFor(() => { expect(fake.api.library.getAll).toHaveBeenCalledTimes(2) })
+    await waitFor(() => { expect(fake.api.library.getAll).toHaveBeenCalledTimes(1) })
     await waitFor(() => { expect(fake.api.on.downloadProgress).toHaveBeenCalled() })
     fake.emit('downloadProgress', { itemId: '1', status: 'downloading', percentage: 5 })
     fake.emit('downloadProgress', { itemId: '1', status: 'completed', percentage: 100 })
     expect(client.isFetching()).toBe(0)
-    await waitFor(() => { expect(fake.api.library.getAll).toHaveBeenCalledTimes(4) }, { timeout: 2000 })
+    await waitFor(() => { expect(fake.api.library.getAll).toHaveBeenCalledTimes(2) }, { timeout: 2000 })
   })
 })

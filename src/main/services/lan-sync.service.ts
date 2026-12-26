@@ -2,6 +2,7 @@ import * as dgram from 'dgram'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
+import { setTimeout as sleep } from 'timers/promises'
 import { app } from 'electron'
 import { IpcChannels } from '@shared/ipc-channels'
 import {
@@ -15,11 +16,13 @@ import {
   readPlaylists,
   sameSnapshot,
   snapshotOf,
+  type LanCommand,
   type LanMessage,
   type LanPlaybackSnapshot,
   type LanServerInfo,
   type LanSyncSettings,
-  type LanSyncStatus
+  type LanSyncStatus,
+  type LanVideoPosition
 } from '@shared/lanSync'
 import { errorText } from '@shared/ipcError'
 import type { Playlist } from '@shared/types'
@@ -28,6 +31,10 @@ import { writeJsonAtomic } from '../utils/fsync'
 import { sendToRenderer } from '../utils/notifyWindow'
 import { serialQueue } from '../utils/concurrency'
 import { getWallpaper } from './library-store'
+import { alignVideo, videoPosition } from './lan-video'
+import { onLweShown } from './lwe-instances'
+import { onUserPausedWallpapers, runCommand, setCommandForwarder } from './playback-control'
+import { areWallpapersPaused, setWallpapersPaused } from './playlist-pause.service'
 import { prepareFollowedItem } from './playlist-run'
 import { getAllPlaylists, getPlaylist, onPlaylistsChanged, replaceAllPlaylists } from './playlist.service'
 import {
@@ -41,7 +48,7 @@ import {
   startPlaylist,
   stopPlaylist
 } from './playlist-player.service'
-import type { UpcomingItem } from './playlist-player-state'
+import { getShowingStates, onItemShowing, type UpcomingItem } from './playlist-player-state'
 import { startLanServer, connectLanClient, type LanClient, type LanServer } from './lan-sync-net'
 
 const BEACON_MS = 1000
@@ -56,6 +63,7 @@ const store = openStore<LanSyncSettings>({
     port: LAN_DEFAULT_PORT,
     name: cleanLanName(os.hostname(), 'WE Manager'),
     secret: '',
+    clientControl: true,
     serverAddress: '',
     serverPort: LAN_DEFAULT_PORT
   }
@@ -65,12 +73,12 @@ export function getSettings(): LanSyncSettings {
   return { ...store.store }
 }
 
-const IDLE_STATUS: LanSyncStatus = { state: 'off', clients: 0, server: null, error: null }
+const IDLE_STATUS: LanSyncStatus = { state: 'off', clients: 0, wallpapersPaused: false, controlsServer: false, serverPlayback: null, server: null, error: null }
 
 let status: LanSyncStatus = IDLE_STATUS
 
 function setStatus(patch: Partial<LanSyncStatus>): void {
-  status = { ...status, ...patch }
+  status = { ...status, ...patch, wallpapersPaused: areWallpapersPaused() }
   sendToRenderer(IpcChannels.EVENT_LAN_SYNC_STATUS, status)
 }
 
@@ -85,32 +93,49 @@ let stopRelays: Array<() => void> = []
 let lastPlaybackSent: LanPlaybackSnapshot | null = null
 
 function currentSnapshot(): LanPlaybackSnapshot {
-  return snapshotOf(getPlaybackStates())
+  return { ...snapshotOf(getShowingStates()), wallpapersPaused: areWallpapersPaused() }
+}
+
+function currentPosition(): LanVideoPosition | null {
+  const state = mirroredState(getShowingStates())
+  return state?.currentItemId ? videoPosition(state.currentItemId, state.screen) : null
 }
 
 function relayPlaylists(): void {
   server?.broadcast({ type: 'playlists', playlists: getAllPlaylists() })
 }
 
+const mayStandStill = ({ isPlaying, wallpapersPaused }: LanPlaybackSnapshot): boolean => !isPlaying || wallpapersPaused === true
+
 function relayPlayback(): void {
   const snapshot = currentSnapshot()
   if (sameSnapshot(snapshot, lastPlaybackSent)) return
+  const goesOn = !mayStandStill(snapshot) && (!lastPlaybackSent || mayStandStill(lastPlaybackSent))
   lastPlaybackSent = snapshot
   server?.broadcast({ type: 'playback', playback: snapshot })
+  // clients forgot the position with the pause
+  if (goesOn) relayPosition()
+}
+
+function relayPosition(): void {
+  const position = currentPosition()
+  if (position) server?.broadcast({ type: 'position', position })
+}
+
+onUserPausedWallpapers(() => {
+  setStatus({})
+  relayPlayback()
+})
+
+function runForClient(command: LanCommand): void {
+  runCommand(command).catch((error: unknown) => { console.warn(`[LAN sync] ${command} failed:`, errorText(error)) })
 }
 
 // clients follow the screen the snapshot mirrors, the next item of any other screen is none of theirs
 function relayUpcoming(item: UpcomingItem): void {
   if (mirroredState(getPlaybackStates())?.screen !== item.screen) return
-  server?.broadcast({ type: 'upcoming', itemId: item.itemId })
-}
-
-function ipv4ToInt(address: string): number {
-  return address.split('.').reduce((acc, part) => ((acc << 8) | Number(part)) >>> 0, 0)
-}
-
-function intToIpv4(value: number): string {
-  return [24, 16, 8, 0].map((shift) => (value >>> shift) & 0xff).join('.')
+  // a resumed player names the next item before its own state goes out, clients prepare nothing until they have that
+  setImmediate(() => { server?.broadcast({ type: 'upcoming', itemId: item.itemId }) })
 }
 
 function broadcastTargets(): string[] {
@@ -118,9 +143,8 @@ function broadcastTargets(): string[] {
   for (const infos of Object.values(os.networkInterfaces())) {
     for (const info of infos ?? []) {
       if (info.internal || info.family !== 'IPv4') continue
-      const address = ipv4ToInt(info.address)
-      const mask = ipv4ToInt(info.netmask)
-      targets.add(intToIpv4((address | ~mask) >>> 0))
+      const mask = info.netmask.split('.').map(Number)
+      targets.add(info.address.split('.').map((part, i) => Number(part) | (~mask[i] & 0xff)).join('.'))
     }
   }
   return [...targets]
@@ -142,7 +166,10 @@ function startBeacon(port: number): void {
     beaconTimer = setInterval(() => {
       if (ticks++ % 30 === 0) targets = broadcastTargets()
       const payload = encodeBeacon({ name, port, playlists: getAllPlaylists().length, needsSecret: secret !== '' })
-      for (const target of targets) socket.send(payload, port, target)
+      // also on the default port: a client that does not know this server's port finds it there
+      for (const target of targets) {
+        for (const to of new Set([LAN_DEFAULT_PORT, port])) socket.send(payload, to, target)
+      }
     }, BEACON_MS)
   })
 }
@@ -155,9 +182,11 @@ async function startServing(): Promise<void> {
     secret: settings.secret,
     playlists: getAllPlaylists,
     playback: currentSnapshot,
+    position: currentPosition,
+    onCommand: settings.clientControl ? runForClient : undefined,
     onClientCount: (clients) => setStatus({ clients })
   })
-  stopRelays = [onPlaylistsChanged(relayPlaylists), onPlaybackStateChanged(relayPlayback), onUpcomingItem(relayUpcoming)]
+  stopRelays = [onPlaylistsChanged(relayPlaylists), onPlaybackStateChanged(relayPlayback), onItemShowing(relayPlayback), onUpcomingItem(relayUpcoming), onLweShown(relayPosition)]
   startBeacon(server.port)
   setStatus({ ...IDLE_STATUS, state: 'serving' })
 }
@@ -166,6 +195,10 @@ let client: LanClient | null = null
 let reconnectTimer: NodeJS.Timeout | null = null
 let lastApplied: LanPlaybackSnapshot | null = null
 let waitingPlayback: LanPlaybackSnapshot | null = null
+let serverVideo: { itemId: string; startedAt: number } | null = null
+let serverPaused: boolean | null = null
+// the server's item being put on screen: a build prepared before that switch would be thrown away by it
+let showing: Promise<unknown> = Promise.resolve()
 
 function applyPlaylists(playlists: Playlist[]): void {
   // only wallpapers this PC has are kept, the library scan would drop the others anyway
@@ -216,16 +249,38 @@ function applyPlayback(snapshot: LanPlaybackSnapshot): void {
 
   // a new playlist starts right on the server's item, without showing its own first
   if (snapshot.currentItemId && (playlistChanged || previous?.currentItemId !== snapshot.currentItemId)) {
-    playItem(playlistId, snapshot.currentItemId)
+    showing = playItem(playlistId, snapshot.currentItemId)
       .then(() => {
         // the server may have paused while the item was still being shown
         if (lastApplied?.isPlaying === false) pausePlaylist()
       })
       .catch((error: unknown) => {
-        if (lastApplied === snapshot) lastApplied = null
+        // the next snapshot tries it again, a pause is followed on the wallpaper that stayed
+        if (lastApplied === snapshot) lastApplied = { ...snapshot, currentItemId: null }
         console.warn("[LAN sync] could not show the server's item:", errorText(error))
       })
   }
+}
+
+function notePosition({ itemId, elapsedMs }: LanVideoPosition): void {
+  serverVideo = { itemId, startedAt: Date.now() - elapsedMs }
+  followVideo()
+}
+
+// whichever comes last starts it: the server's position, or this PC's engine showing the video
+function followVideo(): void {
+  if (!serverVideo || lastApplied?.currentItemId !== serverVideo.itemId) return
+  alignVideo(serverVideo.itemId, serverVideo.startedAt).catch((error: unknown) => {
+    console.warn("[LAN sync] could not move the video to the server's position:", errorText(error))
+  })
+}
+
+// only a change on the server counts, a client it takes no commands from may have paused its own wallpapers
+function followPause({ wallpapersPaused }: LanPlaybackSnapshot): void {
+  if (wallpapersPaused === undefined || wallpapersPaused === serverPaused) return
+  serverPaused = wallpapersPaused
+  setWallpapersPaused(wallpapersPaused)
+  setStatus({})
 }
 
 function guarded(run: () => void): boolean {
@@ -240,18 +295,37 @@ function guarded(run: () => void): boolean {
 
 function onServerMessage(message: LanMessage): void {
   if (message.type === 'welcome') {
+    if (message.commands) serverPaused = null
+    followPause(message.playback)
+    setCommandForwarder(message.commands ? (command) => client?.send({ type: 'command', command }) : null, () => status.serverPlayback)
     const applied = guarded(() => {
       applyPlaylists(message.playlists)
       applyPlayback(message.playback)
     })
-    if (applied) setStatus({ state: 'connected', server: serverLabel(), error: null })
+    if (applied) setStatus({
+      state: 'connected',
+      controlsServer: message.commands === true,
+      serverPlayback: message.commands ? message.playback : null,
+      server: serverLabel(),
+      error: null
+    })
+    if (message.position) notePosition(message.position)
   } else if (message.type === 'playlists') {
     guarded(() => applyPlaylists(message.playlists))
   } else if (message.type === 'playback') {
+    if (mayStandStill(message.playback)) serverVideo = null
+    if (status.serverPlayback) setStatus({ serverPlayback: message.playback })
+    followPause(message.playback)
     guarded(() => applyPlayback(message.playback))
+  } else if (message.type === 'position') {
+    notePosition(message.position)
   } else if (message.type === 'upcoming') {
     const playlistId = lastApplied?.playlistId
-    if (playlistId) guarded(() => prepareFollowedItem(playlistId, message.itemId))
+    if (!playlistId) return
+    void showing.then(() => {
+      // the server may have gone on to that item while the one before was still being shown
+      if (lastApplied?.currentItemId !== message.itemId) guarded(() => prepareFollowedItem(playlistId, message.itemId))
+    })
   }
 }
 
@@ -269,15 +343,16 @@ function clearClient(): void {
   reconnectTimer = clearTimer(reconnectTimer)
   client?.close()
   client = null
+  setCommandForwarder(null)
 }
 
 function connectClient(): void {
   const settings = getSettings()
   if (!settings.serverAddress || !isPort(settings.serverPort)) {
-    setStatus({ state: 'error', server: null, error: 'noServer' })
+    setStatus({ state: 'error', serverPlayback: null, server: null, error: 'noServer' })
     return
   }
-  setStatus({ state: 'connecting', server: serverLabel(), error: null })
+  setStatus({ state: 'connecting', serverPlayback: null, server: serverLabel(), error: null })
   const current: LanClient = connectLanClient({
     host: settings.serverAddress,
     port: settings.serverPort,
@@ -286,7 +361,7 @@ function connectClient(): void {
     onClose: (reason) => {
       if (client !== current) return
       clearClient()
-      setStatus({ state: 'error', error: reason })
+      setStatus({ state: 'error', serverPlayback: null, error: reason })
       if (!NO_RETRY_REASONS.has(reason) && getSettings().role === 'client') {
         reconnectTimer = setTimeout(connectClient, RECONNECT_MS)
       }
@@ -307,6 +382,8 @@ async function stopAll(): Promise<void> {
   clearClient()
   lastApplied = null
   waitingPlayback = null
+  serverVideo = null
+  serverPaused = null
 }
 
 async function applyRole(): Promise<void> {
@@ -315,7 +392,10 @@ async function applyRole(): Promise<void> {
   const { role } = getSettings()
   try {
     if (role === 'server') await startServing()
-    else if (role === 'client') connectClient()
+    else if (role === 'client') {
+      stopRelays = [onLweShown(followVideo)]
+      connectClient()
+    }
     else setStatus(IDLE_STATUS)
   } catch (error) {
     setStatus({ state: 'error', error: errorText(error) })
@@ -331,9 +411,10 @@ function restorePlaylistBackup(): void {
   if (!fs.existsSync(file)) return
   try {
     const saved = readPlaylists(JSON.parse(fs.readFileSync(file, 'utf8')))
+    if (!saved) throw new Error(`${file} holds no list of playlists`)
     // the server's playback that waited for its playlist must not start on the restored ones
     waitingPlayback = null
-    if (saved) applyPlaylists(saved)
+    applyPlaylists(saved)
     fs.rmSync(file, { force: true })
   } catch (error) {
     // the role is already saved, so a bad copy must not keep the restart from running; it is kept aside, not lost
@@ -369,8 +450,12 @@ async function applyUpdate(patch: Partial<LanSyncSettings>): Promise<{ settings:
   store.set(changes)
 
   const after = getSettings()
-  if (JSON.stringify(before) !== JSON.stringify(after)) {
+  // Connect with the same server again: a refusal (password, protocol) is not retried on its own
+  const reconnect = patch.role === 'client' && after.role === 'client' && status.state === 'error'
+  if (reconnect || JSON.stringify(before) !== JSON.stringify(after)) {
     if (before.role === 'client' && after.role !== 'client') restorePlaylistBackup()
+    // the button that would wake them goes away with the role
+    if (before.role !== after.role) setWallpapersPaused(false)
     await applyRole()
   }
   return { settings: after, status }
@@ -385,27 +470,35 @@ export function initLanSync(): void {
   if (getSettings().role !== 'off') void updateQueue(applyRole)
 }
 
-export function discoverLanServers(port: number): Promise<LanServerInfo[]> {
-  if (!isPort(port)) return Promise.reject(new Error('invalidPort'))
+function listenForBeacons(port: number, onServer: (server: LanServerInfo) => void): Promise<() => void> {
   return new Promise((resolve, reject) => {
-    const found = new Map<string, LanServerInfo>()
     const socket = dgram.createSocket({ type: 'udp4', reuseAddr: true })
     socket.on('message', (data, remote) => {
       const answer = parseBeacon(data)
-      if (!answer) return
-      found.set(`${remote.address}:${answer.port}`, { ...answer, address: remote.address })
+      if (answer) onServer({ ...answer, address: remote.address })
     })
-    let stopTimer: NodeJS.Timeout | undefined
-    socket.on('error', (error) => {
-      clearTimeout(stopTimer)
+    socket.once('error', (error) => {
       socket.close()
       reject(error)
     })
     socket.bind(port, () => {
-      stopTimer = setTimeout(() => {
-        socket.close()
-        resolve([...found.values()])
-      }, DISCOVER_MS)
+      socket.removeAllListeners('error')
+      socket.on('error', (error) => { console.warn('[LAN sync] search error:', error.message) })
+      resolve(() => { socket.close() })
     })
   })
+}
+
+/** Servers announce themselves on the default port and on their own, older ones only on their own */
+export async function discoverLanServers(port: number): Promise<LanServerInfo[]> {
+  if (!isPort(port)) throw new Error('invalidPort')
+  const found = new Map<string, LanServerInfo>()
+  const listens = await Promise.allSettled(
+    [...new Set([LAN_DEFAULT_PORT, port])].map((p) => listenForBeacons(p, (s) => found.set(`${s.address}:${s.port}`, s)))
+  )
+  const stops = listens.flatMap((l) => (l.status === 'fulfilled' ? [l.value] : []))
+  if (stops.length === 0) throw (listens[0] as PromiseRejectedResult).reason
+  await sleep(DISCOVER_MS)
+  for (const stop of stops) stop()
+  return [...found.values()]
 }

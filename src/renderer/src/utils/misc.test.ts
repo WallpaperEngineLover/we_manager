@@ -11,7 +11,6 @@ vi.hoisted(() => {
 const { formatFileSize } = await import('./format')
 const { getPreviewSrc } = await import('./preview')
 const { toggle } = await import('./array')
-const { forEachIgnoringErrors } = await import('./async')
 const { screenLabel } = await import('./screens')
 const { openWorkshopPage, openProfilePage, isWorkshopId } = await import('./steam')
 const { copyIdList } = await import('./clipboard')
@@ -31,24 +30,17 @@ describe('getPreviewSrc', () => {
   it('prefers the custom preview unless the original is requested', () => {
     expect(getPreviewSrc(undefined)).toBeUndefined()
     expect(getPreviewSrc({ customPreview: '/c.png', previewLocal: '/l.png' })).toBe('wallpaper:///c.png')
+    const odd = getPreviewSrc({ previewLocal: '/100% mine/a #2?.png' })!
+    expect(decodeURIComponent(new URL(odd).href.replace('wallpaper://', ''))).toBe('/100% mine/a #2?.png')
     expect(getPreviewSrc({ customPreview: '/c.png', previewLocal: '/l.png', useOriginalPreview: true })).toBe('wallpaper:///l.png')
     expect(getPreviewSrc({ previewUrl: 'https://x/p.png' })).toBe('https://x/p.png')
   })
 })
 
-describe('array and async helpers', () => {
+describe('array helpers', () => {
   it('toggles a value in a list', () => {
     expect(toggle([1, 2], 3)).toEqual([1, 2, 3])
     expect(toggle([1, 2], 2)).toEqual([1])
-  })
-
-  it('runs every item even when some fail', async () => {
-    const seen: number[] = []
-    await forEachIgnoringErrors([1, 2, 3], async (n) => {
-      seen.push(n)
-      if (n === 2) throw new Error('x')
-    })
-    expect(seen).toEqual([1, 2, 3])
   })
 
   it('labels the all-screens target', () => {

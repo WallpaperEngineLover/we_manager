@@ -1,6 +1,6 @@
 import * as fs from 'fs'
 import * as path from 'path'
-import { importLocalWallpaper, getWallpaper, updateWallpaper } from './library.service'
+import { countApplied, importLocalWallpaper } from './library.service'
 import { expandScreen, isShownOn, showWallpaper } from './display.service'
 import { releasePlaylistScreen } from './playlist-player.service'
 import { addExtraLibrary, isTooBroad } from './library-roots'
@@ -31,9 +31,6 @@ export async function applyEditorWallpaper(folderArg: string): Promise<{ id: str
   for (const target of expandScreen(undefined)) releasePlaylistScreen(target)
   await showWallpaper(meta, undefined)
 
-  if (isShownOn(meta.id, undefined)) {
-    const current = getWallpaper(meta.id)
-    updateWallpaper(meta.id, { appliedCount: (current?.appliedCount ?? 0) + 1, lastAppliedAt: Date.now() })
-  }
+  if (isShownOn(meta.id, undefined)) countApplied(meta.id)
   return { id: meta.id, title: meta.title }
 }

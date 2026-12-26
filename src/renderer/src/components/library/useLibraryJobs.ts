@@ -5,7 +5,7 @@ import { useQuickOptimizeRunning } from '../../hooks/useQuickOptimize'
 import { showSteamCheckNotice, dismissSteamCheckNotice } from '../../hooks/useSteamCheckNotice'
 import { showBackupNotice } from '../../hooks/useBackupNotice'
 import { useLibraryTasks, runLibraryTask, type LibraryTask, setLibraryTaskStatus, clearFinishedLibraryTaskStatus } from '../../hooks/useLibraryTasks'
-import { staleWorkshopPages, useVerifyFiles } from '../../hooks/useWallpaperActions'
+import { useVerifyFiles } from '../../hooks/useWallpaperActions'
 import { useBackupProgress } from './useBackupProgress'
 import { t } from '../../i18n'
 
@@ -34,7 +34,6 @@ export function useLibraryJobs({ wallpapers, selectedIds, unavailableNotBackedUp
   function backUp(task: LibraryTask, ids: string[]) {
     void runTask(task, async () => {
       const result = await window.electronAPI.backup.selection(ids)
-      staleWorkshopPages(queryClient)
       showBackupNotice(result)
       return ''
     })

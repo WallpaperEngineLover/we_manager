@@ -1,41 +1,19 @@
-export type DesktopEnvironment =
-  | 'gnome'
-  | 'kde'
-  | 'cosmic'
-  | 'hyprland'
-  | 'sway'
-  | 'niri'
-  | 'river'
-  | 'labwc'
-  | 'wayfire'
-  | 'other'
+const WLROOTS_STYLE = ['hyprland', 'sway', 'niri', 'river', 'labwc', 'wayfire'] as const
+const XDG_NAMES = ['gnome', 'kde', 'cosmic', ...WLROOTS_STYLE] as const
 
-const WLROOTS_STYLE: DesktopEnvironment[] = ['hyprland', 'sway', 'niri', 'river', 'labwc', 'wayfire']
+export type DesktopEnvironment = (typeof XDG_NAMES)[number] | 'other'
 
 export function isWlrootsStyle(env: DesktopEnvironment): boolean {
-  return WLROOTS_STYLE.includes(env)
+  return WLROOTS_STYLE.some((name) => name === env)
 }
-
-const BY_XDG_NAME: [string, DesktopEnvironment][] = [
-  ['gnome', 'gnome'],
-  ['kde', 'kde'],
-  ['cosmic', 'cosmic'],
-  ['hyprland', 'hyprland'],
-  ['sway', 'sway'],
-  ['niri', 'niri'],
-  ['river', 'river'],
-  ['labwc', 'labwc'],
-  ['wayfire', 'wayfire']
-]
 
 export function parseDesktopEnv(
   xdgCurrentDesktop: string | undefined,
   env: Record<string, string | undefined> = {}
 ): DesktopEnvironment {
   const xdg = (xdgCurrentDesktop ?? '').toLowerCase()
-  for (const [name, desktop] of BY_XDG_NAME) {
-    if (xdg.includes(name)) return desktop
-  }
+  const named = XDG_NAMES.find((name) => xdg.includes(name))
+  if (named) return named
   if (env.HYPRLAND_INSTANCE_SIGNATURE) return 'hyprland'
   if (env.SWAYSOCK) return 'sway'
   if (env.NIRI_SOCKET) return 'niri'

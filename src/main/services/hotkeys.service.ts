@@ -3,6 +3,10 @@ import {
   DEFAULT_BINDINGS,
   PLAYBACK_HOTKEYS,
   assignHotkey,
+  isPlaylistHotkey,
+  playlistHotkey,
+  playlistHotkeysOf,
+  playlistIdOf,
   type HotkeyAction,
   type HotkeyBindings,
   type HotkeySettings,
@@ -14,7 +18,9 @@ import { IpcChannels } from '@shared/ipc-channels'
 import { getHotkeys, setHotkeys } from './config.service'
 import { onX11 } from '../utils/ozone'
 import { detectDesktopEnv, sessionEnv } from '../utils/platform'
-import { nextItem, previousItem, stopPlaylist, togglePlayback } from './playlist-player.service'
+import { continuePlaylist, startPlaylist, stopPlaylist } from './playlist-player.service'
+import { getPlaylist, onPlaylistsChanged } from './playlist.service'
+import { userCommand, userToggle, userToggleWallpapers } from './playback-control'
 import { bindPortalShortcuts, dropShadowingMenuEntry, forgetPortalShortcuts, hyprlandBind } from './portal-shortcuts.service'
 import { getMainWindow, sendToRenderer } from '../utils/notifyWindow'
 import { t } from '../i18n'
@@ -36,8 +42,18 @@ let suspended = false
 let applied: string | null = ''
 
 // the desktop remembers its own key per id, so a new combination needs a new id
-const shortcutId = (action: PlaybackHotkey, bindings: HotkeyBindings): string => `${action}-${bindings[action]}`
-const boundPlaybackKeys = (bindings: HotkeyBindings): PlaybackHotkey[] => PLAYBACK_HOTKEYS.filter((action) => bindings[action])
+// (and Hyprland splits its config line at a colon)
+const shortcutId = (action: PlaybackHotkey, bindings: HotkeyBindings): string => `${action.replace(':', '_')}-${bindings[action]}`
+// a playlist can be gone for a while: a PC that follows another one has that one's playlists
+const boundPlaybackKeys = (bindings: HotkeyBindings): PlaybackHotkey[] => [
+  ...PLAYBACK_HOTKEYS.filter((action) => bindings[action]),
+  ...playlistHotkeysOf(bindings).filter((action) => getPlaylist(playlistIdOf(action)))
+]
+
+function labelOf(action: PlaybackHotkey): string {
+  if (!isPlaylistHotkey(action)) return t(`hotkeys.action.${action}`)
+  return t('hotkeys.playPlaylist', { title: getPlaylist(playlistIdOf(action))?.title ?? '' })
+}
 // X11 grabs the keys itself, a Wayland session lends them through the desktop's portal
 const usesPortal = (): boolean => !onX11()
 let lastRun: { action: PlaybackHotkey; source: Source; at: number } | null = null
@@ -45,11 +61,18 @@ let lastSystem: { action: PlaybackHotkey; at: number; repeating: boolean } | nul
 
 type Source = 'window' | 'system'
 
-const RUN: Record<PlaybackHotkey, () => unknown> = {
-  playPause: () => togglePlayback(),
-  next: () => nextItem(),
-  previous: () => previousItem(),
-  stop: () => stopPlaylist()
+function playPlaylist(id: string): void {
+  const playlist = getPlaylist(id)
+  if (!playlist || playlist.items.length === 0) return
+  if (!continuePlaylist(id)) startPlaylist(id)
+}
+
+const RUN: Record<(typeof PLAYBACK_HOTKEYS)[number], () => unknown> = {
+  playPause: () => userToggle(),
+  next: () => userCommand('next'),
+  previous: () => userCommand('previous'),
+  stop: () => stopPlaylist(),
+  pauseWallpapers: () => userToggleWallpapers()
 }
 
 export async function runPlaybackHotkey(action: PlaybackHotkey, source: Source): Promise<void> {
@@ -62,7 +85,8 @@ export async function runPlaybackHotkey(action: PlaybackHotkey, source: Source):
   }
   if (lastRun && lastRun.action === action && lastRun.source !== source && now - lastRun.at < ECHO_MS) return
   lastRun = { action, source, at: now }
-  await RUN[action]()
+  if (isPlaylistHotkey(action)) playPlaylist(playlistIdOf(action))
+  else await RUN[action]()
 }
 
 function runFromSystem(action: PlaybackHotkey): void {
@@ -91,7 +115,7 @@ function report(refused: PlaybackHotkey[], reason: PortalProblem | null, keyless
 
 function bindThroughPortal(actions: PlaybackHotkey[], bindings: HotkeyBindings): void {
   const ids = new Map(actions.map((action) => [shortcutId(action, bindings), action]))
-  const shortcuts = [...ids].map(([id, action]) => ({ id, description: t(`hotkeys.action.${action}`), combo: bindings[action] }))
+  const shortcuts = [...ids].map(([id, action]) => ({ id, description: labelOf(action), combo: bindings[action] }))
   const actionsOf = (list: string[]): PlaybackHotkey[] => [...ids].filter(([id]) => list.includes(id)).map(([, action]) => action)
   releasePortal = bindPortalShortcuts(shortcuts, {
     bound: (bound, keyless) => {
@@ -108,14 +132,14 @@ function bindThroughPortal(actions: PlaybackHotkey[], bindings: HotkeyBindings):
   askAgain = false
 }
 
-function applySystemHotkeys(): void {
+function applySystemHotkeys(retryFailed = true): void {
   // a declined dialog left nothing bound, and binding the same keys again would only bring it back
   if (suspended && problem === 'declined') return
   const { bindings, systemWide } = getHotkeys()
   const wanted = systemWide && !suspended ? boundPlaybackKeys(bindings) : []
   const next = suspended ? null : wanted.map((action) => shortcutId(action, bindings)).join(' ')
   // binding again costs a new helper and can bring up the desktop's dialog
-  if (next === applied && (failed.length === 0 || problem === 'declined')) return
+  if (next === applied && (!retryFailed || failed.length === 0 || problem === 'declined')) return
   applied = next
 
   const portal = usesPortal()
@@ -136,6 +160,8 @@ export function initHotkeys(): void {
   // also with system-wide keys off: an AppImage run left it behind, and a package's entry is hidden by it
   dropShadowingMenuEntry()
   applySystemHotkeys()
+  // any edit of a playlist ends up here, only one that came or went matters
+  onPlaylistsChanged(() => { applySystemHotkeys(false) })
   // the window can have asked before this, startup waits for other things first
   announce()
 }
@@ -158,6 +184,13 @@ function save(change: Partial<HotkeySettings>): HotkeyState {
 
 export function setHotkey(action: HotkeyAction, combo: string): HotkeyState {
   return save({ bindings: assignHotkey(getHotkeys().bindings, action, combo) })
+}
+
+export function forgetPlaylistHotkey(playlistId: string): void {
+  const action = playlistHotkey(playlistId)
+  if (!getHotkeys().bindings[action]) return
+  setHotkey(action, '')
+  announce()
 }
 
 export function resetHotkeys(): HotkeyState {

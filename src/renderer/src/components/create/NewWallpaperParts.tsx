@@ -9,6 +9,7 @@ import { formatFileSize } from '../../utils/format'
 import { ChooseFolderButton, Field, RatingSelect, Select, TitleDescriptionFields, smallButton } from '../common/FormFields'
 import { t, tagLabel } from '../../i18n'
 import type { NewWallpaperState } from './useNewWallpaper'
+import { fileSrc } from '@shared/fileSrc'
 
 export function FileSummary({ draft }: { draft: NewWallpaperDraft }) {
   const facts = [
@@ -60,7 +61,7 @@ export function PreviewPicker({ state }: { state: NewWallpaperState }) {
           {busy === 'capture' || busy === 'pick' ? (
             <Loader2 size={20} className="animate-spin text-gray-400" />
           ) : preview ? (
-            <img src={`wallpaper://${preview}`} alt={t('create.preview')} className="h-full w-full object-cover" />
+            <img src={fileSrc(preview)} alt={t('create.preview')} className="h-full w-full object-cover" />
           ) : (
             <span className="px-2 text-center text-xs text-gray-500">{t('create.noPreview')}</span>
           )}
@@ -84,7 +85,7 @@ function GenrePicker({ selected, onChange }: { selected: string[]; onChange: (ge
     <div className="space-y-1">
       <span className="text-xs text-gray-400">{t('create.genres')}</span>
       <div className="flex flex-wrap gap-1">
-        {WE_GENRES.map(({ tag }) => {
+        {WE_GENRES.map((tag) => {
           const on = selected.includes(tag)
           return (
             <button

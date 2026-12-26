@@ -18,7 +18,6 @@ interface Criteria {
   sets: ItemSets
 }
 
-// an item with an unknown size never matches a size filter
 function inSizeRange(item: WorkshopItem, { sizeFilterMode, sizeFilterMb }: WorkshopFilterState): boolean {
   if (sizeFilterMode === 'none') return true
   if (item.fileSize == null) return false

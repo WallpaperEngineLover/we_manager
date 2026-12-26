@@ -1,8 +1,8 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { FavoriteFailure, FavoriteStatus } from '@shared/types'
 import { useToast } from '../components/common/Toast'
-import { t } from '../i18n'
+import { useSteamBatch, useSteamIds } from './useSteamIds'
 
 export const FAVORITE_IDS_KEY = ['steam-favorite-ids']
 export const FAVORITE_STATUS_KEY = ['steam-favorite-status']
@@ -24,12 +24,7 @@ export function useItemFavoriteStatus(id: string): { failure: FavoriteFailure | 
 }
 
 export function useFavoriteIds(): Set<string> {
-  const { data } = useQuery({
-    queryKey: FAVORITE_IDS_KEY,
-    queryFn: () => window.electronAPI.steam.getFavoriteIds(),
-    staleTime: Infinity
-  })
-  return useMemo(() => new Set(data ?? []), [data])
+  return useSteamIds(FAVORITE_IDS_KEY, () => window.electronAPI.steam.getFavoriteIds())
 }
 
 function useRecordFavorites(): (ids: string[], add: boolean) => void {
@@ -56,9 +51,8 @@ export function useFavoriteAction(onError?: (message: string) => void) {
     if (pending) return
     setPending(true)
     try {
-      const { confirmed } = await window.electronAPI.steam.favorite(id, add)
-      if (confirmed) recordFavorites([id], add)
-      else report(t('favorite.unconfirmed'))
+      await window.electronAPI.steam.favorite(id, add)
+      recordFavorites([id], add)
     } catch (err) {
       report((err as Error).message)
     } finally {
@@ -70,26 +64,16 @@ export function useFavoriteAction(onError?: (message: string) => void) {
 }
 
 export function useBatchFavorite(): (ids: string[], add: boolean) => Promise<void> {
-  const { showToast } = useToast()
+  const runBatch = useSteamBatch()
   const recordFavorites = useRecordFavorites()
 
-  return async (ids: string[], add: boolean) => {
-    if (ids.length > 1) showToast(t(add ? 'favorite.adding' : 'favorite.removing', { count: ids.length }))
-
-    const results = await Promise.allSettled(ids.map((id) => window.electronAPI.steam.favorite(id, add)))
-    const confirmedIds = ids.filter((_, i) => {
-      const r = results[i]
-      return r.status === 'fulfilled' && r.value.confirmed
-    })
-    recordFavorites(confirmedIds, add)
-
-    const failed = ids.length - confirmedIds.length
-    const count = confirmedIds.length
-    showToast(
-      failed === 0
-        ? t(add ? 'favorite.addedCount' : 'favorite.removedCount', { count })
-        : t(add ? 'favorite.addedSomeFailed' : 'favorite.removedSomeFailed', { count, failed }),
-      failed === 0 ? undefined : { warning: true, durationMs: 5000 }
+  return (ids, add) =>
+    runBatch(
+      ids,
+      (id) => window.electronAPI.steam.favorite(id, add),
+      (confirmedIds) => { recordFavorites(confirmedIds, add) },
+      add
+        ? { start: 'favorite.adding', done: 'favorite.addedCount', someFailed: 'favorite.addedSomeFailed' }
+        : { start: 'favorite.removing', done: 'favorite.removedCount', someFailed: 'favorite.removedSomeFailed' }
     )
-  }
 }

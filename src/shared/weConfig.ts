@@ -60,18 +60,29 @@ export function weAppRules(data: unknown): unknown[] {
   return first ? appRulesOf(first) : []
 }
 
+const cleanDirectory = (dir: string): string => dir.replace(/\\/g, '/').replace(/\/+$/, '')
+
+function workshopBeside(install: string): string | null {
+  const program = /\/common\/wallpaper_engine$/i
+  return program.test(install) ? install.replace(program, `/workshop/content/${WE_APP_ID}`) : null
+}
+
 export function weInstallDirectory(data: unknown): string | null {
   const dir = asText(asRecord(data)?.['?installdirectory'])
-  return dir ? dir.replace(/\\/g, '/').replace(/\/+$/, '') : null
+  return dir ? cleanDirectory(dir) : null
 }
 
 // Wallpaper Engine on Windows or under Proton spells paths with drive letters
 export function weWorkshopDirectory(data: unknown): string | null {
   const install = weInstallDirectory(data)
-  if (install && /\/common\/wallpaper_engine$/i.test(install)) {
-    return install.replace(/\/common\/wallpaper_engine$/i, `/workshop/content/${WE_APP_ID}`)
-  }
-  return /"([^"]*\/workshop\/content\/431960)\/\d+\//.exec(JSON.stringify(data) ?? '')?.[1] ?? null
+  const workshop = install && workshopBeside(install)
+  return workshop || (/"([^"]*\/workshop\/content\/431960)\/\d+\//.exec(JSON.stringify(data) ?? '')?.[1] ?? null)
+}
+
+// the install folder holds the program, not the subscriptions; the engine then gets item paths that do not exist
+export function workshopFolderInsteadOfInstall(folder: string): string | null {
+  const install = cleanDirectory(folder.trim())
+  return /\/steamapps\/common\/[^/]+$/i.test(install) ? workshopBeside(install) : null
 }
 
 export function newWeConfig(): JsonRecord {

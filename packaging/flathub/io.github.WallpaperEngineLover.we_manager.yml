@@ -300,8 +300,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/WallpaperEngineLover/linux-wallpaperengine-kde.git
-        tag: v0.9.9
-        commit: 4ccdfaf3cf11e18c01c23522089d0d9993c33506
+        tag: v0.9.13
+        commit: 00be0d0cb467201d4341b611e569270ef06591f2
       - type: file
         url: https://cef-builds.spotifycdn.com/cef_binary_156.0.14%2Bg4fa4ab5%2Bchromium-156.0.8078.48_linux64_minimal.tar.bz2
         sha256: 4191ac920a91a052eba04afb6ed830d47aed46a3e246c434a2f062c23588dc8a
@@ -340,8 +340,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/WallpaperEngineLover/we_manager.git
-        tag: v0.9.9
-        commit: e2f20e91f601b0b09e7583ea9a18314d372d776a
+        tag: v0.9.13
+        commit: dc17ad38bf2c875f37fa072aaf281efaeb484c1e
       - generated-sources.json
       - type: git
         url: https://github.com/Noxime/steamworks-rs.git

@@ -1,47 +1,20 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronRight, Loader2, Volume2 } from 'lucide-react'
+import { Volume2 } from 'lucide-react'
 import { useKeyedCommits } from '../../../hooks/useKeyedCommits'
 import { t } from '../../../i18n'
-import RangeInput from '../RangeInput'
-import { LiveBadge } from './SidebarSection'
+import { LiveBadge, SectionHeader } from './SidebarSection'
 import { useSceneObjects } from './useSceneObjects'
 import type { SceneSectionProps } from './sidebarPersist'
+import SliderRow from './SliderRow'
 
-function SoundTrackRow({
-  trackName,
-  volume,
-  onCommit
-}: {
-  trackName: string
-  volume: number
-  onCommit: (volume: number) => void
-}) {
-  const [draft, setDraft] = useState<number | null>(null)
-  const value = draft ?? volume
-
-  return (
-    <div className="px-1.5 py-1">
-      <div className="mb-0.5 flex items-center justify-between text-xs text-gray-400">
-        <span className="truncate" title={trackName}>
-          {trackName}
-        </span>
-        <span className="text-gray-500">{value === 0 ? 'muted' : `${Math.round(value * 100)}%`}</span>
-      </div>
-      <RangeInput
-        min={0}
-        max={1}
-        step={0.1}
-        value={value}
-        onLive={setDraft}
-        onCommit={(v) => { onCommit(v); setDraft(null) }}
-      />
-    </div>
-  )
+function volumeText(volume: number, untouched: boolean): string {
+  if (untouched) return t('detail.scalingDefault')
+  return volume === 0 ? t('detail.muted') : `${Math.round(volume * 100)}%`
 }
 
-export default function SoundTracksSection({ id, meta, localPath, lweInstalled, live, persist }: SceneSectionProps) {
+export default function SoundTracksSection({ id, meta, localPath, stamp, lweInstalled, live, persist }: SceneSectionProps) {
   const [soundTracksOpen, setSoundTracksOpen] = useState(false)
-  const { data: objects = [], isLoading: objectsLoading } = useSceneObjects(localPath, meta?.updatedAt, lweInstalled)
+  const { data: objects = [], isLoading: objectsLoading } = useSceneObjects(localPath, stamp, lweInstalled)
 
   const soundObjects = objects.filter((o) => o.type === 'sound')
   const soundVolume = meta?.soundVolume ?? {}
@@ -51,23 +24,26 @@ export default function SoundTracksSection({ id, meta, localPath, lweInstalled, 
 
   return (
     <div className="border-t border-fg/5 pt-2">
-      <button
-        onClick={() => { setSoundTracksOpen((v) => !v) }}
-        className="flex w-full items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500 hover:text-gray-300"
-      >
-        {soundTracksOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-        <Volume2 size={12} />
-        <span className="flex-1 text-left">{t('detail.soundTracks')}</span>
-        {live && <LiveBadge label={t('image.live')} />}
-        {objectsLoading && <Loader2 size={11} className="animate-spin" />}
-      </button>
+      <SectionHeader
+        icon={Volume2}
+        title={t('detail.soundTracks')}
+        busy={objectsLoading}
+        badge={live && <LiveBadge label={t('image.live')} />}
+        open={soundTracksOpen}
+        onToggle={() => { setSoundTracksOpen((v) => !v) }}
+      />
       {soundTracksOpen && (
         <div className="mt-1.5 space-y-0.5">
           {soundObjects.map((obj) => (
-            <SoundTrackRow
+            <SliderRow
               key={obj.id}
-              trackName={obj.name}
-              volume={soundCommits.values[obj.id] ?? 0}
+              label={obj.name}
+              title={obj.name}
+              min={0}
+              max={1}
+              step={0.1}
+              value={soundCommits.values[obj.id] ?? 1}
+              text={(volume, dragging) => volumeText(volume, !dragging && soundCommits.values[obj.id] === undefined)}
               onCommit={(level) => { soundCommits.commit(obj.id, level) }}
             />
           ))}

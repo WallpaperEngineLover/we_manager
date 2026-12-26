@@ -6,9 +6,10 @@ import { parseProcessNames } from '@shared/appRules'
 import { RuleDraftArea, RuleRow, reportActionProblem } from './RuleParts'
 import { inputClass } from '../common/inputClass'
 import { useToast } from '../common/Toast'
-import Toggle from '../common/Toggle'
+import ToggleRow from '../common/ToggleRow'
 import { useAppRules } from '../../hooks/queries'
 import { t } from '../../i18n'
+import { SectionTitle } from './SettingsCard'
 
 type Draft = Omit<AppRule, 'id'> & { id?: string }
 
@@ -85,8 +86,7 @@ export default function AppRuleSettings() {
 
   return (
     <div>
-      <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">{t('appRules.title')}</label>
-      <p className="mt-1 text-xs text-gray-600">{t('appRules.description')}</p>
+      <SectionTitle title={t('appRules.title')} hint={t('appRules.description')} />
 
       <div className="mt-3 space-y-1.5">
         {rules.map((rule) => (
@@ -116,10 +116,9 @@ export default function AppRuleSettings() {
         onDraft={setDraft}
         onSave={() => void save()}
         footer={draft && (
-          <label className="flex items-center gap-3 cursor-pointer">
-            <Toggle on={draft.revert} onClick={() => { setDraft({ ...draft, revert: !draft.revert }) }} />
+          <ToggleRow on={draft.revert} onToggle={() => { setDraft({ ...draft, revert: !draft.revert }) }} margin="">
             <span className="text-sm text-gray-300">{t('appRules.revert')}</span>
-          </label>
+          </ToggleRow>
         )}
         fields={draft && (
           <>

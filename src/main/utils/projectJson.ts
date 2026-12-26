@@ -13,11 +13,22 @@ export interface ProjectJson {
   dependency?: string | number
 }
 
+export function presetDependency(pj: { dependency?: unknown }): string | null {
+  const id = pj.dependency == null ? '' : String(pj.dependency)
+  return /^\d+$/.test(id) ? id : null
+}
+
+// the engine takes the wallpaper a preset builds on from the folder beside it
+export function presetBaseDir(dir: string, project: { dependency?: unknown }): string | null {
+  const id = presetDependency(project)
+  return id && path.join(path.dirname(path.resolve(dir)), id)
+}
+
 const projectFile = (dir: string): string => path.join(dir, 'project.json')
 
 export function readProjectJsonSync(dir: string): ProjectJson | null {
   try {
-    return JSON.parse(fs.readFileSync(projectFile(dir), 'utf8')) as ProjectJson
+    return parseProjectText(fs.readFileSync(projectFile(dir), 'utf8'))
   } catch {
     return null
   }
@@ -25,10 +36,14 @@ export function readProjectJsonSync(dir: string): ProjectJson | null {
 
 export async function readProjectJson(dir: string): Promise<ProjectJson | null> {
   try {
-    return JSON.parse(await fs.promises.readFile(projectFile(dir), 'utf8')) as ProjectJson
+    return parseProjectText(await fs.promises.readFile(projectFile(dir), 'utf8'))
   } catch {
     return null
   }
+}
+
+export async function readStrictJson(file: string): Promise<unknown> {
+  return JSON.parse((await fs.promises.readFile(file, 'utf8')).replace(/^\uFEFF/, ''))
 }
 
 /** project.json as the editors write it: a BOM and trailing commas happen */

@@ -9,8 +9,6 @@ import {
   type ScreenTarget,
   type TransitionDuration,
   type TransitionMode,
-  type WallpaperBackend,
-  type WallpaperEnvironment,
   type WallpaperMeta
 } from '@shared/types'
 import { getLweStatus } from './lwe-binary'
@@ -25,69 +23,38 @@ import {
   getDefaultWallpaperVolume
 } from './config.service'
 import { findWallpaperVideoFile, getVideoFps } from '../utils/video'
-import { DEFAULT_ENGINE_VOLUME, IMAGE_EXTENSIONS, RECOMMENDED_WEB_FPS } from '@shared/constants'
+import { DEFAULT_ENGINE_VOLUME, DEFAULT_LWE_FPS, IMAGE_EXTENSIONS, RECOMMENDED_WEB_FPS } from '@shared/constants'
 import { resolveEngineFlags } from '@shared/engineFlags'
 import { needsFreshLaunch } from '@shared/compat'
 import { videoSegmentsOf } from '@shared/videoTrim'
-import { applyHyprpaper, applySwaybg, applySwww, hasHyprpaper, prefersHyprpaper, swwwCommand } from './static-wallpaper.service'
+import { applyHyprpaper, applySwaybg, applySwww, prefersHyprpaper, swwwCommand } from './static-wallpaper.service'
 import { execFileAsync } from '../utils/exec'
 import { isDirSync } from '../utils/fsutil'
 
-let envCache: WallpaperEnvironment | null = null
+// Plasma 6 distributions have it under a Qt 6 name, the calls are the same
+const qdbusCommand = (): string | undefined => ['qdbus6', 'qdbus-qt6', 'qdbus'].find((name) => isHostCommandAvailable(name))
 
-export function invalidateEnvCache(): void {
-  envCache = null
-}
+type WallpaperBackend = 'gsettings' | 'qdbus' | 'hyprpaper' | 'swww' | 'swaybg' | 'feh' | 'xwallpaper'
 
-interface BackendCandidate {
-  backend: WallpaperBackend
-  available: boolean
-  // whether picking it automatically is sensible, a backend can be usable and still not the default
-  automatic?: boolean
-}
-
-// the first available automatic candidate wins, for the recommendation and for applying without a choice
-function backendCandidates(desktopEnv: WallpaperEnvironment['desktopEnv'], displayServer: WallpaperEnvironment['displayServer']): BackendCandidate[] {
-  const wayland = displayServer === 'wayland'
-  const hyprland = desktopEnv === 'hyprland'
-  return [
-    { backend: 'gsettings', available: desktopEnv === 'gnome' },
-    { backend: 'qdbus', available: desktopEnv === 'kde' && isHostCommandAvailable('qdbus') },
-    { backend: 'hyprpaper', available: hyprland && hasHyprpaper(), automatic: hyprland && prefersHyprpaper() },
-    { backend: 'swww', available: !!swwwCommand(), automatic: wayland },
-    { backend: 'swaybg', available: isHostCommandAvailable('swaybg'), automatic: wayland },
-    { backend: 'feh', available: isHostCommandAvailable('feh') },
-    { backend: 'xwallpaper', available: isHostCommandAvailable('xwallpaper') }
-  ]
-}
-
-function pickBackend(candidates: BackendCandidate[]): WallpaperBackend | null {
-  return candidates.find((c) => c.available && (c.automatic ?? true))?.backend ?? null
-}
-
-export function detectEnvironment(): WallpaperEnvironment {
-  if (envCache) return envCache
-
-  const platform = os.platform()
-  const displayServer = detectDisplayServer()
+function pickBackend(): WallpaperBackend | undefined {
   const desktopEnv = detectDesktopEnv()
-  const native = platform === 'win32' ? 'windows' : platform === 'darwin' ? 'macos' : null
-  const candidates = native ? [] : backendCandidates(desktopEnv, displayServer)
-
-  envCache = {
-    displayServer,
-    desktopEnv,
-    availableBackends: native ? [native] : candidates.filter((c) => c.available).map((c) => c.backend),
-    recommendedBackend: native ?? pickBackend(candidates) ?? 'auto',
-    linuxWallpaperEngine: getLweStatus()
-  }
-  return envCache
+  const wayland = detectDisplayServer() === 'wayland'
+  const inOrder: [WallpaperBackend, () => boolean][] = [
+    ['gsettings', () => desktopEnv === 'gnome'],
+    ['qdbus', () => desktopEnv === 'kde' && !!qdbusCommand()],
+    ['hyprpaper', () => desktopEnv === 'hyprland' && prefersHyprpaper()],
+    ['swww', () => wayland && !!swwwCommand()],
+    ['swaybg', () => wayland && isHostCommandAvailable('swaybg')],
+    ['feh', () => isHostCommandAvailable('feh')],
+    ['xwallpaper', () => isHostCommandAvailable('xwallpaper')]
+  ]
+  return inOrder.find(([, usable]) => usable())?.[0]
 }
 
-export async function applyWallpaper(imagePath: string, backend?: WallpaperBackend): Promise<void> {
+export async function applyWallpaper(imagePath: string): Promise<void> {
   const platform = os.platform()
   if (platform === 'linux') {
-    await applyLinux(imagePath, backend)
+    await applyLinux(imagePath)
   } else if (platform === 'darwin') {
     await applyMacOS(imagePath)
   } else if (platform === 'win32') {
@@ -97,13 +64,8 @@ export async function applyWallpaper(imagePath: string, backend?: WallpaperBacke
   }
 }
 
-async function applyLinux(imagePath: string, preferredBackend?: WallpaperBackend): Promise<void> {
-  if (preferredBackend && preferredBackend !== 'auto') {
-    await applyWithBackend(preferredBackend, imagePath)
-    return
-  }
-
-  const backend = pickBackend(backendCandidates(detectDesktopEnv(), detectDisplayServer()))
+async function applyLinux(imagePath: string): Promise<void> {
+  const backend = pickBackend()
   if (!backend) {
     throw new Error(
       'No supported wallpaper backend found. Please install awww/swww or swaybg (Wayland), hyprpaper (Hyprland) or feh (X11).'
@@ -129,30 +91,22 @@ async function applyWithBackend(backend: WallpaperBackend, imagePath: string): P
     case 'xwallpaper':
       await execFileAsync(...hostCommand('xwallpaper', ['--zoom', imagePath]))
       break
-    case 'gsettings':
-      await execFileAsync(...hostCommand('gsettings', [
-        'set',
-        'org.gnome.desktop.background',
-        'picture-uri',
-        fileUri(imagePath)
-      ]))
+    case 'gsettings': {
+      const set = (key: string) =>
+        execFileAsync(...hostCommand('gsettings', ['set', 'org.gnome.desktop.background', key, fileUri(imagePath)]))
+      await set('picture-uri')
+      // shown in the dark style, missing before GNOME 42
+      await set('picture-uri-dark').catch(() => {})
       break
+    }
     case 'qdbus':
-      await execFileAsync(...hostCommand('qdbus', [
+      await execFileAsync(...hostCommand(qdbusCommand() ?? 'qdbus', [
         'org.kde.plasmashell',
         '/PlasmaShell',
         'org.kde.PlasmaShell.evaluateScript',
         plasmaWallpaperScript(imagePath)
       ]))
       break
-    case 'windows':
-      await applyWindows(imagePath)
-      break
-    case 'macos':
-      await applyMacOS(imagePath)
-      break
-    default:
-      throw new Error(`Unknown backend: ${backend}`)
   }
 }
 
@@ -199,26 +153,38 @@ function findWallpaperImage(dirPath: string): string {
 }
 
 // the engine's own default needs no flag
-function defaultVolumeArg(): number | undefined {
+export function defaultVolumeArg(): number | undefined {
   const volume = getDefaultWallpaperVolume()
   return volume === DEFAULT_ENGINE_VOLUME ? undefined : volume
 }
 
 export type LaunchSettings = Pick<WallpaperMeta, 'type'> & Partial<WallpaperMeta>
 
+async function fpsOf(wallpaper: LaunchSettings): Promise<number | undefined> {
+  if (wallpaper.fpsOverride !== undefined) return wallpaper.fpsOverride
+  if (wallpaper.type === 'video' && wallpaper.localPath && getRecommendedFpsEnabled()) {
+    const videoFile = findWallpaperVideoFile(wallpaper.localPath, wallpaper.file)
+    const videoFps = videoFile && (await getVideoFps(videoFile))
+    if (videoFps) return videoFps
+  }
+  if (wallpaper.type === 'web' && getRecommendedWebFpsEnabled()) return RECOMMENDED_WEB_FPS
+  return getDefaultFps() ?? undefined
+}
+
+// the engine starts a web page's browser at 60 unless its limit is higher by then, and that stays
+const WEB_LIVE_MAX_FPS = 60
+
+/** The limit a running engine can take for this wallpaper, null when only a new start gets there */
+export async function liveFpsOf(wallpaper: LaunchSettings): Promise<number | null> {
+  const fps = (await fpsOf(wallpaper)) ?? DEFAULT_LWE_FPS
+  return wallpaper.type === 'web' && fps > WEB_LIVE_MAX_FPS ? null : fps
+}
+
 export async function lweOptionsFor(
   wallpaper: LaunchSettings,
-  options: { fps?: number; volume?: number; transition?: TransitionMode; transitionDuration?: TransitionDuration } = {}
+  options: { fps?: number; volume?: number; forceFresh?: boolean; transition?: TransitionMode; transitionDuration?: TransitionDuration } = {}
 ): Promise<LweLaunchOptions> {
-  let fps = options.fps ?? wallpaper.fpsOverride
-  if (fps === undefined && wallpaper.type === 'video' && wallpaper.localPath && getRecommendedFpsEnabled()) {
-    const videoFile = findWallpaperVideoFile(wallpaper.localPath, wallpaper.file)
-    if (videoFile) fps = await getVideoFps(videoFile)
-  }
-  if (fps === undefined && wallpaper.type === 'web' && getRecommendedWebFpsEnabled()) {
-    fps = RECOMMENDED_WEB_FPS
-  }
-  fps = fps ?? getDefaultFps() ?? undefined
+  const fps = options.fps ?? (await fpsOf(wallpaper))
 
   return {
     engineFlags: resolveEngineFlags(
@@ -253,7 +219,8 @@ export async function lweOptionsFor(
     videoSegments: wallpaper.type === 'video' ? videoSegmentsOf(wallpaper) : undefined,
     audioSensitivity: wallpaper.audioSensitivity,
     soundVolume: wallpaper.soundVolume,
-    customArgs: wallpaper.customArgs
+    customArgs: wallpaper.customArgs,
+    forceFresh: options.forceFresh || needsFreshLaunch(wallpaper.compat)
   }
 }
 
@@ -265,20 +232,19 @@ export function usesEngine(wallpaper: WallpaperMeta): boolean {
   return isAnimatedWallpaper(wallpaper) && os.platform() === 'linux' && getLweStatus().installed
 }
 
-export async function applyWallpaperMeta(
-  wallpaper: WallpaperMeta,
-  options: {
-    fps?: number
-    volume?: number
-    backend?: WallpaperBackend
-    dependencyPrompt?: 'always' | 'once' | 'never'
-    screen?: ScreenTarget
-    span?: string[]
-    forceFresh?: boolean
-    transition?: TransitionMode
-    transitionDuration?: TransitionDuration
-  } = {}
-): Promise<string> {
+export type DependencyPrompt = 'always' | 'once' | 'never'
+
+export interface ApplyOptions {
+  volume?: number
+  dependencyPrompt?: DependencyPrompt
+  screen?: ScreenTarget
+  span?: string[]
+  forceFresh?: boolean
+  transition?: TransitionMode
+  transitionDuration?: TransitionDuration
+}
+
+export async function applyWallpaperMeta(wallpaper: WallpaperMeta, options: ApplyOptions = {}): Promise<string> {
   if (!wallpaper.localPath) throw new Error(`Wallpaper ${wallpaper.id} has no local path`)
 
   await ensureDependencyInstalled(wallpaper, options.dependencyPrompt)
@@ -287,13 +253,12 @@ export async function applyWallpaperMeta(
     await launchLweAsync(wallpaper.localPath, {
       ...(await lweOptionsFor(wallpaper, options)),
       screen: options.screen,
-      span: options.span,
-      forceFresh: options.forceFresh || needsFreshLaunch(wallpaper.compat)
+      span: options.span
     })
     return wallpaper.localPath
   }
 
   const appliedPath = findWallpaperImage(wallpaper.localPath)
-  await applyWallpaper(appliedPath, options.backend)
+  await applyWallpaper(appliedPath)
   return appliedPath
 }

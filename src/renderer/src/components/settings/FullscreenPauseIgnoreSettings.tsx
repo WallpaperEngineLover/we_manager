@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useConfigSection } from '../../hooks/queries'
 import { t } from '../../i18n'
+import { SectionTitle, textInputClass } from './SettingsCard'
 
 export default function FullscreenPauseIgnoreSettings() {
   const [section, change] = useConfigSection(
@@ -18,17 +19,14 @@ export default function FullscreenPauseIgnoreSettings() {
 
   return (
     <div>
-      <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">
-        {t('settings.fullscreenIgnore')}
-      </label>
-      <p className="mt-1 text-xs text-gray-600">{t('settings.fullscreenIgnoreHint')}</p>
+      <SectionTitle title={t('settings.fullscreenIgnore')} hint={t('settings.fullscreenIgnoreHint')} />
       <textarea
         value={text}
         rows={3}
         placeholder="mpv&#10;org.kde.krunner"
         onChange={(e) => { setText(e.target.value) }}
         onBlur={() => { change({ ids: text.split('\n').map((line) => line.trim()).filter(Boolean) }) }}
-        className="mt-2 w-72 rounded-lg bg-fg/5 px-3 py-2 text-sm text-gray-200 outline-none focus:ring-1 focus:ring-accent-500"
+        className={`mt-2 w-72 ${textInputClass}`}
       />
       <p className="mt-1 text-xs text-gray-600">{t('settings.ledsApply')}</p>
     </div>

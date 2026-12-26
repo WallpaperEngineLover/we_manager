@@ -1,11 +1,9 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import type { WallpaperMeta } from '@shared/types'
-import { isCommandAvailable } from './platform'
-import { findWallpaperVideoFile } from './video'
-import { execFileAsync } from './exec'
+import { findWallpaperVideoFile, probeVideoStream } from './video'
 import { readPkgEntry } from './pkg'
-import { parseProjectText } from './projectJson'
+import { parseProjectText, readProjectJson } from './projectJson'
 
 async function readSceneJson(localPath: string, sceneFile: string): Promise<unknown> {
   try {
@@ -18,7 +16,6 @@ async function readSceneJson(localPath: string, sceneFile: string): Promise<unkn
       raw ??= await readPkgEntry(path.join(localPath, 'scene.pkg'), sceneFile)
     }
     if (!raw) return undefined
-    // authors ship trailing commas
     return parseProjectText(raw.toString('utf8')) ?? undefined
   } catch {
     return undefined
@@ -34,13 +31,7 @@ interface Project {
   general?: { properties?: ProjectProperties }
 }
 
-async function readProject(localPath: string): Promise<Project | undefined> {
-  try {
-    return JSON.parse(await fs.promises.readFile(path.join(localPath, 'project.json'), 'utf8')) as Project
-  } catch {
-    return undefined
-  }
-}
+const readProject = (localPath: string): Promise<Project | null> => readProjectJson(localPath) as Promise<Project | null>
 
 function generalFlag(general: Record<string, unknown>, key: string, properties: ProjectProperties): boolean {
   const v = general[key]
@@ -58,15 +49,9 @@ export function sceneUsesHdr(scene: unknown, properties: ProjectProperties): boo
 }
 
 async function videoIsHdr(file: string): Promise<boolean | undefined> {
-  if (!isCommandAvailable('ffprobe')) return undefined
   try {
-    const { stdout } = await execFileAsync('ffprobe', [
-      '-v', 'error',
-      '-select_streams', 'v:0',
-      '-show_entries', 'stream=color_transfer',
-      '-of', 'csv=p=0',
-      file
-    ], { timeout: 10_000, encoding: 'utf8' })
+    const stdout = await probeVideoStream(file, 'stream=color_transfer', 'csv=p=0')
+    if (stdout === undefined) return undefined
     const transfer = stdout.trim().split('\n')[0]?.trim()
     return transfer === 'smpte2084' || transfer === 'arib-std-b67'
   } catch {

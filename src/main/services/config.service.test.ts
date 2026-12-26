@@ -4,6 +4,7 @@ import * as path from 'path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const userData = vi.hoisted(() => ({ dir: '' }))
+const stores = vi.hoisted(() => [] as Record<string, unknown>[])
 
 vi.mock('electron', () => ({ app: { getPath: () => userData.dir } }))
 vi.mock('../utils/safeStore', () => {
@@ -11,6 +12,7 @@ vi.mock('../utils/safeStore', () => {
     data: Record<string, unknown>
     constructor(private defaults: Record<string, unknown>) {
       this.data = structuredClone(defaults)
+      stores.push(this.data)
     }
     get(key: string, fallback?: unknown) { return key in this.data ? this.data[key] : fallback }
     set(key: string, value: unknown) { this.data[key] = value }
@@ -167,10 +169,12 @@ describe('split screens', () => {
 describe('engine flags and presets', () => {
   it('keeps disableAnimations under its own key', () => {
     config.setGlobalEngineFlags({ automute: true, disableAnimations: true } as never)
-    expect(config.getDisableAnimations()).toBe(true)
+    const stored = stores.find((data) => 'engineFlags' in data)!
+    expect(stored).toMatchObject({ disableAnimations: true, engineFlags: { automute: true } })
+    expect(stored.engineFlags).not.toHaveProperty('disableAnimations')
     expect(config.getGlobalEngineFlags()).toMatchObject({ automute: true, disableAnimations: true })
     config.setGlobalEngineFlags({ automute: false } as never)
-    expect(config.getDisableAnimations()).toBe(false)
+    expect(config.getGlobalEngineFlags().disableAnimations).toBe(false)
   })
 
   it('does not store built-in presets', () => {

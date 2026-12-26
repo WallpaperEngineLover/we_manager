@@ -24,8 +24,10 @@ vi.mock('electron', () => ({
 vi.mock('fs', async (orig) => ({ ...(await orig<typeof import('fs')>()), writeFileSync: fsMock.writeFileSync }))
 vi.mock('../services/wallpaper.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/library.service', async () => (await import('../test-utils/autoMock')).auto())
-vi.mock('../services/wallpaper-state.service', async () => (await import('../test-utils/autoMock')).auto())
+vi.mock('../services/library-backfill', async () => (await import('../test-utils/autoMock')).auto())
+vi.mock('../services/hotkeys.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/playlist-player.service', async () => (await import('../test-utils/autoMock')).auto())
+vi.mock('../services/playlist-pause.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/display.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/config.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/thumbnail.service', async () => (await import('../test-utils/autoMock')).auto())
@@ -52,9 +54,7 @@ vi.mock('../services/diagnostics.service', async () => {
 })
 
 const { spy } = await import('../test-utils/autoMock')
-const wallpaperSvc = await import('../services/wallpaper.service')
 const library = await import('../services/library.service')
-const state = await import('../services/wallpaper-state.service')
 const player = await import('../services/playlist-player.service')
 const display = await import('../services/display.service')
 const config = await import('../services/config.service')
@@ -69,6 +69,7 @@ const profiles = await import('../services/profile.service')
 const ruleActions = await import('../services/rule-actions.service')
 const schedule = await import('../services/schedule.service')
 const diagnostics = await import('../services/diagnostics.service')
+const backfill = await import('../services/library-backfill')
 const tools = await import('../services/video-tools.service')
 const updates = await import('../services/update.service')
 const prebuilt = await import('../services/lwe-prebuilt.service')
@@ -103,22 +104,14 @@ beforeEach(() => {
 describe('wallpaper handlers', () => {
   const wallpaper = { id: '1', appliedCount: 2 }
 
-  it('returns the active wallpaper or null', async () => {
-    spy(state.getActiveWallpaperId).mockReturnValueOnce('1')
-    spy(library.getWallpaper).mockReturnValueOnce(wallpaper)
-    await expect(call(IpcChannels.WALLPAPER_GET_ACTIVE)).resolves.toBe(wallpaper)
-    spy(state.getActiveWallpaperId).mockReturnValueOnce(null)
-    await expect(call(IpcChannels.WALLPAPER_GET_ACTIVE)).resolves.toBeNull()
-  })
-
   it('applies a wallpaper, releases the playlist screens and counts the use', async () => {
     spy(library.getWallpaper).mockReturnValue(wallpaper)
     spy(display.expandScreen).mockReturnValue(['DP-1', 'DP-2'])
     spy(display.showWallpaper).mockResolvedValue('/applied')
     spy(display.isShownOn).mockReturnValue(true)
-    await expect(call(IpcChannels.WALLPAPER_APPLY, { wallpaperId: '1', screen: '*', backend: 'auto' })).resolves.toEqual({ ok: true, appliedPath: '/applied' })
+    await expect(call(IpcChannels.WALLPAPER_APPLY, { wallpaperId: '1', screen: '*' })).resolves.toEqual({ ok: true, appliedPath: '/applied' })
     expect(player.releasePlaylistScreen).toHaveBeenCalledTimes(2)
-    expect(library.updateWallpaper).toHaveBeenCalledWith('1', expect.objectContaining({ appliedCount: 3 }))
+    expect(library.countApplied).toHaveBeenCalledWith('1')
   })
 
   it('does not count a wallpaper that did not end up on the screen', async () => {
@@ -126,20 +119,13 @@ describe('wallpaper handlers', () => {
     spy(display.expandScreen).mockReturnValue([])
     spy(display.isShownOn).mockReturnValue(false)
     await call(IpcChannels.WALLPAPER_APPLY, { wallpaperId: '1', screen: 'DP-1' })
-    expect(library.updateWallpaper).not.toHaveBeenCalled()
+    expect(library.countApplied).not.toHaveBeenCalled()
   })
 
   it('refuses an unknown wallpaper', async () => {
     spy(library.getWallpaper).mockReturnValue(undefined)
     await expect(call(IpcChannels.WALLPAPER_APPLY, { wallpaperId: 'x' })).rejects.toThrow(/not found/)
     await expect(call(IpcChannels.WALLPAPER_SHOW_SPAN, 'x', [])).rejects.toThrow(/not found/)
-  })
-
-  it('stops the screens it names', async () => {
-    spy(display.expandScreen).mockReturnValue(['DP-1'])
-    await expect(call(IpcChannels.WALLPAPER_STOP, 'DP-1')).resolves.toEqual({ ok: true })
-    expect(player.releasePlaylistScreen).toHaveBeenCalledWith('DP-1')
-    expect(display.stopDisplay).toHaveBeenCalledWith('DP-1')
   })
 
   it('spans a wallpaper and counts it only when it was shown', async () => {
@@ -151,7 +137,7 @@ describe('wallpaper handlers', () => {
       return true
     })
     await expect(call(IpcChannels.WALLPAPER_SHOW_SPAN, '1', ['A', 'B'])).resolves.toEqual({ ok: true })
-    expect(library.updateWallpaper).toHaveBeenCalledTimes(1)
+    expect(library.countApplied).toHaveBeenCalledTimes(1)
     expect(player.releasePlaylistScreen).toHaveBeenCalledTimes(2)
   })
 
@@ -183,8 +169,6 @@ describe('wallpaper handlers', () => {
   })
 
   it('forwards the simple reads', async () => {
-    spy(wallpaperSvc.detectEnvironment).mockReturnValue('env')
-    await expect(call(IpcChannels.WALLPAPER_DETECT_ENV)).resolves.toBe('env')
     await call(IpcChannels.WALLPAPER_GENERATE_THUMBNAIL, '1')
     expect(thumbs.generateThumbnail).toHaveBeenCalledWith('1')
     await call(IpcChannels.WALLPAPER_DELETE_THUMBNAIL, '1')
@@ -199,14 +183,10 @@ describe('library handlers', () => {
     expect(library.probeMissingDurations).toHaveBeenCalledWith([{ id: 'a' }])
   })
 
-  it('returns the changed wallpaper after an update or a tag change', async () => {
+  it('returns the changed wallpaper after an update', async () => {
     spy(library.getWallpaper).mockReturnValue({ id: 'a' })
     await expect(call(IpcChannels.LIBRARY_UPDATE, 'a', { title: 'x' })).resolves.toEqual({ id: 'a' })
     expect(library.updateWallpaper).toHaveBeenCalledWith('a', { title: 'x' })
-    await call(IpcChannels.LIBRARY_ADD_TAG, 'a', 't')
-    expect(library.addTag).toHaveBeenCalledWith('a', 't')
-    await call(IpcChannels.LIBRARY_REMOVE_TAG, 'a', 't')
-    expect(library.removeTag).toHaveBeenCalledWith('a', 't')
   })
 
   it('restores stashes, scans and then checks the backups', async () => {
@@ -218,13 +198,9 @@ describe('library handlers', () => {
     expect(order).toEqual(['stash', 'scan', 'backups'])
   })
 
-  it('searches by text and transfers with the window', async () => {
-    await call(IpcChannels.LIBRARY_SEARCH, 'cat')
-    expect(library.getAllWallpapers).toHaveBeenCalledWith({ searchText: 'cat' })
+  it('transfers with the window and checks all for availability', async () => {
     await call(IpcChannels.LIBRARY_TRANSFER, ['1'], '/lib', 'copy')
     expect(transfer.transferWallpapers).toHaveBeenCalledWith(['1'], '/lib', 'copy', win)
-    await call(IpcChannels.LIBRARY_DELETE, '1')
-    expect(library.deleteWallpaper).toHaveBeenCalledWith('1')
     await call(IpcChannels.LIBRARY_CHECK_UNAVAILABLE)
     expect(library.checkUnavailableWallpapers).toHaveBeenCalledWith(true)
   })
@@ -285,15 +261,16 @@ describe('playlist handlers', () => {
     expect(player.startPlaylist).toHaveBeenCalledWith('p', 'A')
     await call(IpcChannels.PLAYLIST_PLAY_ITEM, 'p', '1', 'A')
     expect(player.playItem).toHaveBeenCalledWith('p', '1', 'A')
+    await call(IpcChannels.PLAYLIST_STOP, 'A')
+    expect(player.stopPlaylist).toHaveBeenCalledWith('A')
     for (const [channel, fn] of [
-      [IpcChannels.PLAYLIST_STOP, 'stopPlaylist'], [IpcChannels.PLAYLIST_PAUSE, 'pausePlaylist'], [IpcChannels.PLAYLIST_RESUME, 'resumePlaylist'],
+      [IpcChannels.PLAYLIST_PAUSE, 'pausePlaylist'], [IpcChannels.PLAYLIST_RESUME, 'resumePlaylist'],
       [IpcChannels.PLAYLIST_NEXT, 'nextItem'], [IpcChannels.PLAYLIST_PREVIOUS, 'previousItem']
     ] as const) {
-      await call(channel, 'A')
-      expect(spy((player as never)[fn])).toHaveBeenCalledWith('A')
+      await call(channel, ['A', 'B'])
+      expect(spy((player as never)[fn]).mock.calls).toEqual([['A'], ['B']])
     }
     await call(IpcChannels.PLAYLIST_GET_ALL)
-    await call(IpcChannels.PLAYLIST_GET_ONE, 'p')
     await call(IpcChannels.PLAYLIST_CREATE, 'T')
     await call(IpcChannels.PLAYLIST_RENAME, 'p', 'N')
     await call(IpcChannels.PLAYLIST_GET_STATE)
@@ -390,6 +367,7 @@ describe('diagnostics handlers', () => {
 describe('video tools and update handlers', () => {
   it('forwards the video tool calls and answers ok', async () => {
     await expect(call(IpcChannels.VIDEO_TOOLS_DOWNLOAD)).resolves.toEqual({ ok: true })
+    expect(backfill.recheckHdr).toHaveBeenCalled()
     await expect(call(IpcChannels.VIDEO_TOOLS_REMOVE)).resolves.toEqual({ ok: true })
     await expect(call(IpcChannels.VIDEO_TOOLS_CANCEL)).resolves.toEqual({ ok: true })
     await expect(call(IpcChannels.VIDEO_TOOLS_FINISH, '1', true)).resolves.toEqual({ ok: true })

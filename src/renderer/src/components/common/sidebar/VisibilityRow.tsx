@@ -3,12 +3,26 @@ import { Eye, EyeOff, Pin } from 'lucide-react'
 import clsx from 'clsx'
 import { t } from '../../../i18n'
 
-export type ObjectState = 'default' | 'hidden' | 'forced'
+type ObjectState = 'default' | 'hidden' | 'forced'
 
 export function objectState(objId: string, disabled: string[], enabled: string[]): ObjectState {
   if (disabled.includes(objId)) return 'hidden'
   if (enabled.includes(objId)) return 'forced'
   return 'default'
+}
+
+export function afterToggle(disabledIds: string[], enabledIds: string[], id: string): { disabled: string[]; enabled: string[] } {
+  const disabled = new Set(disabledIds)
+  const enabled = new Set(enabledIds)
+  if (disabled.has(id)) {
+    disabled.delete(id)
+    enabled.add(id)
+  } else if (enabled.has(id)) {
+    enabled.delete(id)
+  } else {
+    disabled.add(id)
+  }
+  return { disabled: [...disabled], enabled: [...enabled] }
 }
 
 export function VisibilityRow({

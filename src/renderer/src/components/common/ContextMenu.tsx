@@ -29,7 +29,7 @@ export function ContextMenu({
     <div
       ref={ref}
       className={clsx('fixed z-50 text-sm', POPUP_CLASS, className)}
-      style={{ left: pos?.x ?? x, top: pos?.y ?? y }}
+      style={{ left: pos.x, top: pos.y }}
     >
       {children}
     </div>

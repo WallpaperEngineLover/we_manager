@@ -34,7 +34,8 @@ export default function PlaylistsView({ onBrowseCreator }: PlaylistsViewProps) {
   const wallpaperById = useMemo(() => new Map(wallpapers.map((w) => [w.id, w])), [wallpapers])
   const playbackStates = usePlaybackStates()
   const { targets, perScreen } = useDisplayTargets()
-  const [screen, setScreen] = useState<ScreenTarget>('*')
+  const [pickedScreen, setPickedScreen] = useState<ScreenTarget>('*')
+  const screen = targets.includes(pickedScreen) ? pickedScreen : '*'
   const applyWallpaper = useApplyWallpaper()
   const subscribe = useSubscribe()
   const unsubscribe = useUnsubscribe()
@@ -95,7 +96,7 @@ export default function PlaylistsView({ onBrowseCreator }: PlaylistsViewProps) {
                 perScreen={perScreen}
                 targets={targets}
                 screen={screen}
-                setScreen={setScreen}
+                setScreen={setPickedScreen}
                 isThisPlaylistActive={isThisPlaylistActive}
                 isPlaying={isPlaying}
                 thisStates={thisStates}

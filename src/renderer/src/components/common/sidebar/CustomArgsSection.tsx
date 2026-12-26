@@ -1,29 +1,14 @@
-import { useState } from 'react'
 import { Terminal } from 'lucide-react'
 import { t, tn } from '../../../i18n'
 import { blurOnEnter } from '../../../utils/dom'
 import Advanced from '../Advanced'
 import SidebarSection, { CustomBadge } from './SidebarSection'
 import type { SceneSectionProps } from './sidebarPersist'
+import { useDraftCommit } from './useDraftCommit'
 
 export default function CustomArgsSection({ meta, localPath, lweInstalled, persist }: SceneSectionProps) {
-  const [customArgsDraft, setCustomArgsDraft] = useState<string | null>(null)
-  const [isCommittingCustomArgs, setIsCommittingCustomArgs] = useState(false)
-  const customArgs = customArgsDraft ?? meta?.customArgs ?? ''
-
-  async function commitCustomArgs(value: string) {
-    if (value === (meta?.customArgs ?? '')) {
-      setCustomArgsDraft(null)
-      return
-    }
-    setIsCommittingCustomArgs(true)
-    try {
-      await persist({ customArgs: value || undefined })
-    } finally {
-      setCustomArgsDraft(null)
-      setIsCommittingCustomArgs(false)
-    }
-  }
+  const saved = meta?.customArgs ?? ''
+  const { value: customArgs, setDraft, committing, commit } = useDraftCommit(saved, (value) => persist({ customArgs: value || undefined }))
 
   if (!(localPath && lweInstalled && meta?.type && meta.type !== 'application')) return null
 
@@ -32,7 +17,7 @@ export default function CustomArgsSection({ meta, localPath, lweInstalled, persi
       <SidebarSection
         icon={Terminal}
         title={t('detail.customArgs')}
-        busy={isCommittingCustomArgs}
+        busy={committing}
         defaultOpen={customArgs !== ''}
         badge={customArgs !== '' && <CustomBadge label={t('thumb.customBadge')} />}
       >
@@ -43,9 +28,9 @@ export default function CustomArgsSection({ meta, localPath, lweInstalled, persi
           type="text"
           spellCheck={false}
           value={customArgs}
-          disabled={isCommittingCustomArgs}
-          onChange={(e) => { setCustomArgsDraft(e.target.value) }}
-          onBlur={(e) => void commitCustomArgs(e.target.value)}
+          disabled={committing}
+          onChange={(e) => { setDraft(e.target.value) }}
+          onBlur={(e) => { if (e.target.value === saved) setDraft(null); else void commit(e.target.value) }}
           onKeyDown={blurOnEnter}
           placeholder="--render-debug skip-effect=726"
           className="mt-1.5 w-full rounded border border-fg/10 bg-black/30 px-2 py-1 text-xs text-gray-200 placeholder:text-gray-600 focus:border-accent-500/50 focus:outline-none disabled:opacity-50"

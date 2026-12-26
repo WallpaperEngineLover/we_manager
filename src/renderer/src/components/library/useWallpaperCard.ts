@@ -2,8 +2,9 @@ import { useState, useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { WallpaperMeta } from '@shared/types'
 import { useToast } from '../common/Toast'
+import { useBusy } from '../../hooks/useBusy'
 import { t } from '../../i18n'
-import { markWorkshopSubscribed, useApplyWallpaper } from '../../hooks/useWallpaperActions'
+import { useApplyWallpaper } from '../../hooks/useWallpaperActions'
 
 interface Input {
   wallpaper: WallpaperMeta
@@ -40,17 +41,24 @@ export function useWallpaperCard({ wallpaper, currentPlaylistId, isInCurrentPlay
   const { showToast } = useToast()
   const applyWallpaper = useApplyWallpaper()
   const queryClient = useQueryClient()
-  const [isApplying, setIsApplying] = useState(false)
+  const [isApplying, runApply] = useBusy()
   const [unsubState, setUnsubState] = useState<'idle' | 'confirm' | 'pending'>('idle')
   const [error, setError] = useState<string | null>(null)
-  const [fpsInput, setFpsInput] = useState(wallpaper.fpsOverride != null ? String(wallpaper.fpsOverride) : '')
-  const [isAddingToPlaylist, setIsAddingToPlaylist] = useState(false)
+  const savedFps = wallpaper.fpsOverride != null ? String(wallpaper.fpsOverride) : ''
+  const [fpsInput, setFpsInput] = useState(savedFps)
+  const [syncedFps, setSyncedFps] = useState(savedFps)
+  const [isAddingToPlaylist, runAdd] = useBusy()
   const [isRedownloading, setIsRedownloading] = useState(false)
+
+  if (syncedFps !== savedFps) {
+    setSyncedFps(savedFps)
+    setFpsInput(savedFps)
+  }
 
   const downloadPercentage = useDownloadPercentage(wallpaper, () => { setIsRedownloading(false) })
 
-  function refreshLibrary() {
-    void queryClient.invalidateQueries({ queryKey: ['library'] })
+  async function refreshLibrary() {
+    await queryClient.invalidateQueries({ queryKey: ['library'] })
   }
 
   async function handleRedownload(e: React.MouseEvent) {
@@ -60,47 +68,39 @@ export function useWallpaperCard({ wallpaper, currentPlaylistId, isInCurrentPlay
     setError(null)
     try {
       await window.electronAPI.steam.redownload(wallpaper.id)
-      refreshLibrary()
     } catch (err) {
       setError((err as Error).message)
-      refreshLibrary()
     } finally {
+      void refreshLibrary()
       setIsRedownloading(false)
     }
   }
 
   async function handleApply() {
-    setIsApplying(true)
     setError(null)
-    try {
-      await applyWallpaper(wallpaper.id, undefined, setError)
-    } finally {
-      setIsApplying(false)
-    }
+    await runApply(() => applyWallpaper(wallpaper.id, undefined, setError))
   }
 
   function handleFpsBlur() {
     const trimmed = fpsInput.trim()
     const parsed = trimmed === '' ? undefined : parseInt(trimmed, 10)
     if (parsed !== undefined && (isNaN(parsed) || parsed < 1)) return
-    const current = wallpaper.fpsOverride
-    if ((parsed ?? undefined) === current) return
-    window.electronAPI.library.update(wallpaper.id, { fpsOverride: parsed }).catch(console.error)
+    if (parsed === wallpaper.fpsOverride) return
+    window.electronAPI.library.update(wallpaper.id, { fpsOverride: parsed }).then(refreshLibrary).catch(console.error)
   }
 
   async function handleAddToPlaylist() {
     if (!currentPlaylistId || isAddingToPlaylist || isInCurrentPlaylist) return
-    setIsAddingToPlaylist(true)
     setError(null)
-    try {
-      await window.electronAPI.playlist.addItems(currentPlaylistId, [wallpaper.id])
-      showToast(t('playlist.addedToCurrent'))
-      void queryClient.invalidateQueries({ queryKey: ['playlists'] })
-    } catch (err) {
-      setError((err as Error).message)
-    } finally {
-      setIsAddingToPlaylist(false)
-    }
+    await runAdd(async () => {
+      try {
+        await window.electronAPI.playlist.addItems(currentPlaylistId, [wallpaper.id])
+        showToast(t('playlist.addedToCurrent'))
+        void queryClient.invalidateQueries({ queryKey: ['playlists'] })
+      } catch (err) {
+        setError((err as Error).message)
+      }
+    })
   }
 
   async function handleUnsubscribeClick(e: React.MouseEvent) {
@@ -109,12 +109,18 @@ export function useWallpaperCard({ wallpaper, currentPlaylistId, isInCurrentPlay
     if (unsubState !== 'confirm') return
     setUnsubState('pending')
     try {
-      await window.electronAPI.steam.unsubscribe(wallpaper.id)
-      markWorkshopSubscribed(queryClient, [wallpaper.id], false)
-      refreshLibrary()
+      if (wallpaper.source === 'local') {
+        const { failed } = await window.electronAPI.library.deleteLocal([wallpaper.id])
+        if (failed.length > 0) throw new Error(failed[0].reason)
+      } else {
+        await window.electronAPI.steam.unsubscribe(wallpaper.id)
+      }
       void queryClient.invalidateQueries({ queryKey: ['folders'] })
+      await refreshLibrary()
     } catch (err) {
       setError((err as Error).message)
+    } finally {
+      // one with a backup keeps its card
       setUnsubState('idle')
     }
   }

@@ -41,7 +41,7 @@ export default function EngineFlagsSection({ flags = {}, onChange }: Props) {
     const preset = presets.find((p) => p.id === id)
     if (!preset) return
     const presetFlags = normalizeWallpaperFlags(preset.flags)
-    // engine flags in a patch restart a playing engine, so they only go in when the preset has some for a wallpaper
+    // engine flags in a patch apply a playing wallpaper again, so they only go in when the preset has some for a wallpaper
     const patch: Pick<WallpaperMeta, 'engineFlags' | 'fpsOverride'> = {}
     if (presetFlags) patch.engineFlags = { ...flags, ...presetFlags }
     if (preset.fps !== undefined) patch.fpsOverride = preset.fps ?? undefined

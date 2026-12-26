@@ -27,11 +27,9 @@ export function useTroubleshootingSettings(onReset: () => void) {
 
   return {
     applyConfig,
-    disablePuppetAnimation: disablePuppetAnimation.on,
-    scriptLimits: scriptLimits.on,
-    handleResetEngineSettings,
-    handleScriptLimitsToggle: scriptLimits.toggle,
-    handleDisablePuppetAnimationToggle: disablePuppetAnimation.toggle
+    disablePuppetAnimation,
+    scriptLimits,
+    handleResetEngineSettings
   }
 }
 

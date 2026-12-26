@@ -81,7 +81,7 @@ export default function LibraryGrid({
         </div>
       )}
       {!showFolders && creatingIn && (
-        <div className="mb-3 max-w-xs rounded bg-fg/5">{<NewFolderInput tree={tree} depth={0} />}</div>
+        <div className="mb-3 max-w-xs rounded bg-fg/5"><NewFolderInput tree={tree} depth={0} /></div>
       )}
       {isLoading && <LoadingSpinner />}
       {!isLoading && wallpapers.length === 0 && !(activeFolder && gridFolders.length > 0) && (

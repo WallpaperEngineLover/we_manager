@@ -3,7 +3,6 @@ import {
   ALL_RESOLUTION_TAGS,
   WE_RESOLUTION_GROUPS,
   resolutionsFromTags,
-  isGroupSelected,
   setGroupSelected,
   migrateResolutionSelection
 } from './resolutions'
@@ -22,7 +21,7 @@ describe('resolutions', () => {
   it('toggles whole groups', () => {
     const dual = WE_RESOLUTION_GROUPS.find((g) => g.label === 'Dual Monitor')!
     const on = setGroupSelected(['1920 x 1080'], dual, true)
-    expect(isGroupSelected(on, dual)).toBe(true)
+    expect(on).toEqual(expect.arrayContaining(['1920 x 1080', ...dual.items.map((i) => i.tag)]))
     expect(setGroupSelected(on, dual, false)).toEqual(['1920 x 1080'])
   })
 

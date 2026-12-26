@@ -15,9 +15,18 @@ const h = vi.hoisted(() => ({
   player: {
     nextItem: vi.fn<() => Promise<never[]>>(async () => []),
     previousItem: vi.fn<() => Promise<never[]>>(async () => []),
+    pausePlaylist: vi.fn<() => void>(),
+    resumePlaylist: vi.fn<() => void>(),
+    getPlaybackStates: () => [],
     togglePlayback: vi.fn<() => void>(),
-    stopPlaylist: vi.fn<() => void>()
-  }
+    stopPlaylist: vi.fn<() => void>(),
+    startPlaylist: vi.fn<(id: string) => void>(),
+    continuePlaylist: vi.fn<(id: string) => boolean>(() => false)
+  },
+  playlists: new Map<string, string>(),
+  playlistsChanged: [] as (() => void)[],
+  wallpapersPaused: false,
+  setWallpapersPaused: vi.fn<(paused: boolean) => void>()
 }))
 
 vi.mock('electron', () => ({
@@ -52,6 +61,11 @@ vi.mock('../utils/platform', () => ({
 vi.mock('../utils/notifyWindow', () => ({ getMainWindow: () => ({}), sendToRenderer: () => { h.told++ } }))
 vi.mock('../i18n', () => ({ t: (key: string) => key }))
 vi.mock('./playlist-player.service', () => h.player)
+vi.mock('./playlist.service', () => ({
+  getPlaylist: (id: string) => (h.playlists.has(id) ? { id, title: h.playlists.get(id), items: [{ wallpaperId: '1' }] } : null),
+  onPlaylistsChanged: (cb: () => void) => { h.playlistsChanged.push(cb) }
+}))
+vi.mock('./playlist-pause.service', () => ({ areWallpapersPaused: () => h.wallpapersPaused, setWallpapersPaused: h.setWallpapersPaused }))
 
 let service: typeof import('./hotkeys.service')
 
@@ -64,6 +78,9 @@ beforeEach(async () => {
   h.x11 = true
   h.desktop = 'gnome'
   h.portal = []
+  h.playlists.clear()
+  h.playlistsChanged = []
+  h.wallpapersPaused = false
   h.told = 0
   h.forgot = 0
   h.wayland = false
@@ -293,5 +310,54 @@ describe('wayland', () => {
     expect(service.setSystemWideHotkeys(true).portal).toBe(false)
     expect(h.portal).toHaveLength(0)
     expect(h.registered.size).toBe(4)
+  })
+})
+
+describe('playlist and wallpaper keys', () => {
+  const press = (action: string) => service.runPlaybackHotkey(action as never, 'window')
+
+  it('starts the playlist, or lets one that is up go on where it is', async () => {
+    h.playlists.set('a', 'Mix')
+    await press('playlist:a')
+    expect(h.player.startPlaylist).toHaveBeenCalledWith('a')
+    h.player.continuePlaylist.mockReturnValueOnce(true)
+    await press('playlist:a')
+    expect(h.player.startPlaylist).toHaveBeenCalledOnce()
+    expect(h.player.continuePlaylist.mock.calls).toEqual([['a'], ['a']])
+    await press('playlist:gone')
+    expect(h.player.startPlaylist).toHaveBeenCalledOnce()
+  })
+
+  it('binds a playlist by its title, only while it is there, and frees the key of a deleted one', () => {
+    h.x11 = false
+    h.playlists.set('a', 'Mix')
+    service.initHotkeys()
+    service.setSystemWideHotkeys(true)
+    service.setHotkey('playlist:a', 'Ctrl+Alt+1')
+    expect(h.portal.at(-1)!.shortcuts.at(-1)).toEqual({ id: 'playlist_a-Ctrl+Alt+1', description: 'hotkeys.playPlaylist', combo: 'Ctrl+Alt+1' })
+
+    h.playlists.delete('a')
+    h.playlistsChanged[0]()
+    expect(h.portal.at(-1)!.shortcuts.map(({ id }) => id)).not.toContain('playlist_a-Ctrl+Alt+1')
+    expect(service.getHotkeyState().bindings['playlist:a']).toBe('Ctrl+Alt+1')
+    service.forgetPlaylistHotkey('a')
+    expect(service.getHotkeyState().bindings['playlist:a']).toBeUndefined()
+  })
+
+  it('does not try refused keys again on every playlist edit', () => {
+    h.x11 = false
+    service.initHotkeys()
+    service.setSystemWideHotkeys(true)
+    h.portal.at(-1)!.events.failed('unavailable')
+    const asked = h.portal.length
+    h.playlistsChanged[0]()
+    expect(h.portal).toHaveLength(asked)
+  })
+
+  it('pauses the wallpapers and wakes them again', async () => {
+    await press('pauseWallpapers')
+    h.wallpapersPaused = true
+    await press('pauseWallpapers')
+    expect(h.setWallpapersPaused.mock.calls).toEqual([[true], [false]])
   })
 })

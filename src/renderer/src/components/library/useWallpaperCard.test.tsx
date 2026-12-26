@@ -98,6 +98,20 @@ describe('the fps field', () => {
     expect(fake.api.library.update).toHaveBeenCalledWith('1', { fpsOverride: undefined })
   })
 
+  it('refreshes the library after a change and follows one made elsewhere', async () => {
+    const { result, client, rerender } = setup(wp())
+    const spy = vi.spyOn(client, 'invalidateQueries')
+    act(() => { result.current.setFpsInput('45') })
+    act(() => { result.current.handleFpsBlur() })
+    await waitFor(() => { expect(spy).toHaveBeenCalledWith({ queryKey: ['library'] }) })
+    rerender({ w: wp({ fpsOverride: 45 }) })
+    expect(result.current.fpsInput).toBe('45')
+    rerender({ w: wp({ fpsOverride: 24 }) })
+    expect(result.current.fpsInput).toBe('24')
+    rerender({ w: wp() })
+    expect(result.current.fpsInput).toBe('')
+  })
+
   it('ignores nonsense and values that did not change', () => {
     const { result } = setup(wp({ fpsOverride: 30 }))
     act(() => { result.current.setFpsInput('abc') })
@@ -141,9 +155,14 @@ describe('unsubscribing', () => {
     await act(async () => { await result.current.handleUnsubscribeClick(click) })
     expect(result.current.unsubState).toBe('confirm')
     expect(fake.api.steam.unsubscribe).not.toHaveBeenCalled()
-    await act(async () => { await result.current.handleUnsubscribeClick(click) })
-    expect(fake.api.steam.unsubscribe).toHaveBeenCalledWith('1')
+    let answer = (): void => {}
+    fake.api.steam.unsubscribe.mockReturnValueOnce(new Promise((resolve) => { answer = () => { resolve({ ok: true }) } }))
+    let unsubscribing = Promise.resolve()
+    act(() => { unsubscribing = result.current.handleUnsubscribeClick(click) })
     expect(result.current.unsubState).toBe('pending')
+    await act(async () => { answer(); await unsubscribing })
+    expect(fake.api.steam.unsubscribe).toHaveBeenCalledWith('1')
+    expect(result.current.unsubState).toBe('idle')
   })
 
   it('goes back to idle with the error when it fails', async () => {
@@ -153,5 +172,15 @@ describe('unsubscribing', () => {
     await act(async () => { await result.current.handleUnsubscribeClick(click) })
     expect(result.current.error).toBe('locked')
     expect(result.current.unsubState).toBe('idle')
+  })
+
+  it('deletes an own folder from disk instead, and shows why it was refused', async () => {
+    fake.api.library.deleteLocal.mockResolvedValueOnce({ removed: 0, failed: [{ id: 'mine', title: 'Mine', reason: 'on a screen' }] })
+    const { result } = setup(wp({ id: 'mine', source: 'local' }))
+    await act(async () => { await result.current.handleUnsubscribeClick(click) })
+    await act(async () => { await result.current.handleUnsubscribeClick(click) })
+    expect(fake.api.library.deleteLocal).toHaveBeenCalledWith(['mine'])
+    expect(fake.api.steam.unsubscribe).not.toHaveBeenCalled()
+    expect(result.current.error).toBe('on a screen')
   })
 })

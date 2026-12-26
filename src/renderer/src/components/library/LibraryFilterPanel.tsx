@@ -9,32 +9,32 @@ import { CheckItem, FilterPanel, FilterSection, ResolutionFilterSection, TagFilt
 import { ReorderableSections } from '../common/Reorderable'
 import type { MessageKey } from '@shared/i18n'
 import { t, tagLabel } from '../../i18n'
-import { LIBRARY_TYPES, SOURCES, type FlagKey, type LibraryFilterControls } from './libraryFilters'
-import type { StatusCountKey } from './libraryMatch'
+import { LIBRARY_TYPES, SOURCES, type FlagKey, type FilterControls } from './libraryFilters'
 import type { useLibraryItems } from './useLibraryItems'
 
 interface FlagRow<L> {
   flag: FlagKey
   label: L
   hint: MessageKey
-  count: StatusCountKey
 }
 
 const STATUS_ROWS: FlagRow<MessageKey>[] = [
-  { flag: 'failedOnly', label: 'subscribe.downloadFailed', hint: 'filters.failedHint', count: 'failed' },
-  { flag: 'likedOnly', label: 'vote.liked', hint: 'filters.likedHint', count: 'liked' },
-  { flag: 'dislikedOnly', label: 'borders.disliked', hint: 'filters.dislikedHint', count: 'disliked' },
-  { flag: 'favoritesOnly', label: 'filters.favorites', hint: 'filters.favoritesHint', count: 'favorites' },
-  { flag: 'unavailableOnly', label: 'filters.unavailable', hint: 'filters.unavailableHint', count: 'unavailable' },
-  { flag: 'outdatedBackupOnly', label: 'filters.outdatedBackup', hint: 'filters.outdatedBackupHint', count: 'outdatedBackup' },
-  { flag: 'damagedOnly', label: 'verify.damaged', hint: 'verify.damagedHint', count: 'damaged' }
+  { flag: 'playingOnly', label: 'filters.playing', hint: 'filters.playingHint' },
+  { flag: 'ownOnly', label: 'filters.own', hint: 'filters.ownHint' },
+  { flag: 'failedOnly', label: 'subscribe.downloadFailed', hint: 'filters.failedHint' },
+  { flag: 'likedOnly', label: 'vote.liked', hint: 'filters.likedHint' },
+  { flag: 'dislikedOnly', label: 'borders.disliked', hint: 'filters.dislikedHint' },
+  { flag: 'favoritesOnly', label: 'filters.favorites', hint: 'filters.favoritesHint' },
+  { flag: 'unavailableOnly', label: 'filters.unavailable', hint: 'filters.unavailableHint' },
+  { flag: 'outdatedBackupOnly', label: 'filters.outdatedBackup', hint: 'filters.outdatedBackupHint' },
+  { flag: 'damagedOnly', label: 'verify.damaged', hint: 'verify.damagedHint' }
 ]
 
 const FEATURE_ROWS: FlagRow<string>[] = [
-  { flag: 'hdrOnly', label: 'HDR', hint: 'filters.hdrHint', count: 'hdr' },
-  { flag: 'hrtfOnly', label: 'HRTF', hint: 'filters.hrtfHint', count: 'hrtf' },
-  { flag: 'h264Only', label: 'H.264', hint: 'filters.h264Hint', count: 'h264' },
-  { flag: 'h265Only', label: 'H.265', hint: 'filters.h265Hint', count: 'h265' }
+  { flag: 'hdrOnly', label: 'HDR', hint: 'filters.hdrHint' },
+  { flag: 'hrtfOnly', label: 'HRTF', hint: 'filters.hrtfHint' },
+  { flag: 'h264Only', label: 'H.264', hint: 'filters.h264Hint' },
+  { flag: 'h265Only', label: 'H.265', hint: 'filters.h265Hint' }
 ]
 
 // genre/custom tags, too many to list without a search box
@@ -78,8 +78,8 @@ function TagsFilterSection({
 }
 
 interface Props {
-  controls: LibraryFilterControls
-  items: ReturnType<typeof useLibraryItems>
+  controls: FilterControls
+  items: Pick<ReturnType<typeof useLibraryItems>, 'statusCounts' | 'unavailableNotBackedUp' | 'showOnlyCounts' | 'resolutionCounts' | 'availableTags'>
 }
 
 export default function LibraryFilterPanel({ controls, items }: Props) {
@@ -102,7 +102,7 @@ export default function LibraryFilterPanel({ controls, items }: Props) {
                     ? t('filters.unavailableHintBackup', { count: unavailableNotBackedUp.length })
                     : t(row.hint)
                 }
-                count={statusCounts[row.count]}
+                count={statusCounts[row.flag]}
                 checked={filterState[row.flag]}
                 onChange={() => { toggleFlag(row.flag) }}
               />
@@ -116,7 +116,7 @@ export default function LibraryFilterPanel({ controls, items }: Props) {
                 key={row.flag}
                 label={row.label}
                 title={t(row.hint)}
-                count={statusCounts[row.count]}
+                count={statusCounts[row.flag]}
                 checked={filterState[row.flag]}
                 onChange={() => { toggleFlag(row.flag) }}
               />
@@ -125,13 +125,13 @@ export default function LibraryFilterPanel({ controls, items }: Props) {
           ) },
           { id: 'showOnly', node: (
           <FilterSection title={t('filters.showOnly')} defaultOpen={false} activeCount={filterState.showOnly.length}>
-            {WE_SHOW_ONLY.map((item) => (
+            {WE_SHOW_ONLY.map((tag) => (
               <CheckItem
-                key={item.tag}
-                label={tagLabel(item.label)}
-                count={showOnlyCounts.get(item.tag) ?? 0}
-                checked={filterState.showOnly.includes(item.tag)}
-                onChange={() => { setFilter('showOnly', toggle(filterState.showOnly, item.tag)) }}
+                key={tag}
+                label={tagLabel(tag)}
+                count={showOnlyCounts.get(tag) ?? 0}
+                checked={filterState.showOnly.includes(tag)}
+                onChange={() => { setFilter('showOnly', toggle(filterState.showOnly, tag)) }}
               />
             ))}
           </FilterSection>

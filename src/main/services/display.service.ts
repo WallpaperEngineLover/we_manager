@@ -6,19 +6,24 @@ import type {
   ScreenAssignment,
   ScreenTarget,
   SplitScreen,
-  TransitionDuration,
-  TransitionMode,
-  WallpaperBackend,
   WallpaperMeta
 } from '@shared/types'
 import { getWallpaper } from './library.service'
-import { applyWallpaperMeta, isAnimatedWallpaper, usesEngine } from './wallpaper.service'
+import {
+  applyWallpaperMeta,
+  defaultVolumeArg,
+  isAnimatedWallpaper,
+  usesEngine,
+  type ApplyOptions,
+  type DependencyPrompt
+} from './wallpaper.service'
 import { ALL_SCREENS, getActiveScreens, type LweSplitSlot } from './lwe-args'
-import { hotswapLweSettings, liveEngineFlagOptions } from './lwe-hotswap'
-import { getRunningInstances, isLweRunning, onLweExit, stopLwe } from './lwe-instances'
+import { hotswapLweSettings, liveEngineFlagOptions, type HotswapOptions } from './lwe-hotswap'
+import { coveredScreens, getRunningInstances, isLweRunning, onLweExit, stopLwe } from './lwe-instances'
 import { launchLweAsync } from './lwe-launch'
 import { supports } from './lwe-features'
 import { resolveEngineFlags } from '@shared/engineFlags'
+import { shownWallpaperIds } from '@shared/splitScreen'
 import {
   clearAssignment,
   getAssignments,
@@ -41,6 +46,7 @@ import {
   screenUse
 } from './display-claims'
 import {
+  hooks,
   launchChecks,
   launchStood,
   notifyCrash,
@@ -88,40 +94,46 @@ export function setBusyWallpaperSource(name: string, source: () => string[]): vo
 }
 
 export function getWallpapersInUse(): Set<string> {
-  const ids = new Set(getScreenAssignments().map((a) => a.wallpaperId))
+  const ids = shownWallpaperIds(getScreenAssignments(), getSplitScreens())
   for (const source of busySources.values()) for (const id of source()) ids.add(id)
   return ids
 }
 
-/** Live global flags reach running wallpapers without their own */
-export async function pushGlobalEngineFlags(before: EngineFlags, after: EngineFlags): Promise<void> {
-  const splitScreens = new Set(getRunningInstances().filter((i) => i.split).map((i) => i.screen))
-  const pushes: Promise<boolean>[] = []
-  for (const { screen, wallpaperId, span } of getScreenAssignments()) {
-    if (span && span[0] !== screen) continue
-    // split engines run with the global flags only
-    const own = splitScreens.has(screen) ? undefined : getWallpaper(wallpaperId)?.engineFlags
-    const previous = liveEngineFlagOptions(resolveEngineFlags(before, own))
-    const next = liveEngineFlagOptions(resolveEngineFlags(after, own))
-    // a resent hwdec would reopen the video decoder for nothing
-    const changed = Object.fromEntries(
-      Object.entries(next).filter(([key, value]) => previous[key as keyof typeof previous] !== value)
-    )
-    if (Object.keys(changed).length > 0) pushes.push(hotswapLweSettings(changed, { screens: [screen] }))
-  }
-  await Promise.all(pushes)
+interface EnginePush {
+  flags?: { before: EngineFlags; after: EngineFlags }
+  volume?: number
+  everywhere?: HotswapOptions
 }
 
-/** Wallpapers with their own or a playlist volume keep it */
-export async function pushDefaultVolume(
-  volume: number,
-  playlistVolume: (screen: ScreenTarget, wallpaperId: string) => number | undefined
-): Promise<void> {
+// one request per engine: the engine keeps one pending request, a paused one reads only the newest
+export async function pushToEngines({ flags, volume, everywhere }: EnginePush): Promise<void> {
+  const instances = getRunningInstances()
+  const splitScreens = new Set(instances.filter((i) => i.split).map((i) => i.screen))
+  const reached = new Set<string>()
   const pushes: Promise<boolean>[] = []
   for (const { screen, wallpaperId, span } of getScreenAssignments()) {
     if (span && span[0] !== screen) continue
-    if (getWallpaper(wallpaperId)?.volumeOverride !== undefined || playlistVolume(screen, wallpaperId) !== undefined) continue
-    pushes.push(hotswapLweSettings({ volume }, { screens: [screen] }))
+    // split engines run every slot with the global flags and the default volume
+    const split = splitScreens.has(screen)
+    const wallpaper = split ? undefined : getWallpaper(wallpaperId)
+    const options: HotswapOptions = { ...everywhere }
+    if (flags) {
+      const previous = liveEngineFlagOptions(resolveEngineFlags(flags.before, wallpaper?.engineFlags))
+      const next = liveEngineFlagOptions(resolveEngineFlags(flags.after, wallpaper?.engineFlags))
+      // a resent hwdec would reopen the video decoder for nothing
+      for (const [key, value] of Object.entries(next)) {
+        if (previous[key as keyof typeof previous] !== value) Object.assign(options, { [key]: value })
+      }
+    }
+    const ownVolume = !split && (wallpaper?.volumeOverride !== undefined || hooks.volumeSource?.(screen, wallpaperId) !== undefined)
+    if (volume !== undefined && !ownVolume) options.volume = volume
+    for (const covered of span ?? [screen]) reached.add(covered)
+    if (Object.keys(options).length > 0) pushes.push(hotswapLweSettings(options, { screens: [screen] }))
+  }
+  if (everywhere) {
+    for (const inst of instances) {
+      if (!coveredScreens(inst).some((s) => reached.has(s))) pushes.push(hotswapLweSettings(everywhere, { screens: [inst.screen] }))
+    }
   }
   await Promise.all(pushes)
 }
@@ -130,14 +142,7 @@ export async function pushDefaultVolume(
 export async function showWallpaper(
   wallpaper: WallpaperMeta,
   screen: ScreenTarget | undefined,
-  options: {
-    volume?: number
-    backend?: WallpaperBackend
-    dependencyPrompt?: 'always' | 'once' | 'never'
-    forceFresh?: boolean
-    transition?: TransitionMode
-    transitionDuration?: TransitionDuration
-  } = {}
+  options: Omit<ApplyOptions, 'screen' | 'span'> = {}
 ): Promise<string> {
   const targets = expandScreen(screen)
   if (targets.length === 0) throw new Error(`Screen ${screen} is not connected`)
@@ -178,7 +183,7 @@ export function isSpanShown(wallpaperId: string, screens: readonly ScreenTarget[
 export async function showSpan(
   wallpaper: WallpaperMeta,
   screens: ScreenTarget[],
-  options: { volume?: number; dependencyPrompt?: 'always' | 'once' | 'never'; beforeLaunch?: (screens: ScreenTarget[]) => void } = {}
+  options: Pick<ApplyOptions, 'volume' | 'dependencyPrompt'> & { beforeLaunch?: (screens: ScreenTarget[]) => void } = {}
 ): Promise<boolean> {
   const { beforeLaunch, ...launch } = options
   if (getDisplayMode() !== 'per-screen') throw new SpanUnavailableError(t('span.needsPerScreen'))
@@ -209,7 +214,7 @@ export async function showSpan(
 export async function showSplitScreen(
   screen: ScreenTarget,
   beforeLaunch?: () => void,
-  dependencyPrompt: 'always' | 'once' | 'never' = 'always',
+  dependencyPrompt: DependencyPrompt = 'always',
   skipMissing = false
 ): Promise<void> {
   if (getDisplayMode() !== 'per-screen' || screen === ALL_SCREENS) throw new SplitUnavailableError(t('split.needsPerScreen'))
@@ -227,7 +232,7 @@ async function launchSplit(
   screen: ScreenTarget,
   claim: { stamp: number },
   beforeLaunch: (() => void) | undefined,
-  dependencyPrompt: 'always' | 'once' | 'never',
+  dependencyPrompt: DependencyPrompt,
   skipMissing: boolean
 ): Promise<void> {
 
@@ -267,6 +272,7 @@ async function launchSplit(
     split: { layout: split.layout, slots },
     engineFlags: resolveEngineFlags(getGlobalEngineFlags()),
     fps: getDefaultFps() ?? undefined,
+    volume: defaultVolumeArg(),
     forceFresh: true
   })
   if (!isLweRunning(screen) || !commitLaunch(screen, claim.stamp)) return
@@ -277,15 +283,10 @@ async function launchSplit(
 
 export async function stopDisplay(screen?: ScreenTarget): Promise<void> {
   // no expandScreen here, it shells out
-  const marked = screen === undefined || screen === ALL_SCREENS ? [...screenUse.keys()] : [screen]
-  for (const target of marked) markScreenUsed(target)
-  if (screen === undefined || screen === ALL_SCREENS) {
-    await stopLwe()
-    clearAssignment()
-  } else {
-    await stopLwe(screen)
-    clearAssignment(screen)
-  }
+  const target = screen === ALL_SCREENS ? undefined : screen
+  for (const used of target === undefined ? [...screenUse.keys()] : [target]) markScreenUsed(used)
+  await stopLwe(target)
+  clearAssignment(target)
   send(IpcChannels.EVENT_DISPLAY_CHANGED)
 }
 

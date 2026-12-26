@@ -3,9 +3,8 @@ import * as os from 'os'
 import * as path from 'path'
 
 /**
- * Where the engine is built from source: in the user's own cache folder. It used to be /tmp/lwe-build, one name for
- * everyone on a shared, world writable /tmp, so another user could have made it first, and the install runs the build's
- * make as root.
+ * In the user's own cache folder, never a fixed name in /tmp: there another user could have made it first, and the
+ * install runs the build's make as root.
  */
 export function lweBuildDir(env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): string {
   const cache = env.XDG_CACHE_HOME && path.isAbsolute(env.XDG_CACHE_HOME) ? env.XDG_CACHE_HOME : path.join(home, '.cache')

@@ -34,9 +34,17 @@ export function parseRange(header: string | null, size: number): ByteRange {
 
 // net.fetch ignores Range on file: URLs, so a <video> could not seek
 export async function rangeResponse(filePath: string, rangeHeader: string, cors: Record<string, string>): Promise<Response | null> {
-  const stat = await fs.promises.stat(filePath)
+  const handle = await fs.promises.open(filePath, 'r')
+  const finish = (): Promise<void> => handle.close().catch(() => undefined)
+  const stat = await handle.stat().catch(async (err: unknown) => {
+    await finish()
+    throw err
+  })
   const range = parseRange(rangeHeader, stat.size)
-  if (!range) return null
+  if (!range) {
+    await finish()
+    return null
+  }
   const headers: Record<string, string> = {
     ...cors,
     'Accept-Ranges': 'bytes',
@@ -44,6 +52,7 @@ export async function rangeResponse(filePath: string, rangeHeader: string, cors:
     'Last-Modified': stat.mtime.toUTCString()
   }
   if (range === 'unsatisfiable') {
+    await finish()
     return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${stat.size}` } })
   }
 
@@ -51,9 +60,7 @@ export async function rangeResponse(filePath: string, rangeHeader: string, cors:
   headers['Content-Range'] = `bytes ${start}-${end}/${stat.size}`
   headers['Content-Length'] = String(end - start + 1)
 
-  const handle = await fs.promises.open(filePath, 'r')
   let position = start
-  const finish = (): Promise<void> => handle.close().catch(() => undefined)
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {

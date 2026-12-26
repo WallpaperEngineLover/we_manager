@@ -85,6 +85,8 @@ describe('engineFlagArgs', () => {
     expect(engineFlagArgs({ frameLimiter: 'budget' })).toEqual([])
     expect(engineFlagArgs({ jpegDecoder: 'fast' })).toEqual(['--jpeg-decoder', 'fast'])
     expect(engineFlagArgs({ jpegDecoder: 'original' })).toEqual([])
+    expect(engineFlagArgs({ ssao: 'ultra', pcss: true })).toEqual(['--ssao', 'ultra', '--pcss'])
+    expect(engineFlagArgs({ ssao: 'disabled', pcss: false })).toEqual([])
     expect(engineFlagArgs({ hrtf: 'on' })).toEqual(['--hrtf', 'on'])
     expect(engineFlagArgs({ hrtf: 'auto' })).toEqual([])
     expect(engineFlagArgs({ audioInput: 'alsa_input.mic' })).toEqual(['--audio-input', 'alsa_input.mic'])

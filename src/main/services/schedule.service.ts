@@ -1,4 +1,5 @@
 import { openStore } from '../utils/safeStore'
+import { upsertById } from '../utils/collections'
 import { nativeTheme } from 'electron'
 import { randomUUID } from 'crypto'
 import { IpcChannels } from '@shared/ipc-channels'
@@ -6,6 +7,8 @@ import type { ScheduleRule } from '@shared/types'
 import { dueTimeRules } from '@shared/schedule'
 import { setBusyWallpaperSource } from './display.service'
 import { runAction, runningWallpaperIds } from './rule-actions.service'
+import { desktopIsDark } from '../utils/desktopTheme'
+import { desktopPrefersDark, refreshDesktopTheme } from '../utils/platform'
 import { sendToRenderer } from '../utils/notifyWindow'
 
 interface ScheduleStore {
@@ -25,6 +28,7 @@ const MAX_CATCH_UP_MS = 7 * 24 * 60 * 60 * 1000
 
 let timer: ReturnType<typeof setInterval> | null = null
 let lastDark: boolean | null = null
+let portalAnswered = false
 
 export function getScheduleRules(): ScheduleRule[] {
   return store.get('rules')
@@ -32,11 +36,7 @@ export function getScheduleRules(): ScheduleRule[] {
 
 export function saveScheduleRule(rule: Omit<ScheduleRule, 'id'> & { id?: string }): ScheduleRule {
   const saved: ScheduleRule = { ...rule, id: rule.id ?? randomUUID() }
-  const rules = store.get('rules')
-  const index = rules.findIndex((r) => r.id === saved.id)
-  if (index === -1) rules.push(saved)
-  else rules[index] = saved
-  store.set('rules', rules)
+  store.set('rules', upsertById(store.get('rules'), saved))
   return saved
 }
 
@@ -69,14 +69,27 @@ function tick(): void {
   const due = dueRules(now)
   store.set('lastTick', now)
   void runAll(due)
+  void followTheme()
 }
 
-function onThemeChanged(): void {
-  const dark = nativeTheme.shouldUseDarkColors
-  if (dark === lastDark) return
-  lastDark = dark
-  const theme = dark ? 'dark' : 'light'
-  void runAll(store.get('rules').filter((r) => r.enabled && r.trigger.type === 'theme' && r.trigger.theme === theme))
+const themeRules = (): ScheduleRule[] => store.get('rules').filter((r) => r.enabled && r.trigger.type === 'theme')
+
+// Electron only reports a desktop change while the app follows the desktop's theme, so the tick looks too
+async function followTheme(maxAgeMs?: number): Promise<void> {
+  if (themeRules().length > 0) await refreshDesktopTheme(maxAgeMs)
+  checkTheme()
+}
+
+function checkTheme(): void {
+  const rules = themeRules()
+  const answered = rules.length > 0 && desktopPrefersDark() !== null
+  // the app's own theme stands in until the portal answers, its first answer is no change of the desktop
+  const before = answered === portalAnswered ? lastDark : null
+  portalAnswered = answered
+  lastDark = rules.length > 0 ? desktopIsDark() : null
+  if (before === null || lastDark === null || lastDark === before) return
+  const theme = lastDark ? 'dark' : 'light'
+  void runAll(rules.filter((r) => r.trigger.type === 'theme' && r.trigger.theme === theme))
 }
 
 export function takeCatchUp(now = Date.now()): ScheduleRule[] {
@@ -88,8 +101,8 @@ export function takeCatchUp(now = Date.now()): ScheduleRule[] {
 /** Call after the playlist player resumed, so a rule that came due while closed (takeCatchUp) wins over it */
 export function initSchedule(catchUp: readonly ScheduleRule[]): void {
   setBusyWallpaperSource('schedule', runningWallpaperIds)
-  lastDark = nativeTheme.shouldUseDarkColors
-  nativeTheme.on('updated', onThemeChanged)
+  checkTheme()
+  nativeTheme.on('updated', () => { void followTheme(0) })
   void runAll(catchUp)
   timer ??= setInterval(tick, TICK_MS)
 }

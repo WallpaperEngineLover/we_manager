@@ -1,8 +1,9 @@
 import { openStore } from '../utils/safeStore'
 import { randomUUID } from 'crypto'
-import type { Playlist, PlaylistItem, PlaylistSettings } from '@shared/types'
+import type { Playlist, PlaylistItem, PlaylistSettings, PlaylistItemPatch } from '@shared/types'
 import { DEFAULT_PLAYLIST_SETTINGS, uniqueTitle } from '@shared/playlistFile'
 import { findAndMutate } from '../utils/collections'
+import { emitter } from '../utils/emitter'
 
 interface PlaylistStore {
   playlists: Playlist[]
@@ -16,12 +17,9 @@ const store = openStore<PlaylistStore>({
 // Arrays here are never changed in place: writes clone or build a new array and saveAll swaps it in,
 // so a list a caller already holds stays the list it was.
 let cache: Playlist[] | null = null
-const changeListeners = new Set<() => void>()
+const changes = emitter()
 
-export function onPlaylistsChanged(cb: () => void): () => void {
-  changeListeners.add(cb)
-  return () => changeListeners.delete(cb)
-}
+export const onPlaylistsChanged = changes.on
 
 function current(): Playlist[] {
   cache ??= store.get('playlists')
@@ -31,11 +29,10 @@ function current(): Playlist[] {
 function saveAll(playlists: Playlist[]): void {
   store.set('playlists', playlists)
   cache = playlists
-  for (const cb of changeListeners) cb()
+  changes.emit()
 }
 
 function updatePlaylist(id: string, mutate: (playlist: Playlist) => void | false): Playlist | null {
-  // the cached list is never changed in place: only the playlist that changes is copied
   const playlists = current().map((p) => (p.id === id ? structuredClone(p) : p))
   const playlist = findAndMutate(playlists, id, (p) => {
     if (mutate(p) === false) return false
@@ -128,7 +125,7 @@ export function reorderPlaylistItems(id: string, orderedWallpaperIds: string[]):
 export function updatePlaylistItem(
   id: string,
   wallpaperId: string,
-  patch: { volume?: number; durationSec?: number; endMinute?: number }
+  patch: PlaylistItemPatch
 ): Playlist | null {
   return updatePlaylist(id, (playlist) => {
     const item = playlist.items.find((i) => i.wallpaperId === wallpaperId)
@@ -136,6 +133,7 @@ export function updatePlaylistItem(
     if ('volume' in patch) item.volume = patch.volume
     if ('durationSec' in patch) item.durationSec = patch.durationSec
     if ('endMinute' in patch) item.endMinute = patch.endMinute
+    if ('night' in patch) item.night = patch.night || undefined
   })
 }
 

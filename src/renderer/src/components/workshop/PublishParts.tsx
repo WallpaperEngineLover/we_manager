@@ -13,6 +13,8 @@ import { inputClass } from '../common/inputClass'
 import { ChooseFolderButton, Field, RatingSelect, Select, TitleDescriptionFields } from '../common/FormFields'
 import { ProgressBar } from '../common/GridCard'
 import { formatFileSize } from '../../utils/format'
+import { openExternal } from '../../utils/links'
+import { openWorkshopPage } from '../../utils/steam'
 import { t } from '../../i18n'
 
 const AGREEMENT_URL = 'https://steamcommunity.com/sharedfiles/workshoplegalagreement'
@@ -46,8 +48,6 @@ const VISIBILITIES: { value: PublishVisibility; label: MessageKey }[] = [
 
 const problemText = (code: string, params?: Record<string, string>): string =>
   t(`publish.problem.${code}` as MessageKey, params)
-
-const openExternal = (url: string): void => { void window.electronAPI.shell.openExternal(url) }
 
 export function FolderPicker({ folder, looking, disabled, onChoose }: { folder?: string; looking: boolean; disabled: boolean; onChoose: () => void }) {
   return (
@@ -149,7 +149,7 @@ function PublishedNote({ result }: { result: PublishResult }) {
       )}
       <button
         className="inline-flex items-center gap-1 underline"
-        onClick={() => { openExternal(`steam://url/CommunityFilePage/${result.itemId}`) }}
+        onClick={() => { openWorkshopPage(result.itemId ?? '') }}
       >
         {t('publish.openItem')} <ExternalLink size={12} />
       </button>

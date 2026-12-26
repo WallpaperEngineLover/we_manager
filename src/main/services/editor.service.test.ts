@@ -11,20 +11,26 @@ const m = vi.hoisted(() => ({
   packaged: false,
   which: undefined as string | undefined,
   spawned: [] as { file: string; args: string[]; env: NodeJS.ProcessEnv }[],
-  spawnMode: 'ok' as 'ok' | 'error',
+  spawnMode: 'ok' as 'ok' | 'error' | 'real',
   unref: vi.fn<() => void>()
 }))
 
 vi.mock('electron', () => ({ app: { get isPackaged() { return m.packaged } } }))
-vi.mock('child_process', () => ({
-  spawn: (file: string, args: string[], opts: { env: NodeJS.ProcessEnv }) => {
-    m.spawned.push({ file, args, env: opts.env })
-    const child = new EventEmitter() as EventEmitter & { unref: () => void }
-    child.unref = m.unref
-    setImmediate(() => (m.spawnMode === 'ok' ? child.emit('spawn') : child.emit('error', new Error('ENOENT'))))
-    return child
+vi.mock('child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('child_process')>()
+  return {
+    ...actual,
+    // spawnDetached: bash --norc -c <script> <file> <args>
+    spawn: (bash: string, [norc, flag, script, file, ...args]: string[], opts: { env: NodeJS.ProcessEnv }) => {
+      if (m.spawnMode === 'real') return actual.spawn(bash, [norc, flag, script, file, ...args], opts)
+      m.spawned.push({ file, args, env: opts.env })
+      const child = new EventEmitter() as EventEmitter & { unref: () => void }
+      child.unref = m.unref
+      setImmediate(() => (m.spawnMode === 'ok' ? child.emit('exit', 0, null) : child.emit('error', new Error('ENOENT'))))
+      return child
+    }
   }
-}))
+})
 vi.mock('./lwe-binary', () => ({ findLweBinary: () => m.engine, findWeAssetsDir: () => m.assets }))
 vi.mock('../utils/flatpak', () => ({ isFlatpak: () => m.flatpak }))
 vi.mock('../utils/platform', () => ({ whichCommand: () => m.which }))
@@ -130,5 +136,24 @@ describe('launchEditor', () => {
     makeEditor(dir)
     m.spawnMode = 'error'
     await expect(editor.launchEditor()).resolves.toEqual({ ok: false, message: 'ENOENT' })
+  })
+
+  it('counts one that is still running after a moment as started', async () => {
+    fs.writeFileSync(makeEditor(dir), '#!/bin/sh\nexec sleep 3\n')
+    m.spawnMode = 'real'
+    await expect(editor.launchEditor()).resolves.toEqual({ ok: true })
+  })
+
+  it.each([
+    ['that ends at once', '#!/bin/sh\nexit 3\n', /^exit code 3$/],
+    ['that crashes', '#!/bin/sh\nkill -ABRT $$\n', /^killed by SIGABRT$/],
+    ['without its libraries', '#!/bin/sh\necho "lwe-editor: libQt6Widgets.so.6: cannot open shared object file" >&2\nexit 127\n', /libQt6Widgets\.so\.6/],
+    ['whose program is missing', '#!/no/such/program\n', /ENOENT/]
+  ])('says why it did not start: one %s', async (_what, script, message) => {
+    fs.writeFileSync(makeEditor(dir), script)
+    m.spawnMode = 'real'
+    const result = await editor.launchEditor()
+    expect(result.ok).toBe(false)
+    expect(result.message).toMatch(message)
   })
 })

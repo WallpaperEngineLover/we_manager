@@ -1,9 +1,10 @@
 import { useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
 import type { ScreenTarget, WorkshopQueryResult } from '@shared/types'
+import { ipcMessage } from '@shared/ipcError'
 import { cardPlayNeedsScreenChoice } from '@shared/playScreen'
 import { useToast } from '../components/common/Toast'
 import { askPlayScreen } from '../components/common/PlayScreenPrompt'
-import { forEachIgnoringErrors } from '../utils/async'
+import { failureParts } from '../utils/wallpaper'
 import { t } from '../i18n'
 
 export function useApplyWallpaper(): (
@@ -69,31 +70,36 @@ export function useShowSpan(): (id: string, title: string, screens: ScreenTarget
   }
 }
 
-export function markWorkshopSubscribed(queryClient: QueryClient, ids: string[], subscribed: boolean): void {
-  const changed = new Set(ids)
-  queryClient.setQueriesData<InfiniteData<WorkshopQueryResult>>({ queryKey: ['workshop'] }, (data) => {
-    if (!data) return data
-    return {
-      ...data,
-      pages: data.pages.map((page) => ({
-        ...page,
-        items: page.items.map((item) =>
-          changed.has(item.publishedFileId) && item.isSubscribed !== subscribed ? { ...item, isSubscribed: subscribed } : item
-        )
-      }))
-    }
-  })
-}
-
-export function staleWorkshopPages(queryClient: QueryClient): void {
-  void queryClient.invalidateQueries({ queryKey: ['workshop'], refetchType: 'none' })
+export function markWorkshopSubscribed(queryClient: QueryClient, id: string, subscribed: boolean): void {
+  for (const query of queryClient.getQueryCache().findAll({ queryKey: ['workshop'] })) {
+    queryClient.setQueryData<InfiniteData<WorkshopQueryResult>>(
+      query.queryKey,
+      (data) =>
+        data && {
+          ...data,
+          pages: data.pages.map((page) => ({
+            ...page,
+            items: page.items.map((item) =>
+              item.publishedFileId === id && item.isSubscribed !== subscribed ? { ...item, isSubscribed: subscribed } : item
+            )
+          }))
+        },
+      // the rest of the page is as old as before
+      { updatedAt: query.state.dataUpdatedAt }
+    )
+  }
 }
 
 export function useSubscribe(): (id: string) => Promise<void> {
   const queryClient = useQueryClient()
+  const { showToast } = useToast()
   return async (id) => {
-    await window.electronAPI.steam.subscribe(id)
-    markWorkshopSubscribed(queryClient, [id], true)
+    try {
+      await window.electronAPI.steam.subscribe(id)
+    } catch (err) {
+      showToast(t('subscribe.failed', { error: ipcMessage(err) }), { warning: true, durationMs: 6000 })
+      return
+    }
     void queryClient.invalidateQueries({ queryKey: ['library'] })
   }
 }
@@ -101,13 +107,28 @@ export function useSubscribe(): (id: string) => Promise<void> {
 // unsubscribing can drop a wallpaper from the library, and with it from its folder
 export function useUnsubscribe(): (ids: string[]) => Promise<void> {
   const queryClient = useQueryClient()
+  const { showToast } = useToast()
   return async (ids) => {
-    const done: string[] = []
-    await forEachIgnoringErrors(ids, async (id) => {
-      await window.electronAPI.steam.unsubscribe(id)
-      done.push(id)
-    })
-    markWorkshopSubscribed(queryClient, done, false)
+    const results = await Promise.allSettled(ids.map((id) => window.electronAPI.steam.unsubscribe(id)))
+    const failure = results.find((result) => result.status === 'rejected')
+    if (failure) showToast(t('subscribe.unsubscribeFailed', { error: ipcMessage(failure.reason) }), { warning: true, durationMs: 6000 })
+    void queryClient.invalidateQueries({ queryKey: ['library'] })
+    void queryClient.invalidateQueries({ queryKey: ['folders'] })
+  }
+}
+
+// folders of the user's own in a library folder; callers ask for confirmation first
+export function useDeleteLocal(): (ids: string[]) => Promise<void> {
+  const queryClient = useQueryClient()
+  const { showToast } = useToast()
+  return async (ids) => {
+    try {
+      const { removed, failed } = await window.electronAPI.library.deleteLocal(ids)
+      const parts = removed > 0 || failed.length === 0 ? [t('localDelete.removed', { count: removed })] : []
+      showToast([...parts, ...failureParts(failed)].join(', '))
+    } catch (err) {
+      showToast((err as Error).message)
+    }
     void queryClient.invalidateQueries({ queryKey: ['library'] })
     void queryClient.invalidateQueries({ queryKey: ['folders'] })
   }

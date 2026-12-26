@@ -1,11 +1,12 @@
-import { execFile, execFileSync, spawn, type ChildProcess } from 'child_process'
+import { execFile, execFileSync, type ChildProcess } from 'child_process'
 import * as path from 'path'
 import * as fs from 'fs'
 import { openStore } from '../utils/safeStore'
 import { app } from 'electron'
-import { detectDesktopEnv, getWaylandDisplay, isCommandAvailable, isWaylandSession, sessionEnv } from '../utils/platform'
+import { detectDesktopEnv, getWaylandDisplay, isCommandAvailable, isWaylandSession, runningAppImage, sessionEnv } from '../utils/platform'
 import { installCommand, type KnownDistro } from '../utils/packageManager'
 import { bundledScript, hostPythonSpawnEnv, hostScriptCopy } from '../utils/hostScript'
+import { spawnDetached } from '../utils/spawnDetached'
 import { hostCommand, isFlatpak, isHostCommandAvailable } from '../utils/flatpak'
 import { getActiveScreens } from './lwe-args'
 import { hostDistro, hostIsImmutable, hostOsReleaseIds } from './lwe-deps'
@@ -15,6 +16,7 @@ import type { DesktopIconsStatus } from '@shared/types'
 interface DesktopIconsStoreSchema {
   desktopIconsEnabled: boolean
   desktopIconsAuto?: boolean
+  desktopIconsAfterQuit?: boolean
 }
 
 const store = openStore<DesktopIconsStoreSchema>({
@@ -22,6 +24,9 @@ const store = openStore<DesktopIconsStoreSchema>({
 })
 
 let overlayProcesses: ChildProcess[] = []
+
+// an overlay stops the ones an earlier run left on any screen, not its siblings
+const OVERLAY_RUN = `${process.pid}-${Date.now()}`
 
 const LAYER_SHELL_DIRS = [
   '/usr/lib64',
@@ -87,6 +92,7 @@ export function installDesktopIconsDependencies(): Promise<{ ok: boolean; error?
 }
 
 const WAYLAND_CLIENT = 'libwayland-client'
+const WAYLAND_CLIENT_LIBS = LAYER_SHELL_DIRS.map((dir) => `${dir}/${WAYLAND_CLIENT}.so.0`)
 
 /** gtk4-layer-shell 1.0.x dlopen()s the plain libwayland-client.so, which only the -devel package has (Fedora 39: "failed to dlopen libwayland") */
 function waylandClientLinkDir(): string {
@@ -94,7 +100,7 @@ function waylandClientLinkDir(): string {
 }
 
 function ensureWaylandClientLink(): string | undefined {
-  const target = LAYER_SHELL_DIRS.map((dir) => `${dir}/${WAYLAND_CLIENT}.so.0`).find((p) => fs.existsSync(p))
+  const target = WAYLAND_CLIENT_LIBS.find((p) => fs.existsSync(p))
   if (!target) return undefined
   const dir = waylandClientLinkDir()
   const link = path.join(dir, `${WAYLAND_CLIENT}.so`)
@@ -128,9 +134,9 @@ function findLayerShellLib(): string | undefined {
 function flatpakOverlayCommand(scriptPath: string, envVars: string[], screen?: string): [string, string[]] {
   const hostScript = hostScriptCopy(scriptPath)
   const linkDir = waylandClientLinkDir()
-  const linkLib = `mkdir -p "${linkDir}"; for lib in ${LAYER_SHELL_DIRS.map((dir) => `${dir}/${WAYLAND_CLIENT}.so.0`).join(' ')}; do [ -e "$lib" ] && ln -sf "$lib" "${linkDir}/${WAYLAND_CLIENT}.so" && export LD_LIBRARY_PATH="${linkDir}\${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" && break; done`
+  const linkLib = `mkdir -p "${linkDir}"; for lib in ${WAYLAND_CLIENT_LIBS.join(' ')}; do [ -e "$lib" ] && ln -sf "$lib" "${linkDir}/${WAYLAND_CLIENT}.so" && export LD_LIBRARY_PATH="${linkDir}\${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" && break; done`
   const findLib = `${linkLib}; for lib in ${LAYER_SHELL_LIBS.join(' ')} $(ldconfig -p 2>/dev/null | sed -n 's/.*libgtk4-layer-shell.so.* => //p'); do [ -e "$lib" ] && export LD_PRELOAD="$lib" && break; done`
-  const args = ['--host', ...envVars.filter((v) => !v.startsWith('LD_PRELOAD=')).map((v) => `--env=${v}`),
+  const args = ['--host', ...envVars.map((v) => `--env=${v}`),
     'sh', '-c', `${findLib}; exec python3 "$@"`, 'sh', hostScript]
   if (screen) args.push(screen)
   return ['flatpak-spawn', args]
@@ -158,6 +164,9 @@ function buildOverlayEnvVars(layerShellLib: string | undefined): string[] {
   vars.push(`XDG_RUNTIME_DIR=${session.runtimeDir}`)
 
   if (session.display) vars.push(`DISPLAY=${session.display}`)
+
+  vars.push(`WEM_OVERLAY_AFTER_QUIT=${getDesktopIconsAfterQuit() ? '1' : '0'}`)
+  vars.push(`WEM_OVERLAY_RUN=${OVERLAY_RUN}`)
 
   return vars
 }
@@ -218,11 +227,23 @@ function handleOverlayExit(child: ChildProcess, errors: string[], screen: string
   if (code === EXIT_NO_LAYER_SHELL) startFailure.detail = detail || 'the compositor has no layer-shell'
 }
 
+// an AppImage's mount goes away with the app, an overlay left drawing may have to start its script again
+function lastingScript(scriptPath: string): string {
+  if (!runningAppImage()) return scriptPath
+  try {
+    return hostScriptCopy(scriptPath)
+  } catch (err) {
+    console.warn('[DesktopIcons] could not copy the overlay script out of the AppImage:', err)
+    return scriptPath
+  }
+}
+
 function spawnOverlay(scriptPath: string, envVars: string[], screen: string | undefined): void {
   const [command, commandArgs] = isFlatpak()
     ? flatpakOverlayCommand(scriptPath, envVars, screen)
-    : ['env', [...envVars, 'python3', scriptPath, ...(screen ? [screen] : [])]]
-  const child = spawn(command, commandArgs, { stdio: ['ignore', 'ignore', 'pipe'], detached: true, env: hostPythonSpawnEnv() })
+    : ['env', [...envVars, 'python3', lastingScript(scriptPath), ...(screen ? [screen] : [])]]
+  // the overlay sees the app go away when its stdin pipe closes
+  const child = spawnDetached(command, commandArgs, { stdio: ['pipe', 'ignore', 'pipe'], env: hostPythonSpawnEnv() })
   const errors: string[] = []
   child.stderr?.on('data', (chunk: Buffer) => {
     const lines = chunk.toString('utf8').split('\n').filter(Boolean)
@@ -302,6 +323,16 @@ export function setDesktopIconsAuto(auto: boolean): void {
   }
 }
 
+export function getDesktopIconsAfterQuit(): boolean {
+  return store.get('desktopIconsAfterQuit', true)
+}
+
+/** The overlays read it at start (it also decides what they do after a crash of the app), running ones are started again */
+export function setDesktopIconsAfterQuit(keep: boolean): void {
+  store.set('desktopIconsAfterQuit', keep)
+  if (overlayProcesses.length > 0 && overlayWanted()) startDesktopIconsOverlay()
+}
+
 /** With the auto mode on the overlay only lives while an engine runs, otherwise it draws the icons over a bare desktop */
 function overlayWanted(): boolean {
   if (!getDesktopIconsEnabled()) return false
@@ -367,6 +398,7 @@ export function initDesktopIcons(): void {
   }
 }
 
+/** With desktopIconsAfterQuit the overlays are left running like the engines, each one stops after the last engine */
 export function cleanupDesktopIcons(): void {
   clearInterval(runningPoll)
   runningPoll = undefined
@@ -376,5 +408,6 @@ export function cleanupDesktopIcons(): void {
   raiseTimer = undefined
   clearTimeout(restartTimer)
   restartTimer = undefined
-  stopDesktopIconsOverlay()
+  if (getDesktopIconsAfterQuit()) overlayProcesses = []
+  else stopDesktopIconsOverlay()
 }

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
+import { IpcChannels } from '@shared/ipc-channels'
 import { setTreeWritable } from '../utils/workshopLock'
 
 let root = ''
@@ -96,7 +97,7 @@ describe('the workshop folder watcher', () => {
     expect(importById).toHaveBeenCalledTimes(1)
     expect(importById).toHaveBeenCalledWith('444')
     expect(sent).toHaveLength(1)
-    expect(sent[0].payload).toEqual({ id: '444' })
+    expect(sent[0].channel).toBe(IpcChannels.EVENT_LIBRARY_CHANGED)
   })
 
   it('does not take locking or unlocking for new wallpapers (chmod shows up as a rename)', async () => {

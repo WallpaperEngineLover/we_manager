@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { RATING_TAGS, formTextProblems } from '@shared/workshop-publish'
 import { ipcMessage } from '@shared/ipcError'
 import type { NewWallpaperDraft, NewWallpaperFields } from '@shared/newWallpaper'
@@ -7,8 +7,13 @@ import type { ExtraLibrary } from '@shared/types'
 import { useConfig } from '../../hooks/queries'
 import { usePersistentState } from '../../hooks/usePersistentState'
 import { t } from '../../i18n'
+import type { SharedFields } from './useNewWallpaperBatch'
 
 const EMPTY_FORM: NewWallpaperFields = { title: '', description: '', genres: [], rating: RATING_TAGS[0], schemeColor: '#000000' }
+
+export function invalidateNewWallpaper(queryClient: QueryClient): void {
+  for (const key of ['library', 'library-tags', 'config']) void queryClient.invalidateQueries({ queryKey: [key] })
+}
 
 type Busy = 'capture' | 'pick' | 'create' | null
 
@@ -84,7 +89,7 @@ export function useNewWallpaper(source: string) {
     })
   }
 
-  function create() {
+  function create(then?: (shared: SharedFields) => void) {
     if (!draft) return
     void during('create', async () => {
       const result = await window.electronAPI.newWallpaper.create({ ...form, token: draft.token, libraryPath: destination.value })
@@ -92,8 +97,9 @@ export function useNewWallpaper(source: string) {
         setError(result.error)
         return
       }
-      setCreatedFolder(result.folder)
-      for (const key of ['library', 'library-tags', 'config']) void queryClient.invalidateQueries({ queryKey: [key] })
+      invalidateNewWallpaper(queryClient)
+      if (then) then({ genres: form.genres, rating: form.rating, schemeColor: form.schemeColor, libraryPath: destination.value })
+      else setCreatedFolder(result.folder)
     })
   }
 

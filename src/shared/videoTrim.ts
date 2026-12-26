@@ -79,7 +79,6 @@ export function trimAsCut(
   return cuts.length === 1 ? cuts[0] : null
 }
 
-/** the part of a range that lies inside a video of this length */
 export function rangeLength(range: { start: number; end: number }, duration: number): number {
   return Math.max(0, Math.min(range.end, duration) - range.start)
 }
@@ -87,6 +86,17 @@ export function rangeLength(range: { start: number; end: number }, duration: num
 export function trimmedVideoLength(duration: number, segments: VideoSegment[]): number {
   if (segments.length === 0) return duration
   return segments.reduce((sum, s) => sum + rangeLength({ start: s.start, end: s.end ?? duration }, duration), 0)
+}
+
+/** Where a looping video is after playing for this long, `segments` normalized */
+export function videoPositionAt(playedSec: number, duration: number, segments: VideoSegment[]): number {
+  let left = playedSec % trimmedVideoLength(duration, segments)
+  for (const { start, end = duration } of segments) {
+    const length = rangeLength({ start, end }, duration)
+    if (left < length) return start + left
+    left -= length
+  }
+  return left
 }
 
 export function trimAsCuts(
