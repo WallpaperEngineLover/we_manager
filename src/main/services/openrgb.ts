@@ -126,19 +126,86 @@ function readDevice(index: number, payload: Buffer, protocol: number): OpenRgbDe
   }
 }
 
-export function connectOpenRgb(server: string, handlers: OpenRgbHandlers, timeoutMs = TIMEOUT_MS): OpenRgbConnection {
-  const [host, port = '6742'] = server.split(':')
-  const socket = net.connect({ host, port: Number(port) })
-  let pending = Buffer.alloc(0)
+class PacketStream {
+  private pending = Buffer.alloc(0)
+
+  push(chunk: Buffer): void {
+    this.pending = Buffer.concat([this.pending, chunk])
+  }
+
+  /** null until a whole packet is there */
+  next(): { id: number; payload: Buffer } | null {
+    const { pending } = this
+    if (pending.length < HEADER) return null
+    const end = HEADER + pending.readUInt32LE(12)
+    if (pending.toString('latin1', 0, 4) !== 'ORGB' || end > HEADER + MAX_PACKET) throw new Error('not an OpenRGB server')
+    if (pending.length < end) return null
+    this.pending = pending.subarray(end)
+    return { id: pending.readUInt32LE(8), payload: pending.subarray(HEADER, end) }
+  }
+}
+
+interface ListingHooks {
+  send: (bytes: Buffer) => void
+  onStart: () => void
+  onDone: OpenRgbHandlers['onDevices']
+}
+
+/** asks for one device after the other, and again from the start when the list changed meanwhile */
+function deviceListing({ send, onStart, onDone }: ListingHooks) {
   // servers from before protocol 1 do not answer the question
   let protocol = 0
   let expected = 0
   let listing = true
   let stale = false
   let devices: OpenRgbDevice[] = []
+
+  function start(): void {
+    onStart()
+    listing = true
+    stale = false
+    devices = []
+    send(packet(0, CONTROLLER_COUNT))
+  }
+
+  function nextDevice(): void {
+    if (devices.length < expected) {
+      send(packet(devices.length, CONTROLLER_DATA, u32(OPENRGB_PROTOCOL)))
+      return
+    }
+    listing = false
+    if (stale) start()
+    else onDone(devices, protocol)
+  }
+
+  function handle(id: number, payload: Buffer): void {
+    if (id === PROTOCOL_VERSION) protocol = Math.min(payload.readUInt32LE(0), OPENRGB_PROTOCOL)
+    else if (id === CONTROLLER_COUNT) {
+      expected = payload.readUInt32LE(0)
+      nextDevice()
+    } else if (id === CONTROLLER_DATA) {
+      devices.push(readDevice(devices.length, payload, protocol))
+      nextDevice()
+    } else if (id === DEVICE_LIST_UPDATED) {
+      if (listing) stale = true
+      else start()
+    }
+  }
+
+  return { start, handle, running: () => listing }
+}
+
+export function connectOpenRgb(server: string, handlers: OpenRgbHandlers, timeoutMs = TIMEOUT_MS): OpenRgbConnection {
+  const [host, port = '6742'] = server.split(':')
+  const socket = net.connect({ host, port: Number(port) })
+  const packets = new PacketStream()
   let closed = false
-  const giveUpLater = (): NodeJS.Timeout => setTimeout(() => { fail(new Error('timeout')) }, timeoutMs)
-  let timer = giveUpLater()
+  let timer: NodeJS.Timeout | undefined
+
+  function giveUpLater(): void {
+    clearTimeout(timer)
+    timer = setTimeout(() => { fail(new Error('timeout')) }, timeoutMs)
+  }
 
   function release(): void {
     closed = true
@@ -156,65 +223,35 @@ export function connectOpenRgb(server: string, handlers: OpenRgbHandlers, timeou
     if (!closed) socket.write(bytes)
   }
 
-  function list(): void {
-    clearTimeout(timer)
-    timer = giveUpLater()
-    listing = true
-    stale = false
-    devices = []
-    send(packet(0, CONTROLLER_COUNT))
-  }
-
-  function nextDevice(): void {
-    if (devices.length < expected) {
-      send(packet(devices.length, CONTROLLER_DATA, u32(OPENRGB_PROTOCOL)))
-      return
+  const listing = deviceListing({
+    send,
+    onStart: giveUpLater,
+    onDone: (devices, protocol) => {
+      clearTimeout(timer)
+      handlers.onDevices(devices, protocol)
     }
-    listing = false
-    if (stale) {
-      list()
-      return
-    }
-    clearTimeout(timer)
-    handlers.onDevices(devices, protocol)
-  }
-
-  function handle(id: number, payload: Buffer): void {
-    if (id === PROTOCOL_VERSION) protocol = Math.min(payload.readUInt32LE(0), OPENRGB_PROTOCOL)
-    else if (id === CONTROLLER_COUNT) {
-      expected = payload.readUInt32LE(0)
-      nextDevice()
-    } else if (id === CONTROLLER_DATA) {
-      devices.push(readDevice(devices.length, payload, protocol))
-      nextDevice()
-    } else if (id === DEVICE_LIST_UPDATED) {
-      if (listing) stale = true
-      else list()
-    }
-  }
-
-  socket.setNoDelay(true)
-  socket.on('connect', () => {
-    send(packet(0, PROTOCOL_VERSION, u32(OPENRGB_PROTOCOL)))
-    send(packet(0, CLIENT_NAME, Buffer.from('we-manager\0')))
-    list()
   })
-  socket.on('data', (chunk: Buffer) => {
-    pending = Buffer.concat([pending, chunk])
+
+  function receive(chunk: Buffer): void {
+    packets.push(chunk)
     try {
-      while (!closed && pending.length >= HEADER) {
-        const size = pending.readUInt32LE(12)
-        if (pending.toString('latin1', 0, 4) !== 'ORGB' || size > MAX_PACKET) throw new Error('not an OpenRGB server')
-        if (pending.length < HEADER + size) return
-        const payload = pending.subarray(HEADER, HEADER + size)
-        const id = pending.readUInt32LE(8)
-        pending = pending.subarray(HEADER + size)
-        handle(id, payload)
+      for (let next = packets.next(); next; next = packets.next()) {
+        if (closed) return
+        listing.handle(next.id, next.payload)
       }
     } catch (err) {
       fail(err as Error)
     }
+  }
+
+  giveUpLater()
+  socket.setNoDelay(true)
+  socket.on('connect', () => {
+    send(packet(0, PROTOCOL_VERSION, u32(OPENRGB_PROTOCOL)))
+    send(packet(0, CLIENT_NAME, Buffer.from('we-manager\0')))
+    listing.start()
   })
+  socket.on('data', receive)
   socket.on('error', fail)
   socket.on('close', () => { fail(new Error('closed')) })
 
@@ -222,7 +259,7 @@ export function connectOpenRgb(server: string, handlers: OpenRgbHandlers, timeou
     takeOver: ({ index }) => { send(packet(index, SET_CUSTOM_MODE)) },
     setColors: ({ index }, rgb) => { send(colorsPacket(index, rgb)) },
     // the indexes move when a device goes: a color sent before the new list is here could reach one that is left alone
-    busy: () => listing || socket.writableNeedDrain,
+    busy: () => listing.running() || socket.writableNeedDrain,
     close: release
   }
 }

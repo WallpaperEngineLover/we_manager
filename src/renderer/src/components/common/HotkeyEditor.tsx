@@ -38,6 +38,43 @@ function useActionLabel(): LabelOf {
 
 const ICON_BUTTON = 'rounded p-1 text-gray-500 hover:bg-fg/10 hover:text-gray-200 disabled:opacity-30 disabled:hover:bg-transparent'
 
+function refusal(combo: string, action: HotkeyAction, state: HotkeyState | undefined): string | null {
+  const problem = comboProblem(combo, action)
+  if (problem) return t(problem === 'reserved' ? 'hotkeys.reserved' : 'hotkeys.needsModifier', { combo })
+  // playback keys can go system-wide
+  const systemProblem = state && isPlaybackHotkey(action) ? systemKeyProblem(combo, state) : null
+  return systemProblem ? t(`hotkeys.${systemProblem}`, { combo }) : null
+}
+
+interface KeyCapture {
+  onKey: (e: KeyboardEvent) => void
+  onCancel: () => void
+  onSuspend: (suspended: boolean) => void
+}
+
+/** while active every key press goes to onKey only, and the hotkeys themselves are off */
+function useKeyCapture(active: boolean, { onKey, onCancel, onSuspend }: KeyCapture) {
+  const keyDown = useEffectEvent((e: KeyboardEvent) => {
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    onKey(e)
+  })
+  const cancel = useEffectEvent(() => { onCancel() })
+  const suspend = useEffectEvent((suspended: boolean) => { onSuspend(suspended) })
+
+  useEffect(() => {
+    if (!active) return
+    suspend(true)
+    window.addEventListener('keydown', keyDown, true)
+    window.addEventListener('blur', cancel)
+    return () => {
+      window.removeEventListener('keydown', keyDown, true)
+      window.removeEventListener('blur', cancel)
+      suspend(false)
+    }
+  }, [active])
+}
+
 function useHotkeyRecorder(state: HotkeyState | undefined, actionLabel: LabelOf) {
   const queryClient = useQueryClient()
   const [recording, setRecording] = useState<HotkeyAction | null>(null)
@@ -59,37 +96,22 @@ function useHotkeyRecorder(state: HotkeyState | undefined, actionLabel: LabelOf)
     setRecording(action)
   }
 
-  const onKeyDown = useEffectEvent((e: KeyboardEvent) => {
-    e.preventDefault()
-    e.stopImmediatePropagation()
+  function onKey(e: KeyboardEvent) {
     if (!recording || e.repeat) return
     if (e.key === 'Escape') { record(null); return }
     const combo = comboFromKey(e)
     if (!combo) return
     if (combo === 'Backspace') { assign(recording, ''); return }
-    const problem = comboProblem(combo, recording)
-    // playback keys can go system-wide
-    const systemProblem = state && isPlaybackHotkey(recording) ? systemKeyProblem(combo, state) : null
-    if (problem) setNote(t(problem === 'reserved' ? 'hotkeys.reserved' : 'hotkeys.needsModifier', { combo }))
-    else if (systemProblem) setNote(t(`hotkeys.${systemProblem}`, { combo }))
+    const refused = refusal(combo, recording, state)
+    if (refused) setNote(refused)
     else assign(recording, combo)
+  }
+
+  useKeyCapture(recording !== null, {
+    onKey,
+    onCancel: () => { setRecording(null) },
+    onSuspend: (suspended) => { void apply(window.electronAPI.hotkeys.suspend(suspended)) }
   })
-
-  const suspend = useEffectEvent((suspended: boolean) => { void apply(window.electronAPI.hotkeys.suspend(suspended)) })
-
-  const active = recording !== null
-  useEffect(() => {
-    if (!active) return
-    const cancel = (): void => { setRecording(null) }
-    suspend(true)
-    window.addEventListener('keydown', onKeyDown, true)
-    window.addEventListener('blur', cancel)
-    return () => {
-      window.removeEventListener('keydown', onKeyDown, true)
-      window.removeEventListener('blur', cancel)
-      suspend(false)
-    }
-  }, [active])
 
   return { recording, note, record, assign, apply }
 }

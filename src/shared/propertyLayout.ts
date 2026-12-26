@@ -129,6 +129,33 @@ export interface ProjectLayout {
   rows: LweProperty[]
 }
 
+function imageLayout(raw: JsonRecord, joinPath: (relative: string) => string): PropertyLayout | null {
+  const image = checkPropertyImagePath(raw.image)
+  if (!image) return null
+  const layout: PropertyLayout = { imagePath: joinPath(image), fit: raw.alignment === 'fit' }
+  const url = typeof raw.url === 'string' ? checkPropertyUrl(raw.url) : null
+  if (url) layout.url = url
+  return layout
+}
+
+/** null for an image row whose picture WE would refuse */
+function rowLayout(
+  raw: JsonRecord,
+  label: string,
+  escapeAll: boolean,
+  joinPath: (relative: string) => string
+): PropertyLayout | null {
+  const layout = raw.type === 'image' ? imageLayout(raw, joinPath) : {}
+  if (!layout) return null
+  const hidesLabel = raw.type === 'image' || (raw.type === 'divider' && !!raw.style)
+  if (!hidesLabel) layout.html = propertyLabelHtml(label, escapeAll)
+  if (raw.type === 'text' && typeof raw.alerttype === 'string' && ALERT_TYPES.has(raw.alerttype)) {
+    layout.alertType = raw.alerttype as PropertyLayout['alertType']
+  }
+  if (typeof raw.icon === 'string' && /^fa-[a-z0-9-]+$/.test(raw.icon)) layout.icon = raw.icon
+  return layout
+}
+
 /**
  * The layout of a project.json's properties. joinPath turns the image's project path into a file path (main passes
  * the wallpaper folder join); escapeAll comes from the Workshop id
@@ -160,21 +187,8 @@ export function readProjectLayout(
     order.set(name, asNumber(raw.order) ?? 0)
     if (typeof raw.type !== 'string' || !LAYOUT_TYPES.has(raw.type)) continue
 
-    const layout: PropertyLayout = {}
-    const hidesLabel = raw.type === 'image' || (raw.type === 'divider' && !!raw.style)
-    if (!hidesLabel) layout.html = propertyLabelHtml(localized(raw.text), escapeAll)
-    if (raw.type === 'text' && typeof raw.alerttype === 'string' && ALERT_TYPES.has(raw.alerttype)) {
-      layout.alertType = raw.alerttype as PropertyLayout['alertType']
-    }
-    if (typeof raw.icon === 'string' && /^fa-[a-z0-9-]+$/.test(raw.icon)) layout.icon = raw.icon
-    if (raw.type === 'image') {
-      const image = checkPropertyImagePath(raw.image)
-      if (!image) continue
-      layout.imagePath = joinPath(image)
-      layout.fit = raw.alignment === 'fit'
-      const url = typeof raw.url === 'string' && raw.url.length > 0 ? checkPropertyUrl(raw.url) : null
-      if (url) layout.url = url
-    }
+    const layout = rowLayout(raw, localized(raw.text), escapeAll, joinPath)
+    if (!layout) continue
     // a Quick Effects toggle only means something to WE's editor, which rebuilds the project when it flips
     const checked = raw.type === 'quickeffect' ? String(raw.value === true) : ''
     rows.push({ name, type: raw.type as LweProperty['type'], value: checked, layout })

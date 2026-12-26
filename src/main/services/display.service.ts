@@ -99,10 +99,28 @@ export function getWallpapersInUse(): Set<string> {
   return ids
 }
 
+interface FlagChange {
+  before: EngineFlags
+  after: EngineFlags
+}
+
 interface EnginePush {
-  flags?: { before: EngineFlags; after: EngineFlags }
+  flags?: FlagChange
   volume?: number
   everywhere?: HotswapOptions
+}
+
+// only what differs: a resent hwdec would reopen the video decoder for nothing
+function changedFlagOptions({ before, after }: FlagChange, wallpaper?: WallpaperMeta | null): HotswapOptions {
+  const previous = liveEngineFlagOptions(resolveEngineFlags(before, wallpaper?.engineFlags))
+  const next = liveEngineFlagOptions(resolveEngineFlags(after, wallpaper?.engineFlags))
+  return Object.fromEntries(
+    Object.entries(next).filter(([key, value]) => previous[key as keyof typeof previous] !== value)
+  )
+}
+
+function hasOwnVolume(screen: string, wallpaperId: string, wallpaper?: WallpaperMeta | null): boolean {
+  return wallpaper?.volumeOverride !== undefined || hooks.volumeSource?.(screen, wallpaperId) !== undefined
 }
 
 // one request per engine: the engine keeps one pending request, a paused one reads only the newest
@@ -116,17 +134,8 @@ export async function pushToEngines({ flags, volume, everywhere }: EnginePush): 
     // split engines run every slot with the global flags and the default volume
     const split = splitScreens.has(screen)
     const wallpaper = split ? undefined : getWallpaper(wallpaperId)
-    const options: HotswapOptions = { ...everywhere }
-    if (flags) {
-      const previous = liveEngineFlagOptions(resolveEngineFlags(flags.before, wallpaper?.engineFlags))
-      const next = liveEngineFlagOptions(resolveEngineFlags(flags.after, wallpaper?.engineFlags))
-      // a resent hwdec would reopen the video decoder for nothing
-      for (const [key, value] of Object.entries(next)) {
-        if (previous[key as keyof typeof previous] !== value) Object.assign(options, { [key]: value })
-      }
-    }
-    const ownVolume = !split && (wallpaper?.volumeOverride !== undefined || hooks.volumeSource?.(screen, wallpaperId) !== undefined)
-    if (volume !== undefined && !ownVolume) options.volume = volume
+    const options: HotswapOptions = { ...everywhere, ...(flags && changedFlagOptions(flags, wallpaper)) }
+    if (volume !== undefined && (split || !hasOwnVolume(screen, wallpaperId, wallpaper))) options.volume = volume
     for (const covered of span ?? [screen]) reached.add(covered)
     if (Object.keys(options).length > 0) pushes.push(hotswapLweSettings(options, { screens: [screen] }))
   }

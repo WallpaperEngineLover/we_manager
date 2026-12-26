@@ -69,6 +69,43 @@ export function validateOptions(info: VideoInfo, options: OptimizeOptions): void
   }
 }
 
+/** encodes a couple of seconds with one setup, null when the picture matches the source */
+async function trialProblem(
+  current: Job,
+  setup: EncoderOption,
+  source: string,
+  trial: string,
+  info: VideoInfo,
+  options: OptimizeOptions
+): Promise<string | null> {
+  const start = options.cut?.start ?? 0
+  const length = clamp(info.duration - start, 0.5, 2)
+  const scaled = options.scale ? scaleFilter(info, options.scale, options.scale.mode) : null
+  try {
+    const args = buildFfmpegArgs({
+      source,
+      dest: trial,
+      info,
+      options: { ...options, cut: { start, end: start + length } },
+      encoder: setup.encoder,
+      vaapiDevice: setup.device,
+      hwDecode: setup.hwDecode
+    })
+    await run(setup.source, 'ffmpeg', args, 120_000, current)
+    const at = Math.min(0.3, length / 2)
+    const [want, got] = await Promise.all([
+      frameColor(setup.source, ['-i', source], start + at, scaled ? [scaled] : [], current),
+      frameColor(setup.source, ['-i', trial], at, [], current)
+    ])
+    if (want && got && colorsMatch(want, got)) return null
+    return `trial failed at ${info.width}x${info.height}, ${describeColors(want, got)}`
+  } catch (err) {
+    return (err as Error).message.split('\n')[0]
+  } finally {
+    await fs.promises.rm(trial, { force: true })
+  }
+}
+
 /**
  * The start-up test only uses a small test picture, but some hardware encoders go wrong only at the video's own size.
  * A couple of seconds of the real video are encoded and compared with the source before the whole job commits to an encoder.
@@ -81,47 +118,20 @@ async function trialPasses(
   options: OptimizeOptions,
   failures: string[]
 ): Promise<EncoderOption | null> {
-  const start = options.cut?.start ?? 0
-  const length = clamp(info.duration - start, 0.5, 2)
   const trial = path.join(await scratchDir(), `trial-${process.pid}.mkv`)
-  const scaled = options.scale ? scaleFilter(info, options.scale, options.scale.mode) : null
   const devices: (string | undefined)[] =
     candidate.encoder === 'hevc_vaapi'
       ? [candidate.device, ...renderDevices().filter((d) => d !== candidate.device)]
       : [undefined]
-  for (const device of devices) {
-    // the GPU decoder first, software decoding when that fails or draws a wrong picture
-    for (const hwDecode of [true, false]) {
-      if (current.cancelled) break
-      const label = `${device ?? candidate.encoder}${hwDecode ? ' + hw decode' : ''}`
-      try {
-        const args = buildFfmpegArgs({
-          source: file,
-          dest: trial,
-          info,
-          options: { ...options, cut: { start, end: start + length } },
-          encoder: candidate.encoder,
-          vaapiDevice: device,
-          hwDecode
-        })
-        await run(candidate.source, 'ffmpeg', args, 120_000, current)
-        const at = Math.min(0.3, length / 2)
-        const [want, got] = await Promise.all([
-          frameColor(candidate.source, ['-i', file], start + at, scaled ? [scaled] : [], current),
-          frameColor(candidate.source, ['-i', trial], at, [], current)
-        ])
-        if (want && got && colorsMatch(want, got)) return { ...candidate, device, hwDecode }
-        const why = `trial failed at ${info.width}x${info.height}, ${describeColors(want, got)}`
-        failures.push(`${label}: ${why}`)
-        console.warn(`[VideoTools] ${candidate.encoder}${device ? ` on ${device}` : ''}${hwDecode ? ' with hw decode' : ''} ${why}`)
-      } catch (err) {
-        const why = (err as Error).message.split('\n')[0]
-        failures.push(`${label}: ${why}`)
-        console.warn(`[VideoTools] ${label} failed on a trial: ${why}`)
-      } finally {
-        await fs.promises.rm(trial, { force: true })
-      }
-    }
+  // the GPU decoder first, software decoding when that fails or draws a wrong picture
+  const setups = devices.flatMap((device) => [true, false].map((hwDecode) => ({ ...candidate, device, hwDecode })))
+  for (const setup of setups) {
+    if (current.cancelled) break
+    const why = await trialProblem(current, setup, file, trial, info, options)
+    if (why === null) return setup
+    const label = `${setup.device ?? setup.encoder}${setup.hwDecode ? ' + hw decode' : ''}`
+    failures.push(`${label}: ${why}`)
+    console.warn(`[VideoTools] ${setup.encoder} trial on ${label}: ${why}`)
   }
   return null
 }
