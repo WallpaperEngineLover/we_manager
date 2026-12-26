@@ -20,6 +20,7 @@ app.whenReady().then(async () => {
   })
   const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true } })
   win.webContents.on('console-message', (_e, _l, msg) => console.log('PAGE', msg))
-  await win.loadFile(path.join(__dirname, 'page.html'), { query: { url: process.env.VT_URL } })
+  await win.loadFile(path.join(__dirname, 'page.html'))
+  await win.webContents.executeJavaScript(`play(${JSON.stringify(process.env.VT_URL)})`)
   setTimeout(() => app.quit(), 15000)
 })
