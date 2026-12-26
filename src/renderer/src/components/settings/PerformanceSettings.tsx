@@ -5,6 +5,7 @@ import { BOOLEAN_FLAGS, CHOICE_FLAGS, FULLSCREEN_PAUSE_OPTIONS, isChanged } from
 import { useConfig } from '../../hooks/queries'
 import Advanced from '../common/Advanced'
 import CopyField from '../common/CopyField'
+import { Options } from '../common/FormFields'
 import ToggleRow from '../common/ToggleRow'
 import { t, tn } from '../../i18n'
 import { ChoiceFlagRow, FlagSwitch, PresetsSection } from './PerformanceParts'
@@ -109,11 +110,7 @@ export default function PerformanceSettings({ defaultFps, onDefaultFpsChanged }:
             onChange={(e) => { update({ fullscreenPause: e.target.value as FullscreenPauseMode }) }}
             className="rounded-lg bg-fg/5 px-2 py-1.5 text-sm text-gray-200 outline-none"
           >
-            {FULLSCREEN_PAUSE_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {t(o.label)}
-              </option>
-            ))}
+            <Options options={FULLSCREEN_PAUSE_OPTIONS} text={t} />
           </select>
         </label>
         {CHOICE_FLAGS.map((flag) => (

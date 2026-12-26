@@ -7,6 +7,7 @@ import { setShowAdvanced, useShowAdvanced } from '../../../hooks/useAdvancedSett
 import { useBusy } from '../../../hooks/useBusy'
 import { t } from '../../../i18n'
 import Advanced from '../Advanced'
+import { Options } from '../FormFields'
 import SidebarSection, { CustomBadge } from './SidebarSection'
 
 interface Props {
@@ -118,11 +119,7 @@ export default function EngineFlagsSection({ flags = {}, onChange }: Props) {
                       value: optionLabel(options.find((o) => o.value === (global[key] ?? fallback))?.label ?? '')
                     })}
                   </option>
-                  {options.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {optionLabel(o.label)}
-                    </option>
-                  ))}
+                  <Options options={options} text={optionLabel} />
                 </select>
               </label>
               {wallpaperNote && isChanged(flags[key], fallback) && (
@@ -149,11 +146,7 @@ export default function EngineFlagsSection({ flags = {}, onChange }: Props) {
                 value: t(FULLSCREEN_PAUSE_OPTIONS.find((o) => o.value === (global.fullscreenPause ?? 'default'))!.label)
               })}
             </option>
-            {FULLSCREEN_PAUSE_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {t(o.label)}
-              </option>
-            ))}
+            <Options options={FULLSCREEN_PAUSE_OPTIONS} text={t} />
           </select>
         </label>
 

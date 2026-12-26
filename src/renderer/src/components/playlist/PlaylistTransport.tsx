@@ -1,5 +1,6 @@
 import { Pause, Play, SkipBack, SkipForward, Square } from 'lucide-react'
 import type { ScreenTarget } from '@shared/types'
+import PrimaryButton from '../common/PrimaryButton'
 import ScreenSelect from '../common/ScreenSelect'
 import type { usePlaybackStates, usePlaylists } from '../../hooks/queries'
 import { screenLabel } from '../../utils/screens'
@@ -78,14 +79,13 @@ export default function PlaylistTransport({
               </button>
             </>
           ) : (
-            <button
+            <PrimaryButton
               onClick={() => void handlePlay()}
               disabled={activePlaylist.items.length === 0}
-              className="flex items-center gap-2 rounded-lg bg-accent-600 px-4 py-2 text-sm font-medium text-white hover:bg-accent-500 disabled:opacity-50"
+              icon={Play}
             >
-              <Play size={14} />
               {t('playlist.play')}
-            </button>
+            </PrimaryButton>
           )}
         </div>
       </div>

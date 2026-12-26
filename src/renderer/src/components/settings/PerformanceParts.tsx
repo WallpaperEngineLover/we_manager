@@ -6,6 +6,7 @@ import type { EngineFlagPreset, EngineFlags } from '@shared/types'
 import { BOOLEAN_FLAGS, CHOICE_FLAGS, FULLSCREEN_PAUSE_OPTIONS, optionLabel, presetName, isChanged } from '../../constants/engineFlags'
 import { useTransientValue } from '../../hooks/useTransientFlag'
 import { t, inSentence } from '../../i18n'
+import { Options } from '../common/FormFields'
 import ToggleRow from '../common/ToggleRow'
 import { textInputClass } from './SettingsCard'
 
@@ -49,11 +50,7 @@ export function ChoiceFlagRow({ flag, value, onChange }: { flag: ChoiceFlag; val
           onChange={(e) => { onChange(e.target.value) }}
           className="rounded-lg bg-fg/5 px-2 py-1.5 text-sm text-gray-200 outline-none"
         >
-          {options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {optionLabel(o.label)}
-            </option>
-          ))}
+          <Options options={options} text={optionLabel} />
         </select>
       </label>
       {note && <p className="mt-1.5 border-l-2 border-fg/10 pl-2 text-xs text-gray-500">{t(note)}</p>}

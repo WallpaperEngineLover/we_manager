@@ -6,6 +6,7 @@ import { isScheduledMode } from '@shared/playlistSchedule'
 import type { PlaylistMode, PlaylistSettings, TransitionDuration, TransitionMode } from '@shared/types'
 import { formatMinute, minutesOf } from '@shared/schedule'
 import type { MessageKey } from '@shared/i18n'
+import { Options } from '../common/FormFields'
 import { compactInputClass } from '../common/inputClass'
 import Toggle from '../common/Toggle'
 import { CHOICE_FLAGS, optionLabel } from '../../constants/engineFlags'
@@ -142,11 +143,7 @@ export default function PlaylistSettingsBar({ playlist: activePlaylist, mode, fa
             }
             className={compactInputClass}
           >
-            {SORT_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {t(o.label)}
-              </option>
-            ))}
+            <Options options={SORT_OPTIONS} text={t} />
           </select>
         </label>
       )}
@@ -187,11 +184,7 @@ export default function PlaylistSettingsBar({ playlist: activePlaylist, mode, fa
           className={compactInputClass}
         >
           <option value="">{t('playlist.transitionGlobal')}</option>
-          {CHOICE_FLAGS.find((flag) => flag.key === 'transition')?.options.map((option) => (
-            <option key={option.value} value={option.value}>
-              {optionLabel(option.label)}
-            </option>
-          ))}
+          <Options options={CHOICE_FLAGS.find((flag) => flag.key === 'transition')?.options ?? []} text={optionLabel} />
         </select>
         {activePlaylist.settings.transition && activePlaylist.settings.transition !== 'none' && (
           <select
@@ -204,11 +197,7 @@ export default function PlaylistSettingsBar({ playlist: activePlaylist, mode, fa
             className={compactInputClass}
           >
             <option value="">{t('playlist.transitionGlobal')}</option>
-            {CHOICE_FLAGS.find((flag) => flag.key === 'transitionDuration')?.options.map((option) => (
-              <option key={option.value} value={option.value}>
-                {optionLabel(option.label)}
-              </option>
-            ))}
+            <Options options={CHOICE_FLAGS.find((flag) => flag.key === 'transitionDuration')?.options ?? []} text={optionLabel} />
           </select>
         )}
       </label>
@@ -250,11 +239,7 @@ export default function PlaylistSettingsBar({ playlist: activePlaylist, mode, fa
           onChange={(e) => void updateSettings({ mode: e.target.value as PlaylistMode })}
           className={compactInputClass}
         >
-          {MODE_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {t(o.label)}
-            </option>
-          ))}
+          <Options options={MODE_OPTIONS} text={t} />
         </select>
       </label>
 

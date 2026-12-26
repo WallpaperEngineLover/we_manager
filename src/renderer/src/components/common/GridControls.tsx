@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Loader2, Search, SlidersHorizontal, X, type LucideIcon } from 'lucide-react'
+import { ChevronDown, ChevronUp, Loader2, Search, SlidersHorizontal, X, type LucideIcon } from 'lucide-react'
 import clsx from 'clsx'
 import type { MarqueeRect } from '../../utils/gridSelection'
 import { PAGE_SIZES } from '../../hooks/usePersistentState'
@@ -115,6 +115,19 @@ export function ToolbarButton({
     >
       {busy ? <Loader2 size={14} className="animate-spin" /> : icon}
       {children}
+    </button>
+  )
+}
+
+export function ActionsToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  return (
+    <button
+      onClick={onToggle}
+      title={open ? t('library.actionsHide') : t('library.actionsShow')}
+      aria-expanded={open}
+      className="rounded-lg bg-fg/5 px-2 py-2 text-sm text-gray-300 hover:bg-fg/10"
+    >
+      {open ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
     </button>
   )
 }

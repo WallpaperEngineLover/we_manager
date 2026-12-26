@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { Loader2, Pencil } from 'lucide-react'
+import { Pencil } from 'lucide-react'
 import { createOpenable } from '../../hooks/createOpenable'
 import { useBusy } from '../../hooks/useBusy'
 import { t } from '../../i18n'
+import PrimaryButton from '../common/PrimaryButton'
 import { UploadGrid, UploadWindow, useUploadList } from './ChooseUploadParts'
 import { uploadOutcome } from './chooseUploadOutcome'
 
@@ -41,13 +42,14 @@ function ChooseUploadModal({ onClose }: { onClose: () => void }) {
       busy={busy}
       onClose={onClose}
       action={
-        <button
+        <PrimaryButton
           onClick={() => void open()}
           disabled={!current || busy}
-          className="flex items-center gap-1.5 rounded-lg bg-accent-600 px-4 py-2 text-sm font-medium text-white hover:bg-accent-500 disabled:opacity-50"
+          icon={Pencil}
+          busy={busy}
         >
-          {busy ? <Loader2 size={14} className="animate-spin" /> : <Pencil size={14} />} {t('chooseUpload.open')}
-        </button>
+          {t('chooseUpload.open')}
+        </PrimaryButton>
       }
     >
       <p className="text-xs text-gray-400">{t('chooseUpload.hint')}</p>

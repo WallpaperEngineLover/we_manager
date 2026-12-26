@@ -4,10 +4,12 @@ import { ChevronLeft, ChevronRight, Loader2, Play, Plus, Trash2, X } from 'lucid
 import type { MessageKey } from '@shared/i18n'
 import { playsInEngine, type ScalingMode, type SplitLayout, type SplitScreen, type WallpaperMeta } from '@shared/types'
 import { aspectFromResolutions, splitSlotRects } from '@shared/splitScreen'
+import { SCALING_OPTIONS } from '../../constants/scaling'
 import { useAllWallpapers, useConfig } from '../../hooks/queries'
 import { useDisplayTargets } from '../../hooks/useDisplayTargets'
 import { getPreviewSrc } from '../../utils/preview'
 import WallpaperPickerModal from '../playlist/WallpaperPickerModal'
+import { Options } from '../common/FormFields'
 import { useToast } from '../common/Toast'
 import { useBusy } from '../../hooks/useBusy'
 import { t } from '../../i18n'
@@ -21,11 +23,7 @@ const LAYOUTS: { layout: SplitLayout; label: MessageKey }[] = [
 
 const SCALING: { value: ScalingMode | ''; label: MessageKey }[] = [
   { value: '', label: 'split.scalingWallpaper' },
-  { value: 'default', label: 'detail.scalingDefault' },
-  { value: 'stretch', label: 'detail.scalingStretch' },
-  { value: 'fill', label: 'detail.scalingFill' },
-  { value: 'fit', label: 'detail.scalingFit' },
-  { value: 'center', label: 'detail.scalingCenter' }
+  ...SCALING_OPTIONS
 ]
 
 /** web pages take any size */
@@ -170,11 +168,7 @@ export default function SplitScreenSettings() {
                 className="rounded bg-fg/5 px-1.5 py-1 text-xs text-gray-200 outline-none"
                 title={t('split.scaling')}
               >
-                {SCALING.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {t(option.label)}
-                  </option>
-                ))}
+                <Options options={SCALING} text={t} />
               </select>
               <button
                 onClick={() => { move(index, -1) }}

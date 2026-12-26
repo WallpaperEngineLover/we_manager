@@ -5,7 +5,7 @@ import {
   WE_SHOW_ONLY,
   ALL_RESOLUTION_TAGS
 } from '../../constants/weFilters'
-import { CheckItem, FilterPanel, FilterSection, ResolutionFilterSection, TagFilterSection } from '../common/FilterPanel'
+import { CheckItem, FilterPanel, FilterSection, ResolutionFilterSection, TagFilterSection, TagItems } from '../common/FilterPanel'
 import { ReorderableSections } from '../common/Reorderable'
 import type { MessageKey } from '@shared/i18n'
 import { t, tagLabel } from '../../i18n'
@@ -64,14 +64,7 @@ function TagsFilterSection({
       />
       <div className="max-h-64 overflow-y-auto">
         {filtered.length === 0 && <p className="py-1 text-xs text-gray-600">{t('filters.noTags')}</p>}
-        {filtered.map((tag) => (
-          <CheckItem
-            key={tag}
-            label={tagLabel(tag)}
-            checked={selected.includes(tag)}
-            onChange={() => { onChange(toggle(selected, tag)) }}
-          />
-        ))}
+        <TagItems tags={filtered} selected={selected} onChange={onChange} />
       </div>
     </FilterSection>
   )

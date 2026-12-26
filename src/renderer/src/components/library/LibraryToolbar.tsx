@@ -1,8 +1,8 @@
-import { Archive, ChevronDown, ChevronUp, Folder, Plus, RefreshCw, ShieldCheck, WifiOff } from 'lucide-react'
+import { Archive, Folder, Plus, RefreshCw, ShieldCheck, WifiOff } from 'lucide-react'
 import type { LibraryFilters } from '@shared/types'
 import PreviewSizeToggle from '../common/PreviewSizeToggle'
 import { pickNewWallpapers } from '../create/newWallpaperQueue'
-import { FiltersToggle, PageSizeSelect, PanelToggle, ResetFiltersButton, SearchInput, ToolbarButton } from '../common/GridControls'
+import { ActionsToggle, FiltersToggle, PageSizeSelect, PanelToggle, ResetFiltersButton, SearchInput, ToolbarButton } from '../common/GridControls'
 import type { LibraryFilterControls } from './libraryFilters'
 import type { LibraryJobs } from './useLibraryJobs'
 import type { PreviewSize } from '../../hooks/usePreviewSize'
@@ -77,14 +77,7 @@ export default function LibraryToolbar({
         />
         <PreviewSizeToggle value={previewSize} onChange={setPreviewSize} />
         {activeCount > 0 && <ResetFiltersButton onClick={resetFilters} />}
-        <button
-          onClick={() => { setShowActions((v) => !v) }}
-          title={showActions ? t('library.actionsHide') : t('library.actionsShow')}
-          aria-expanded={showActions}
-          className="rounded-lg bg-fg/5 px-2 py-2 text-sm text-gray-300 hover:bg-fg/10"
-        >
-          {showActions ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-        </button>
+        <ActionsToggle open={showActions} onToggle={() => { setShowActions((v) => !v) }} />
       </div>
       {showActions && (
         <div className="flex flex-wrap items-center gap-3">

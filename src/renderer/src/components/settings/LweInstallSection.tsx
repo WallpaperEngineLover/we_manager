@@ -1,6 +1,7 @@
 import { Download, Loader2, Trash2 } from 'lucide-react'
 import { t } from '../../i18n'
 import Advanced from '../common/Advanced'
+import PrimaryButton from '../common/PrimaryButton'
 import { useConfig } from '../../hooks/queries'
 import LweKillSection from './LweKillSection'
 import { LweEditorBlock, LweInstalledStatus, LweProgressLine, installButtonLabel } from './LweInstallParts'
@@ -56,18 +57,14 @@ export default function LweInstallSection({ lwe }: Props) {
 
           <div className="flex flex-wrap gap-2">
             {prebuiltTarget?.supported && (
-              <button
+              <PrimaryButton
                 onClick={() => void handleInstallPrebuilt()}
                 disabled={isBusy}
-                className="flex items-center gap-2 rounded-lg bg-accent-600 px-4 py-2 text-sm font-medium text-white hover:bg-accent-500 disabled:opacity-50"
+                icon={Download}
+                busy={lweInstalling}
               >
-                {lweInstalling ? (
-                  <Loader2 size={14} className="animate-spin" />
-                ) : (
-                  <Download size={14} />
-                )}
                 {installButtonLabel(lweStatus, lweInstalling)}
-              </button>
+              </PrimaryButton>
             )}
             {lweStatus.installed && !engineManaged && !lweStatus.managedBy && (
               <button

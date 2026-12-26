@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ListPlus, Loader2 } from 'lucide-react'
+import { ListPlus } from 'lucide-react'
 import { parseWorkshopIdList } from '@shared/workshopIdList'
 import { isSubscribedState, useSubscriptionQueue } from '../../hooks/useSubscriptionQueue'
 import { t } from '../../i18n'
+import PrimaryButton from '../common/PrimaryButton'
 import SettingsCard from './SettingsCard'
 
 export default function SubscribeFromListSettings() {
@@ -48,14 +49,14 @@ export default function SubscribeFromListSettings() {
         </p>
       )}
       <div className="flex items-center gap-2">
-        <button
+        <PrimaryButton
           onClick={start}
           disabled={ids.length === 0 || working}
-          className="flex items-center gap-2 rounded-lg bg-accent-600 px-4 py-2 text-sm font-medium text-white hover:bg-accent-500 disabled:opacity-50"
+          icon={ListPlus}
+          busy={working}
         >
-          {working ? <Loader2 size={14} className="animate-spin" /> : <ListPlus size={14} />}
           {t('subscribeList.start')}
-        </button>
+        </PrimaryButton>
         {submitted.length > 0 && !working && (
           <button onClick={reset} className="rounded-lg bg-fg/5 px-3 py-2 text-sm text-gray-300 hover:bg-fg/10">
             {t('subscribeList.clear')}

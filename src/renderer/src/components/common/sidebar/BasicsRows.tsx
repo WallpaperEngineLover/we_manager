@@ -1,21 +1,14 @@
 import { useState } from 'react'
 import { BellOff, Gauge, Loader2, Maximize, Palette, Volume2, VolumeX, Zap, ZoomIn, ZoomOut } from 'lucide-react'
 import clsx from 'clsx'
-import type { MessageKey } from '@shared/i18n'
 import type { ScalingMode } from '@shared/types'
+import { SCALING_OPTIONS } from '../../../constants/scaling'
 import { t } from '../../../i18n'
 import { blurOnEnter } from '../../../utils/dom'
 import { clamp } from '../../../utils/math'
+import { Options } from '../FormFields'
 import RangeInput from '../RangeInput'
 import type { DraftEdit } from './useDraftCommit'
-
-const SCALING_MODE_OPTIONS: { value: ScalingMode; label: MessageKey }[] = [
-  { value: 'default', label: 'detail.scalingDefault' },
-  { value: 'stretch', label: 'detail.scalingStretch' },
-  { value: 'fill', label: 'detail.scalingFill' },
-  { value: 'fit', label: 'detail.scalingFit' },
-  { value: 'center', label: 'detail.scalingCenter' }
-]
 
 const LABEL_ROW = 'flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500'
 const NUMBER_FIELD = 'rounded bg-fg/5 px-1 py-0.5 text-right normal-case text-gray-400 outline-none focus:ring-1 focus:ring-accent-500 disabled:opacity-50'
@@ -64,11 +57,7 @@ export function ScalingRow({ mode, busy, onChange }: { mode: ScalingMode; busy: 
         onChange={(e) => { onChange(e.target.value as ScalingMode) }}
         className="w-36 rounded bg-fg/5 px-1.5 py-0.5 text-xs font-normal normal-case tracking-normal text-gray-300 outline-none disabled:opacity-50"
       >
-        {SCALING_MODE_OPTIONS.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {t(opt.label)}
-          </option>
-        ))}
+        <Options options={SCALING_OPTIONS} text={t} />
       </select>
     </div>
   )

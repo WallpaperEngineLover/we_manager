@@ -1,6 +1,7 @@
 import { CheckCircle, XCircle, Loader2, PenLine } from 'lucide-react'
 import type { LweStatus } from '@shared/types'
 import { t } from '../../i18n'
+import PrimaryButton from '../common/PrimaryButton'
 import type { LweSettings } from './useLweSettings'
 
 type EditorProps = Pick<LweSettings, 'editorStatus' | 'editorMsg' | 'handleOpenEditor'> & { engineInstalled: boolean }
@@ -17,13 +18,12 @@ export function LweEditorBlock({ editorStatus, editorMsg, handleOpenEditor, engi
             <CheckCircle size={16} />
             {t('settings.editorInstalled')}
           </div>
-          <button
+          <PrimaryButton
             onClick={() => void handleOpenEditor()}
-            className="flex items-center gap-2 rounded-lg bg-accent-600 px-4 py-2 text-sm font-medium text-white hover:bg-accent-500"
+            icon={PenLine}
           >
-            <PenLine size={14} />
             {t('settings.editorOpen')}
-          </button>
+          </PrimaryButton>
         </>
       ) : (
         <p className="text-xs text-yellow-500/80">{t(engineInstalled ? 'settings.editorMissing' : 'settings.editorNeedsEngine')}</p>

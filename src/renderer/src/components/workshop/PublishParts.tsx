@@ -10,7 +10,7 @@ import {
 } from '@shared/workshop-publish'
 import type { MessageKey } from '@shared/i18n'
 import { inputClass } from '../common/inputClass'
-import { ChooseFolderButton, Field, RatingSelect, Select, TitleDescriptionFields } from '../common/FormFields'
+import { ChooseFolderButton, Field, Options, RatingSelect, Select, TitleDescriptionFields } from '../common/FormFields'
 import { ProgressBar } from '../common/GridCard'
 import { formatFileSize } from '../../utils/format'
 import { openExternal } from '../../utils/links'
@@ -109,9 +109,7 @@ export function PublishFields({
       <div className="grid grid-cols-2 gap-3">
         <Field label={t('publish.visibility')}>
           <Select value={form.visibility} onChange={(visibility) => { onChange({ visibility: visibility as PublishVisibility }) }}>
-            {VISIBILITIES.map((option) => (
-              <option key={option.value} value={option.value}>{t(option.label)}</option>
-            ))}
+            <Options options={VISIBILITIES} text={t} />
           </Select>
         </Field>
         <Field label={t('publish.changeNote')}>

@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { Loader2 } from 'lucide-react'
 import { ipcMessage } from '@shared/ipcError'
 import type { WallpaperMeta } from '@shared/types'
 import { RATING_TAGS, genresOf } from '@shared/workshop-publish'
@@ -11,6 +10,7 @@ import { useBusy } from '../../hooks/useBusy'
 import { failureParts } from '../../utils/wallpaper'
 import { Field, RatingSelect } from '../common/FormFields'
 import ModalFrame from '../common/ModalFrame'
+import PrimaryButton from '../common/PrimaryButton'
 import { useToast } from '../common/Toast'
 import { hasTag } from './libraryFilters'
 import { t, tagLabel } from '../../i18n'
@@ -79,13 +79,13 @@ function OwnTagsModal({ wallpapers, onClose }: { wallpapers: WallpaperMeta[]; on
           <button onClick={onClose} disabled={busy} className="rounded-lg bg-fg/5 px-4 py-2 text-sm text-gray-300 hover:bg-fg/10">
             {t('common.cancel')}
           </button>
-          <button
+          <PrimaryButton
             onClick={() => void run(save)}
             disabled={busy || !changed}
-            className="flex items-center gap-1.5 rounded-lg bg-accent-600 px-4 py-2 text-sm font-medium text-white hover:bg-accent-500 disabled:opacity-50"
+            busy={busy}
           >
-            {busy && <Loader2 size={14} className="animate-spin" />} {t('common.save')}
-          </button>
+            {t('common.save')}
+          </PrimaryButton>
         </>
       }
     >

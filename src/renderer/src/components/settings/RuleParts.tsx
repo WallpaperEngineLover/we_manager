@@ -3,6 +3,7 @@ import { Pencil, Plus, Trash2 } from 'lucide-react'
 import clsx from 'clsx'
 import type { ScheduleAction } from '@shared/types'
 import ActionPicker, { actionProblem, useDescribeAction } from './ActionPicker'
+import PrimaryButton from '../common/PrimaryButton'
 import type { useToast } from '../common/Toast'
 import { inputClass } from '../common/inputClass'
 import { useDisplayTargets } from '../../hooks/useDisplayTargets'
@@ -102,9 +103,7 @@ export function RuleEditor({ name, action, screen, onChange, onSave, onCancel, c
       {footer}
 
       <div className="flex gap-2">
-        <button onClick={onSave} className="rounded-lg bg-accent-600 px-4 py-2 text-sm font-medium text-white hover:bg-accent-500">
-          {t('common.save')}
-        </button>
+        <PrimaryButton onClick={onSave}>{t('common.save')}</PrimaryButton>
         <button onClick={onCancel} className="rounded-lg bg-fg/5 px-4 py-2 text-sm text-gray-300 hover:bg-fg/10">
           {t('common.cancel')}
         </button>

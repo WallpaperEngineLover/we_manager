@@ -22,6 +22,12 @@ export function Select({ value, onChange, children }: { value: string; onChange:
   )
 }
 
+export function Options<L extends string>({ options, text }: { options: readonly { value: string; label: L }[]; text: (label: L) => string }) {
+  return options.map((option) => (
+    <option key={option.value} value={option.value}>{text(option.label)}</option>
+  ))
+}
+
 export function RatingSelect({ value, onChange, children }: { value: string; onChange: (value: string) => void; children?: ReactNode }) {
   return (
     <Select value={value} onChange={onChange}>

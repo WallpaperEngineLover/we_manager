@@ -10,6 +10,7 @@ import {
   type PublishResult
 } from '@shared/workshop-publish'
 import ModalFrame from '../common/ModalFrame'
+import PrimaryButton from '../common/PrimaryButton'
 import { createOpenable } from '../../hooks/createOpenable'
 import { t } from '../../i18n'
 import {
@@ -128,13 +129,13 @@ function PublishModal({ initialFolder, onClose }: { initialFolder: string | null
           <button onClick={onClose} disabled={uploading} className="rounded-lg bg-fg/5 px-4 py-2 text-sm text-gray-300 hover:bg-fg/10">
             {t('common.close')}
           </button>
-          <button
+          <PrimaryButton
             onClick={() => void start()}
             disabled={!canStart}
-            className="flex items-center gap-1.5 rounded-lg bg-accent-600 px-4 py-2 text-sm font-medium text-white hover:bg-accent-500 disabled:opacity-50"
+            icon={Upload}
           >
-            <Upload size={14} /> {t('publish.start')}
-          </button>
+            {t('publish.start')}
+          </PrimaryButton>
         </>
       }
     >

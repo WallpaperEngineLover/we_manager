@@ -6,6 +6,7 @@ import { screenLabel } from '../../utils/screens'
 import { useDisplayTargets } from '../../hooks/useDisplayTargets'
 import { useWallpaperPicker } from '../../hooks/queries'
 import { PickerFrame, PickerSearch, PickerWallpapers } from '../common/PickerParts'
+import PrimaryButton from '../common/PrimaryButton'
 import { CompatStatusIcon } from '../common/CompatBadge'
 import { t } from '../../i18n'
 
@@ -75,14 +76,13 @@ export default function DiagnosticsTargetModal({ seconds, onCollect, onClose }: 
         >
           {t('diagnostics.pickCurrent')}
         </button>
-        <button
+        <PrimaryButton
           onClick={() => { if (selected) onCollect({ wallpaperId: selected, screen: chosenScreen }) }}
           disabled={!selected}
-          className="flex items-center gap-2 rounded-lg bg-accent-600 px-4 py-2 text-sm font-medium text-white hover:bg-accent-500 disabled:opacity-50"
+          icon={Play}
         >
-          <Play size={14} />
           {t('diagnostics.pickCollect')}
-        </button>
+        </PrimaryButton>
       </div>
     </PickerFrame>
   )

@@ -1,5 +1,6 @@
 import { ListPlus, Loader2, Plus } from 'lucide-react'
 import ModalFrame from '../common/ModalFrame'
+import PrimaryButton from '../common/PrimaryButton'
 import { openPublish } from '../workshop/PublishModal'
 import { ProblemList } from '../workshop/PublishParts'
 import { t } from '../../i18n'
@@ -66,13 +67,14 @@ export default function NewWallpaperModal({ source, waiting, onDone, onAddRest }
             </button>
           )}
           {!state.createdFolder && (
-            <button
+            <PrimaryButton
               onClick={() => { state.create() }}
               disabled={!state.canCreate}
-              className="flex items-center gap-1.5 rounded-lg bg-accent-600 px-4 py-2 text-sm font-medium text-white hover:bg-accent-500 disabled:opacity-50"
+              icon={Plus}
+              busy={creating}
             >
-              {creating ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} {t('create.add')}
-            </button>
+              {t('create.add')}
+            </PrimaryButton>
           )}
         </>
       }

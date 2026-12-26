@@ -7,6 +7,7 @@ import LibraryFilterPanel from '../library/LibraryFilterPanel'
 import { useWallpaperFilters } from '../library/useWallpaperFilters'
 import { usePersistentState } from '../../hooks/usePersistentState'
 import { PickerFrame, PickerSearch, PickerWallpapers } from '../common/PickerParts'
+import PrimaryButton from '../common/PrimaryButton'
 import { toggleInSet } from '../../utils/array'
 import { t } from '../../i18n'
 
@@ -54,14 +55,13 @@ export default function WallpaperPickerModal({
 
       <div className="flex items-center justify-between border-t border-fg/5 px-4 py-3">
         <span className="text-xs text-gray-500">{t('picker.selected', { count: selected.size })}</span>
-        <button
+        <PrimaryButton
           onClick={handleAdd}
           disabled={selected.size === 0}
-          className="flex items-center gap-2 rounded-lg bg-accent-600 px-4 py-2 text-sm font-medium text-white hover:bg-accent-500 disabled:opacity-50"
+          icon={Plus}
         >
-          <Plus size={14} />
           {t('picker.add')}
-        </button>
+        </PrimaryButton>
       </div>
     </PickerFrame>
   )

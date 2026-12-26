@@ -113,6 +113,17 @@ export function FilterSection({
   )
 }
 
+export function TagItems({ tags, selected, onChange }: { tags: string[]; selected: string[]; onChange: (tags: string[]) => void }) {
+  return tags.map((tag) => (
+    <CheckItem
+      key={tag}
+      label={tagLabel(tag)}
+      checked={selected.includes(tag)}
+      onChange={() => { onChange(toggle(selected, tag)) }}
+    />
+  ))
+}
+
 export function TagFilterSection({
   title,
   options,
@@ -136,14 +147,7 @@ export function TagFilterSection({
       onAll={() => { onChange(options) }}
       onNone={() => { onChange([]) }}
     >
-      {options.map((tag) => (
-        <CheckItem
-          key={tag}
-          label={tagLabel(tag)}
-          checked={selected.includes(tag)}
-          onChange={() => { onChange(toggle(selected, tag)) }}
-        />
-      ))}
+      <TagItems tags={options} selected={selected} onChange={onChange} />
     </FilterSection>
   )
 }

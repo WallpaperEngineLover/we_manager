@@ -1,10 +1,10 @@
 import clsx from 'clsx'
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp, Download, ExternalLink, Upload, User, X } from 'lucide-react'
+import { Download, ExternalLink, Upload, User, X } from 'lucide-react'
 import type { WorkshopQueryType, WorkshopSource } from '@shared/types'
 import { openPublish } from './PublishModal'
 import PreviewSizeToggle from '../common/PreviewSizeToggle'
-import { FiltersToggle, ResetFiltersButton, SearchInput, ToolbarButton } from '../common/GridControls'
+import { ActionsToggle, FiltersToggle, ResetFiltersButton, SearchInput, ToolbarButton } from '../common/GridControls'
 import { usePersistentState } from '../../hooks/usePersistentState'
 import type { PreviewSize } from '../../hooks/usePreviewSize'
 import { openProfilePage } from '../../utils/steam'
@@ -150,14 +150,7 @@ export default function WorkshopToolbar({
                 </button>
               </>
             )}
-            <button
-              onClick={() => { setShowActions((v) => !v) }}
-              title={showActions ? t('library.actionsHide') : t('library.actionsShow')}
-              aria-expanded={showActions}
-              className="rounded-lg bg-fg/5 px-2 py-2 text-sm text-gray-300 hover:bg-fg/10"
-            >
-              {showActions ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-            </button>
+            <ActionsToggle open={showActions} onToggle={() => { setShowActions((v) => !v) }} />
           </div>
         </div>
         {showActions && (
