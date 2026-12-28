@@ -40,7 +40,7 @@ export default function LibraryView({ onBrowseCreator }: LibraryViewProps) {
   const cardBorders = useCardBorders()
   const cardBadges = useCardBadges()
   const lweInstalled = useLweInstalled()
-  const isBackupConfigured = useConfig()?.isBackupConfigured ?? false
+  const isBackupConfigured = useConfig()?.backupPath != null
   const applyWallpaper = useApplyWallpaper()
   const subscribe = useSubscribe()
   const unsubscribe = useUnsubscribe()
@@ -69,8 +69,10 @@ export default function LibraryView({ onBrowseCreator }: LibraryViewProps) {
     setDetailId(id)
     noteClick(id, e)
   }, [noteClick])
+  const shownIds = useMemo(() => new Set(items.allWallpapersForView.map((w) => w.id)), [items.allWallpapersForView])
   const selection = useSelectableGrid({
     ids: wallpaperIds,
+    shownIds,
     dataAttr: 'data-wallpaper-id',
     onOpenDetail: openDetail
   })
@@ -97,10 +99,11 @@ export default function LibraryView({ onBrowseCreator }: LibraryViewProps) {
     setCtxMenu({ x: e.clientX, y: e.clientY, ids: selectForContextMenu(wallpaperId) })
   }
 
-  // a selection can reach over several pages
   const chosenFrom = (ids: ReadonlySet<string>) => items.allWallpapersForView.filter((w) => ids.has(w.id))
+  const shownMenu = ctxMenu && { ...ctxMenu, ids: ctxMenu.ids.filter((id) => shownIds.has(id)) }
   const ctxWallpapers = ctxMenu ? chosenFrom(new Set(ctxMenu.ids)) : []
-  const detailWallpaper = detailId ? wallpapers.find((w) => w.id === detailId) : undefined
+  // playing it can move it to another page
+  const detailWallpaper = detailId ? items.allWallpapersForView.find((w) => w.id === detailId) : undefined
 
   return (
     <div className="flex h-full flex-col">
@@ -145,7 +148,8 @@ export default function LibraryView({ onBrowseCreator }: LibraryViewProps) {
           selection={selection}
           wallpapers={wallpapers}
           isLoading={items.isLoading}
-          activeCount={controls.activeCount}
+          isLibraryEmpty={items.isLibraryEmpty}
+          narrowed={controls.activeCount > 0 || controls.search !== ''}
           showFolders={showFolders}
           folderCounts={items.folderCounts}
           previewSize={previewSize}
@@ -177,7 +181,7 @@ export default function LibraryView({ onBrowseCreator }: LibraryViewProps) {
 
       <LibraryMenus
         tree={tree}
-        ctxMenu={ctxMenu}
+        ctxMenu={shownMenu}
         onCloseCtxMenu={() => { setCtxMenu(null) }}
         ctxWallpapers={ctxWallpapers}
         onBrowseCreator={onBrowseCreator}

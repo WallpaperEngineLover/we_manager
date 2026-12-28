@@ -4,6 +4,7 @@ import * as os from 'os'
 import { app } from 'electron'
 import { WE_APP_ID } from '@shared/constants'
 import { getConfiguredBackupPath, getConfiguredWorkshopPath, getExtraLibraries } from '../services/config.service'
+import { resolveLinks } from './fsutil'
 import { dataHome } from './xdg'
 
 export function getWorkshopPath(): string {
@@ -12,14 +13,22 @@ export function getWorkshopPath(): string {
 
 export function getExtraLibraryRoots(): string[] {
   const skip = new Set(
-    [getWorkshopPath(), getConfiguredBackupPath()].filter((p): p is string => !!p).map((p) => path.resolve(p))
+    [getWorkshopPath(), getConfiguredBackupPath()].filter((p): p is string => !!p).map((p) => resolveLinks(path.resolve(p)))
   )
   const roots: string[] = []
   for (const library of getExtraLibraries()) {
     const resolved = path.resolve(library.path)
-    if (!skip.has(resolved) && !roots.includes(resolved)) roots.push(resolved)
+    const real = resolveLinks(resolved)
+    if (skip.has(real)) continue
+    skip.add(real)
+    roots.push(resolved)
   }
   return roots
+}
+
+/** Also one that is not used as a library because it is the backup or workshop folder too */
+export function isListedLibrary(dir: string): boolean {
+  return getExtraLibraries().some((library) => path.resolve(library.path) === path.resolve(dir))
 }
 
 export function getSteamRoots(): string[] {

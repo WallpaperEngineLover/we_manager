@@ -1,10 +1,13 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { FolderPlus, HardDrive, Loader2, X } from 'lucide-react'
+import { FolderPlus, HardDrive, X } from 'lucide-react'
+import { ipcMessage } from '@shared/ipcError'
 import type { ExtraLibrary } from '@shared/types'
-import { useConfig } from '../../hooks/queries'
+import { invalidateScanned, useConfig } from '../../hooks/queries'
+import { useBusy } from '../../hooks/useBusy'
 import { t } from '../../i18n'
-import { blurOnEnter } from '../../utils/dom'
+import DraftInput from '../common/DraftInput'
+import { ToolbarButton } from '../common/GridControls'
 import { SectionTitle } from './SettingsCard'
 
 function folderName(p: string): string {
@@ -14,8 +17,7 @@ function folderName(p: string): string {
 export default function LibraryFoldersSettings() {
   const queryClient = useQueryClient()
   const libraries = useConfig()?.extraLibraries ?? []
-  const [names, setNames] = useState<Record<string, string>>({})
-  const [scanning, setScanning] = useState(false)
+  const [scanning, runScan] = useBusy()
   const [status, setStatus] = useState<string | null>(null)
 
   async function save(next: ExtraLibrary[]) {
@@ -24,19 +26,22 @@ export default function LibraryFoldersSettings() {
   }
 
   async function saveAndScan(next: ExtraLibrary[]) {
-    await save(next)
-    setScanning(true)
     setStatus(null)
     try {
-      const result = await window.electronAPI.library.scan()
-      setStatus(t('folders.rescanned', { imported: result.imported, removed: result.removed }))
+      await save(next)
     } catch (err) {
-      setStatus(t('folders.scanFailed', { error: (err as Error).message }))
-    } finally {
-      setScanning(false)
-      void queryClient.invalidateQueries({ queryKey: ['library'] })
-      void queryClient.invalidateQueries({ queryKey: ['library-tags'] })
+      setStatus(ipcMessage(err))
+      return
     }
+    await runScan(async () => {
+      try {
+        const result = await window.electronAPI.library.scan()
+        setStatus(t('folders.rescanned', { imported: result.imported, removed: result.removed }))
+      } catch (err) {
+        setStatus(t('folders.scanFailed', { error: ipcMessage(err) }))
+      }
+    })
+    invalidateScanned(queryClient)
   }
 
   async function handleAdd() {
@@ -45,13 +50,8 @@ export default function LibraryFoldersSettings() {
     await saveAndScan([...libraries, { path: picked, name: folderName(picked) }])
   }
 
-  async function handleRename(library: ExtraLibrary) {
-    const name = names[library.path]?.trim()
-    setNames((prev) => {
-      const next = { ...prev }
-      delete next[library.path]
-      return next
-    })
+  async function handleRename(library: ExtraLibrary, text: string) {
+    const name = text.trim()
     if (!name || name === library.name) return
     await save(libraries.map((l) => (l.path === library.path ? { ...l, name } : l)))
   }
@@ -64,12 +64,10 @@ export default function LibraryFoldersSettings() {
           {libraries.map((l) => (
             <li key={l.path} className="flex items-center gap-2 rounded-lg bg-fg/5 px-3 py-2 text-sm text-gray-200">
               <HardDrive size={14} className="shrink-0 text-gray-500" />
-              <input
+              <DraftInput
                 type="text"
-                value={names[l.path] ?? l.name}
-                onChange={(e) => { setNames((prev) => ({ ...prev, [l.path]: e.target.value })); }}
-                onBlur={() => void handleRename(l)}
-                onKeyDown={blurOnEnter}
+                saved={l.name}
+                commit={(text) => void handleRename(l, text)}
                 title={t('folders.name')}
                 className="w-32 shrink-0 rounded bg-transparent px-1 text-gray-100 outline-none focus:bg-fg/5 focus:ring-1 focus:ring-accent-500"
               />
@@ -88,14 +86,9 @@ export default function LibraryFoldersSettings() {
           ))}
         </ul>
       )}
-      <button
-        onClick={() => void handleAdd()}
-        disabled={scanning}
-        className="mt-3 flex items-center gap-2 rounded-lg bg-fg/5 px-3 py-2 text-sm text-gray-300 hover:bg-fg/10 disabled:opacity-50"
-      >
-        {scanning ? <Loader2 size={16} className="animate-spin" /> : <FolderPlus size={16} />}
+      <ToolbarButton onClick={() => void handleAdd()} busy={scanning} disabled={scanning} icon={<FolderPlus size={16} />} className="mt-3">
         {scanning ? t('folders.scanning') : t('folders.add')}
-      </button>
+      </ToolbarButton>
       {status && <p className="mt-2 text-xs text-gray-500">{status}</p>}
     </div>
   )

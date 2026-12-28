@@ -1,4 +1,4 @@
-import { Check, Plus, Trash2, X, FolderOpen } from 'lucide-react'
+import { Check, Loader2, Plus, RotateCw, Trash2, X, FolderOpen } from 'lucide-react'
 import clsx from 'clsx'
 import type { WallpaperMeta } from '@shared/types'
 import type { CardSteamState } from '../../hooks/useCardBorders'
@@ -15,6 +15,20 @@ interface Props {
   card: WallpaperCardState
   currentPlaylistId: string | null
   isInCurrentPlaylist: boolean
+}
+
+export function RedownloadButton({ wallpaper, card, title }: { wallpaper: WallpaperMeta; card: WallpaperCardState; title?: string }) {
+  return (
+    <button
+      onClick={(e) => void card.handleRedownload(e)}
+      disabled={card.isRedownloading}
+      title={title}
+      className="flex items-center gap-1 rounded bg-accent-600/80 px-2 py-1 text-xs text-white transition-colors hover:bg-accent-600 disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      {card.isRedownloading ? <Loader2 size={11} className="animate-spin" /> : <RotateCw size={11} />}
+      {wallpaper.downloadFailed ? t('subscribe.redownload') : t('verify.repair')}
+    </button>
+  )
 }
 
 export default function CardActionButtons({ wallpaper, steam, compact, card, currentPlaylistId, isInCurrentPlaylist }: Props) {

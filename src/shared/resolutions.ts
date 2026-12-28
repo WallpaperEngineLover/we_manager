@@ -96,11 +96,13 @@ const ADDED_TAGS = new Set([
 ])
 const PREVIOUS_ALL_TAGS = ALL_RESOLUTION_TAGS.filter((t) => !ADDED_TAGS.has(t))
 
+export function savedResolutions(saved: unknown): string[] {
+  return Array.isArray(saved) ? resolutionsFromTags(saved.filter((t): t is string => typeof t === 'string')) : []
+}
+
 export function migrateResolutionSelection(saved: unknown): string[] {
-  if (!Array.isArray(saved)) return []
-  const tags = resolutionsFromTags(saved.filter((t): t is string => typeof t === 'string'))
-  if (tags.length < ALL_RESOLUTION_TAGS.length && PREVIOUS_ALL_TAGS.every((t) => tags.includes(t))) {
-    return [...ALL_RESOLUTION_TAGS]
-  }
-  return tags
+  const tags = savedResolutions(saved)
+  // one of the added tags among them comes from a build that has them all, the others were unticked there
+  const older = !tags.some((t) => ADDED_TAGS.has(t))
+  return older && PREVIOUS_ALL_TAGS.every((t) => tags.includes(t)) ? [...ALL_RESOLUTION_TAGS] : tags
 }

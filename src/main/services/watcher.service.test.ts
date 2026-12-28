@@ -8,6 +8,7 @@ import { setTreeWritable } from '../utils/workshopLock'
 let root = ''
 let workshop = ''
 let extraRoots: string[] = []
+let listed: string[] = []
 
 const importById = vi.fn<(id: string) => Promise<unknown>>()
 const importLocal = vi.fn<(dir: string) => Promise<unknown>>()
@@ -20,7 +21,8 @@ vi.mock('../utils/paths', () => ({
 }))
 vi.mock('./library.service', () => ({
   importWallpaperById: (id: string) => importById(id),
-  importLocalWallpaper: (dir: string) => importLocal(dir)
+  importLocalWallpaper: (dir: string) => importLocal(dir),
+  getAllWallpapers: () => listed.map((localPath) => ({ localPath }))
 }))
 
 const win = {
@@ -41,15 +43,19 @@ function addItem(dir: string, id: string): void {
 // timestamps come from a coarse kernel clock: a folder made in the same instant as the watcher's start looks newer
 const OLDER_THAN_START_MS = 30
 
-async function start(): Promise<void> {
+async function start() {
   await sleep(OLDER_THAN_START_MS)
   vi.resetModules()
   const watcher = await import('./watcher.service')
   const { setMainWindow } = await import('../utils/notifyWindow')
   setMainWindow(win)
+  // every test loads the watcher anew, and the timer of an earlier one would look at the folders of this one
+  vi.spyOn(globalThis, 'setInterval').mockReturnValue({ unref: () => {} } as never)
   watcher.startWatcher()
+  vi.mocked(globalThis.setInterval).mockRestore()
   // and the other way round: a folder made right after the start must not look older than it
   await sleep(OLDER_THAN_START_MS)
+  return watcher
 }
 
 beforeEach(() => {
@@ -57,6 +63,7 @@ beforeEach(() => {
   workshop = path.join(root, 'content')
   fs.mkdirSync(workshop)
   extraRoots = []
+  listed = []
   sent.length = 0
   importById.mockReset().mockImplementation(async (id) => ({ id }))
   importLocal.mockReset().mockImplementation(async (dir) => ({ id: path.basename(dir) }))
@@ -211,5 +218,61 @@ describe('the workshop folder watcher', () => {
     extraRoots = [path.join(root, 'unmounted')]
     await start()
     expect(fs.existsSync(extraRoots[0])).toBe(false)
+  })
+
+  it('takes a workshop folder up once Steam creates it', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    fs.rmdirSync(workshop)
+    const watcher = await start()
+    expect(fs.existsSync(workshop)).toBe(false)
+    addItem(workshop, '1')
+    addItem(workshop, '2')
+    listed = [path.join(workshop, '2')]
+    await sleep(OLDER_THAN_START_MS)
+    await watcher.watchLateFolders()
+    await vi.waitFor(() => { expect(importById).toHaveBeenCalledWith('1') }, WAIT)
+    addItem(workshop, '3')
+    await vi.waitFor(() => { expect(importById).toHaveBeenCalledWith('3') }, WAIT)
+    await watcher.watchLateFolders()
+    expect(importById.mock.calls.map((c) => c[0])).toEqual(['1', '3'])
+  })
+
+  it('takes up a drive mounted over an empty folder it watches', async () => {
+    const watcher = await start()
+    fs.renameSync(workshop, path.join(root, 'under'))
+    addItem(workshop, '7')
+    await sleep(OLDER_THAN_START_MS)
+    await watcher.watchLateFolders()
+    await vi.waitFor(() => { expect(importById).toHaveBeenCalledWith('7') }, WAIT)
+  })
+
+  it('takes up a drive that was unplugged and came back', async () => {
+    addItem(workshop, '1')
+    listed = [path.join(workshop, '1')]
+    const watcher = await start()
+    fs.renameSync(workshop, path.join(root, 'unplugged'))
+    await watcher.watchLateFolders()
+    addItem(workshop, '1')
+    addItem(workshop, '7')
+    await sleep(OLDER_THAN_START_MS)
+    await watcher.watchLateFolders()
+    await vi.waitFor(() => { expect(importById).toHaveBeenCalledWith('7') }, WAIT)
+    addItem(workshop, '8')
+    await vi.waitFor(() => { expect(importById).toHaveBeenCalledWith('8') }, WAIT)
+  })
+
+  it.skipIf(process.getuid?.() === 0)('goes on when a folder cannot be watched', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const closed = path.join(root, 'closed')
+    fs.mkdirSync(closed, { mode: 0 })
+    extraRoots = [closed]
+    try {
+      await start()
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('Cannot watch'))
+      addItem(workshop, '8')
+      await vi.waitFor(() => { expect(importById).toHaveBeenCalledWith('8') }, WAIT)
+    } finally {
+      fs.chmodSync(closed, 0o700)
+    }
   })
 })

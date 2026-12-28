@@ -24,7 +24,7 @@ const m = vi.hoisted(() => ({
   cancelPendingRemoval: vi.fn<(id: string) => void>(),
   removeLocalFiles: vi.fn<(dir: string) => Promise<void>>(() => Promise.resolve()),
   downloadStarts: vi.fn<(id: bigint, dir: string | null, ms: number) => Promise<boolean>>(),
-  startDownloadPoll: vi.fn<(win: unknown, id: string, ms: number) => Promise<boolean>>(),
+  startDownloadPoll: vi.fn<(win: unknown, id: string, ms: number) => Promise<string>>(),
   subscribeAndDownload: vi.fn<(win: unknown, id: string) => Promise<string>>(() => Promise.resolve('started')),
   notify: vi.fn<(win: unknown, channel: string) => void>(),
   locked: { value: false },
@@ -82,7 +82,7 @@ describe('repairItem', () => {
   })
 
   it('moves the copy aside, downloads again and checks the result', async () => {
-    m.startDownloadPoll.mockResolvedValue(true)
+    m.startDownloadPoll.mockResolvedValue('done')
     const started = await repair.repairItem(win, '7')
     await started!.done
     expect(m.rename).toHaveBeenCalledWith('/ws/7', '/ws/7.7.stash')
@@ -93,16 +93,16 @@ describe('repairItem', () => {
   })
 
   it('ignores a second repair of the same item while one runs', async () => {
-    let finish!: (ok: boolean) => void
+    let finish!: (result: string) => void
     m.startDownloadPoll.mockReturnValue(new Promise((r) => { finish = r }))
     const first = await repair.repairItem(win, '7')
     await expect(repair.repairItem(win, '7')).resolves.toBeNull()
-    finish(true)
+    finish('done')
     await first!.done
   })
 
   it('records a problem that is still there after the download', async () => {
-    m.startDownloadPoll.mockResolvedValue(true)
+    m.startDownloadPoll.mockResolvedValue('done')
     m.verify.checkItem.mockResolvedValue({ problem: 'missingData', detail: 'x' })
     const started = await repair.repairItem(win, '7')
     await started!.done
@@ -111,7 +111,7 @@ describe('repairItem', () => {
 
   it('renews the subscription when the download does not start', async () => {
     m.downloadStarts.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
-    m.startDownloadPoll.mockResolvedValue(true)
+    m.startDownloadPoll.mockResolvedValue('done')
     const started = await repair.repairItem(win, '7')
     await started!.done
     expect(m.steam.unsubscribeFromItem).toHaveBeenCalledWith(7n)
@@ -140,10 +140,30 @@ describe('repairItem', () => {
   })
 
   it('gives up when the download ends without success', async () => {
-    m.startDownloadPoll.mockResolvedValue(false)
+    m.startDownloadPoll.mockResolvedValue('failed')
     const started = await repair.repairItem(win, '7')
     await started!.done
     expect(m.library.updateWallpaper).toHaveBeenCalledWith('7', { downloading: false, downloadFailed: true })
+  })
+
+  it('subscribes again when renewing the subscription stopped half way, and says so when that fails too', async () => {
+    m.downloadStarts.mockResolvedValue(false)
+    m.steam.subscribeToItem.mockRejectedValueOnce(new Error('host exited'))
+    await expect(repair.repairItem(win, '7')).rejects.toThrow('host exited')
+    expect(m.steam.subscribeToItem).toHaveBeenCalledTimes(2)
+    expect(m.library.updateWallpaper).not.toHaveBeenCalledWith('7', { subscribed: false })
+
+    m.steam.subscribeToItem.mockRejectedValueOnce(new Error('host exited')).mockRejectedValueOnce(new Error('host exited'))
+    await expect(repair.repairItem(win, '7')).rejects.toThrow('verify.repairUnsubscribed')
+    expect(m.library.updateWallpaper).toHaveBeenLastCalledWith('7', { subscribed: false })
+  })
+
+  it('does not bring an item back that was unsubscribed during its repair', async () => {
+    m.startDownloadPoll.mockResolvedValue('unsubscribed')
+    const started = await repair.repairItem(win, '7')
+    await started!.done
+    expect(m.library.importWallpaperById).not.toHaveBeenCalled()
+    expect(m.removeLocalFiles).toHaveBeenCalledWith('/ws/7.7.stash')
   })
 
   it('downloads an item without an entry only if it is subscribed', async () => {

@@ -3,15 +3,12 @@ import {
   CRF_MAX,
   CRF_MIN,
   DEFAULT_VIDEO_SETTINGS,
-  ENCODER_LABELS,
   ENCODER_RANKING,
   FPS_MAX,
   FPS_TARGETS,
   normalizeFps,
   SCALE_TARGETS,
   TRIM_MODES,
-  type HevcEncoder,
-  type ScaleMode,
   type ScaleTarget,
   type TrimMode,
   type VideoToolSettings
@@ -22,6 +19,7 @@ import Toggle from '../common/Toggle'
 import ToggleRow from '../common/ToggleRow'
 import { inputClass } from '../common/inputClass'
 import { t } from '../../i18n'
+import { EncoderSelect, QualitySlider, ScaleModeRadios } from '../common/EncoderFields'
 
 export default function VideoDefaultsSettings() {
   const [settings, setSettings] = useState<VideoToolSettings | null>(null)
@@ -72,30 +70,12 @@ export default function VideoDefaultsSettings() {
       </div>
 
       <Advanced inUse={settings.encoder !== DEFAULT_VIDEO_SETTINGS.encoder}>
-        <div className="flex items-center gap-2 text-sm text-gray-300">
-          <span>{t('optimize.encoder')}</span>
-          <select value={settings.encoder} onChange={(e) => { change({ encoder: e.target.value as HevcEncoder | 'auto' }) }} className={inputClass}>
-            <option value="auto">{t('optimize.auto')}</option>
-            {ENCODER_RANKING.map((encoder) => <option key={encoder} value={encoder}>{ENCODER_LABELS[encoder]}</option>)}
-          </select>
-        </div>
+        <EncoderSelect value={settings.encoder} encoders={ENCODER_RANKING} onChange={(encoder) => { change({ encoder }) }} />
       </Advanced>
 
       <Advanced inUse={settings.crf !== DEFAULT_VIDEO_SETTINGS.crf}>
         <div>
-          <div className="flex items-center gap-2 text-sm text-gray-300">
-            <span>{t('optimize.quality')}</span>
-            <input
-              type="range"
-              min={CRF_MIN}
-              max={CRF_MAX}
-              step={1}
-              value={settings.crf}
-              onChange={(e) => { change({ crf: Number(e.target.value) }) }}
-              className="w-40"
-            />
-            <span className="w-6 text-right tabular-nums">{settings.crf}</span>
-          </div>
+          <QualitySlider value={settings.crf} onChange={(crf) => { change({ crf }) }} />
           <p className="mt-1 text-xs text-gray-600">{t('optimize.qualityHint', { min: CRF_MIN, max: CRF_MAX })}</p>
         </div>
       </Advanced>
@@ -109,16 +89,7 @@ export default function VideoDefaultsSettings() {
               <option key={key} value={key}>{`${SCALE_TARGETS[key].label} (${t('optimize.dimensions', { width: SCALE_TARGETS[key].width, height: SCALE_TARGETS[key].height })})`}</option>
             ))}
           </select>
-          {settings.scaleTo !== 'none' && (
-            <span className="flex gap-3 text-xs">
-              {(['fit', 'fill'] as ScaleMode[]).map((mode) => (
-                <label key={mode} className="flex items-center gap-1.5">
-                  <input type="radio" checked={settings.scaleMode === mode} onChange={() => { change({ scaleMode: mode }) }} />
-                  {t(mode === 'fit' ? 'optimize.fit' : 'optimize.fill')}
-                </label>
-              ))}
-            </span>
-          )}
+          {settings.scaleTo !== 'none' && <ScaleModeRadios value={settings.scaleMode} onChange={(scaleMode) => { change({ scaleMode }) }} />}
         </div>
         <p className="mt-1 text-xs text-gray-600">{t('videoDefaults.scaleHint')}</p>
       </div>

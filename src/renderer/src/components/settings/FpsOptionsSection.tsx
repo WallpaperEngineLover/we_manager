@@ -20,7 +20,6 @@ export default function FpsOptionsSection({ fpsSettings }: Props) {
         label={t('settings.defaultFps')}
         hint={t('settings.defaultFpsHint')}
         min={1}
-        max={360}
         placeholder={t('settings.unlimited')}
         width="w-28"
       />

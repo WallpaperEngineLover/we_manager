@@ -29,7 +29,7 @@ import ThumbnailSection from './sidebar/ThumbnailSection'
 import { useDisplayTargets, useScreenAssignments } from '../../hooks/useDisplayTargets'
 import ResizableWidth from './ResizableWidth'
 import { AdvancedScope } from './Advanced'
-import type { ScreenTarget } from '@shared/types'
+import { playsInEngine, type ScreenTarget } from '@shared/types'
 import { t, formatNumber, tagLabel } from '../../i18n'
 
 const TYPE_TAGS = new Set(WE_TYPES)
@@ -103,7 +103,9 @@ export default function DetailSidebar({
     queryFn: () => window.electronAPI.workshop.getItem(id),
     enabled: workshopId,
     staleTime: 10 * 60_000,
-    ...steamQueryOptions
+    ...steamQueryOptions,
+    // asked without a network the answer is null, the same as for an item that is gone from Steam
+    networkMode: 'online'
   })
 
   const title = item?.title ?? fallbackTitle
@@ -248,6 +250,7 @@ export default function DetailSidebar({
 
           {localPath && lweInstalled && libraryMeta?.type === 'video' && (
             <VideoTrimSection
+              id={id}
               segments={videoSegmentsOf(libraryMeta)}
               duration={videoDuration}
               live={isActive}
@@ -260,6 +263,7 @@ export default function DetailSidebar({
 
           {localPath && lweInstalled && (libraryMeta?.type === 'scene' || libraryMeta?.type === 'video' || libraryMeta?.type === 'image') && (
             <ImageAdjustmentsSection
+              id={id}
               adjustments={libraryMeta.imageAdjustments}
               live={isActive}
               onCommit={(imageAdjustments) => persistAndMaybeRelaunch({ imageAdjustments })}
@@ -281,6 +285,7 @@ export default function DetailSidebar({
             <>
               {lweInstalled && localPath && (
                 <EngineFlagsSection
+                  id={id}
                   flags={libraryMeta.engineFlags}
                   onChange={persistAndMaybeRelaunch}
                 />
@@ -293,7 +298,7 @@ export default function DetailSidebar({
               />
               <ThumbnailSection
                 wallpaper={libraryMeta}
-                canGenerate={lweInstalled && !!localPath && libraryMeta.type !== 'application'}
+                canGenerate={lweInstalled && !!localPath && playsInEngine(libraryMeta.type)}
                 onUpdated={(updated) => {
                   queryClient.setQueryData(['library', 'item', id], updated)
                   void queryClient.invalidateQueries({ queryKey: ['library'] })

@@ -112,10 +112,9 @@ export async function installGnomeExtension(): Promise<{ ok: boolean; message: s
   if (!enabled.ok) await addToEnabledExtensions()
 
   const status = await getGnomeExtensionStatus()
-  const message = status.state === 'active' && !wasOutdated
-    ? t('gnome.active')
-    : t('gnome.installedRelogin')
-  return { ok: true, message, status }
+  if (status.state === 'active' && !wasOutdated) return { ok: true, message: t('gnome.active'), status }
+  // the files match now, but the Shell runs the old code until the next login
+  return { ok: true, message: t('gnome.installedRelogin'), status: wasOutdated ? { ...status, state: 'needs-relogin' } : status }
 }
 
 /** Parses gsettings' GVariant string array, e.g. @as [] or ['a@b', 'c@d'] */

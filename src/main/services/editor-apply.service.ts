@@ -1,7 +1,7 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import { countApplied, importLocalWallpaper } from './library.service'
-import { expandScreen, isShownOn, showWallpaper } from './display.service'
+import { showWallpaper } from './display.service'
 import { releasePlaylistScreen } from './playlist-player.service'
 import { addExtraLibrary, isTooBroad } from './library-roots'
 import { isInsideDir } from '../utils/contained'
@@ -28,9 +28,7 @@ export async function applyEditorWallpaper(folderArg: string): Promise<{ id: str
   const meta = await importLocalWallpaper(folder, { besideWorkshop: true })
   if (!meta) throw new Error(`${folder} could not be added to the library (another entry already has its id)`)
 
-  for (const target of expandScreen(undefined)) releasePlaylistScreen(target)
-  await showWallpaper(meta, undefined)
-
-  if (isShownOn(meta.id, undefined)) countApplied(meta.id)
+  const shown = await showWallpaper(meta, undefined, { beforeLaunch: (screens) => { for (const screen of screens) releasePlaylistScreen(screen) } })
+  if (shown) countApplied(meta.id)
   return { id: meta.id, title: meta.title }
 }

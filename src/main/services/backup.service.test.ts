@@ -3,12 +3,14 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import type { WallpaperMeta } from '@shared/types'
+import { fakeMounts } from '../test-utils/fakeMounts'
 
 let backupRoot = ''
 const wallpapers = new Map<string, WallpaperMeta>()
 
 vi.mock('electron', () => ({ app: { getPath: () => os.tmpdir() } }))
 vi.mock('./config.service', () => ({ getConfiguredBackupPath: () => backupRoot }))
+vi.mock('../i18n', () => ({ t: (key: string) => key }))
 vi.mock('./library.service', () => ({
   getWallpaper: (id: string) => wallpapers.get(id) ?? null,
   getAllWallpapers: () => [...wallpapers.values()],
@@ -47,7 +49,9 @@ vi.mock('./library.service', () => ({
     return patches
   },
   normalizeType: (t?: string) => t ?? 'scene',
-  normalizeRating: () => 'everyone',
+  normalizeRating: (r?: string) => r?.toLowerCase() ?? 'everyone',
+  deriveRatingFromTags: (tags: string[]) => tags.find((tag) => tag === 'Mature')?.toLowerCase(),
+  stricterRating: (a: string, b?: string) => (b === 'mature' ? b : a)
 }))
 
 const backup = await import('./backup.service')
@@ -73,12 +77,16 @@ const read = (dir: string): string => fs.readFileSync(path.join(dir, 'project.js
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wem-backup-'))
   backupRoot = path.join(tmp, 'backups')
+  fs.mkdirSync(backupRoot)
   source = path.join(tmp, 'workshop', '123')
   writeFiles(source, { 'project.json': '{}', 'materials/a.tex': 'aaaa', 'scene.pkg': 'pkg' })
   wallpapers.clear()
 })
 
-afterEach(() => { fs.rmSync(tmp, { recursive: true, force: true }) })
+afterEach(() => {
+  vi.restoreAllMocks()
+  fs.rmSync(tmp, { recursive: true, force: true })
+})
 
 describe('backupWallpaper', () => {
   it('copies, verifies and leaves no staging folder behind', async () => {
@@ -86,6 +94,50 @@ describe('backupWallpaper', () => {
     expect(dir).toBe(path.join(backupRoot, '123'))
     expect(await backup.backupMatchesSource(source, dir)).toBe(true)
     expect(fs.readdirSync(backupRoot)).toEqual(['123'])
+  })
+
+  it('refuses while the drive of the backup folder is not mounted', async () => {
+    fs.rmdirSync(backupRoot)
+    await expect(backup.backupWallpaper('123', source, win)).rejects.toThrow('backup.driveMissing')
+    expect(fs.existsSync(backupRoot)).toBe(false)
+
+    fs.mkdirSync(backupRoot)
+    fakeMounts([tmp])
+    await expect(backup.backupWallpaper('123', source, win)).rejects.toThrow('backup.driveMissing')
+    expect(fs.readdirSync(backupRoot)).toEqual([])
+  })
+
+  it('goes into a backup folder whose backups were deleted by hand', async () => {
+    fakeMounts(['/mnt/other'])
+    wallpapers.set('9', { ...base, id: '9', source: 'backup', localPath: path.join(backupRoot, '9'), backedUp: true })
+    await backup.backupWallpaper('123', source, win)
+    expect(fs.readdirSync(backupRoot)).toEqual(['123'])
+    expect(wallpapers.has('9')).toBe(true)
+  })
+
+  it('refuses a backup folder that is another path to the workshop folder', async () => {
+    fs.rmdirSync(backupRoot)
+    fs.symlinkSync(path.dirname(source), backupRoot)
+    await expect(backup.backupWallpaper('123', source, win)).rejects.toThrow(/already lives/)
+    expect(read(source)).toBe('{}')
+  })
+
+  it('takes the base of a preset along', async () => {
+    writeFiles(path.join(tmp, 'workshop', '100'), { 'project.json': '{"file":"a.mp4"}', 'a.mp4': 'v' })
+    fs.writeFileSync(path.join(source, 'project.json'), '{"dependency":"100"}')
+    wallpapers.set('123', { ...base, id: '123', source: 'workshop', localPath: source })
+    expect(await backup.presetsUsing(path.join(tmp, 'workshop', '100'))).toEqual(['t'])
+    await backup.backupWallpaper('123', source, win)
+    expect(fs.existsSync(path.join(backupRoot, '100', 'a.mp4'))).toBe(true)
+  })
+
+  it('refuses a link it would leave out, and never calls such a copy complete', async () => {
+    fs.mkdirSync(dest())
+    writeFiles(dest(), { 'project.json': '{}', 'materials/a.tex': 'aaaa', 'scene.pkg': 'pkg' })
+    expect(await backup.backupMatchesSource(source, dest())).toBe(true)
+    fs.symlinkSync('scene.pkg', path.join(source, 'current.pkg'))
+    expect(await backup.backupMatchesSource(source, dest())).toBe(false)
+    await expect(backup.backupWallpaper('123', source, win)).rejects.toThrow('transfer.hasLink')
   })
 
   it('refuses a folder without project.json', async () => {
@@ -100,6 +152,14 @@ describe('backupWallpaper', () => {
     expect(fs.existsSync(path.join(dir, 'shaders/blobsSM40'))).toBe(false)
     expect(fs.existsSync(path.join(dir, 'shaders/custom.frag'))).toBe(true)
     writeFiles(source, { 'shaders/blobsSM40/def.dxs': 'another blob' })
+    expect(await backup.backupMatchesSource(source, dir)).toBe(true)
+  })
+
+  it('leaves the unfinished result of a video optimization out', async () => {
+    writeFiles(source, { '.a.optimizing.mp4': 'half', 'my.optimizing.mp4': 'v' })
+    const dir = await backup.backupWallpaper('123', source, win)
+    expect(fs.readdirSync(dir)).toContain('my.optimizing.mp4')
+    expect(fs.readdirSync(dir)).not.toContain('.a.optimizing.mp4')
     expect(await backup.backupMatchesSource(source, dir)).toBe(true)
   })
 
@@ -176,6 +236,23 @@ describe('interrupted copies', () => {
     expect(fs.existsSync(path.join(backupRoot, 'mine'))).toBe(true)
   })
 
+  it('leaves hidden files of the user alone', async () => {
+    writeFiles(path.join(backupRoot, '.config.old'), { 'kwinrc': 'x' })
+    writeFiles(path.join(backupRoot, 'config'), { 'kwinrc': 'y' })
+    fs.writeFileSync(path.join(backupRoot, '.bashrc.old'), 'alias')
+    writeFiles(path.join(backupRoot, '.film.partial'), { 'film.mkv': 'x' })
+    const before = fs.readdirSync(backupRoot).sort()
+    await backup.recoverInterruptedCopies(backupRoot)
+    expect(fs.readdirSync(backupRoot).sort()).toEqual(before)
+  })
+
+  it('clears a copy that has no project.json yet when its name is one of ours', async () => {
+    wallpapers.set('own', { ...base, id: 'own', source: 'local', localPath: path.join(tmp, 'library', 'My film') })
+    for (const name of ['123', 'My film', 'film']) writeFiles(path.join(backupRoot, `.${name}.partial`), { 'a.pkg': 'x' })
+    await backup.recoverInterruptedCopies(backupRoot)
+    expect(fs.readdirSync(backupRoot)).toEqual(['.film.partial'])
+  })
+
   it('relinks a backup the scan would have lost to the hidden folder', async () => {
     writeFiles(old(), { 'project.json': '{}', 'a.pkg': 'p' })
     writeFiles(partial(), { 'project.json': '{}' })
@@ -245,9 +322,38 @@ const base = { title: 't', type: 'scene', contentRating: 'everyone', createdAt: 
 describe('removeBackup', () => {
 
   it('drops a backup entry whose folder no longer exists', async () => {
+    fs.mkdirSync(path.join(tmp, 'gone'))
     wallpapers.set('9', { ...base, id: '9', source: 'backup', localPath: path.join(tmp, 'gone', '9'), backedUp: true })
     await backup.removeBackup('9')
     expect(wallpapers.has('9')).toBe(false)
+  })
+
+  it('keeps the entry while the drive of the backup is unplugged', async () => {
+    wallpapers.set('9', { ...base, id: '9', source: 'backup', localPath: path.join(tmp, 'usb', '9'), backedUp: true })
+    await expect(backup.removeBackup('9')).rejects.toThrow('backup.driveMissing')
+    expect(wallpapers.has('9')).toBe(true)
+  })
+
+  it('keeps the entry while an empty folder stands in for the drive, unless only the entry is to go', async () => {
+    fakeMounts([tmp])
+    wallpapers.set('123', { ...base, id: '123', source: 'workshop', localPath: source, backedUp: true, backupDir: dest() })
+    wallpapers.set('9', { ...base, id: '9', source: 'backup', localPath: path.join(backupRoot, '9') })
+    await expect(backup.removeBackup('123')).rejects.toBeInstanceOf(backup.BackupDriveMissingError)
+    expect(wallpapers.get('123')?.backedUp).toBe(true)
+
+    writeFiles(path.join(backupRoot, '9'), { 'project.json': '{}' })
+    expect(await backup.removeBackup('123', true)).toEqual({ keptDir: null })
+    expect(await backup.removeBackup('9', true)).toEqual({ keptDir: null })
+    expect(wallpapers.get('123')).toMatchObject({ source: 'workshop', backedUp: false })
+    expect(wallpapers.has('9')).toBe(false)
+    expect(fs.existsSync(path.join(backupRoot, '9', 'project.json'))).toBe(true)
+  })
+
+  it('keeps the only copy when the backup is the wallpaper itself under another path', async () => {
+    fs.symlinkSync(path.dirname(source), path.join(tmp, 'alias'))
+    wallpapers.set('123', { ...base, id: '123', source: 'workshop', localPath: source, backedUp: true, backupDir: path.join(tmp, 'alias', '123') })
+    await backup.removeBackup('123')
+    expect(fs.existsSync(source)).toBe(true)
   })
 
   it('deletes the backup of a workshop entry and keeps the workshop copy', async () => {
@@ -305,6 +411,40 @@ describe('scanBackupFolder', () => {
     const again = await backup.scanBackupFolder()
     expect(again.imported).toBe(0)
     expect(again.skipped).toBe(3)
+  })
+
+  it('finds the main file whatever its case', async () => {
+    writeFiles(path.join(backupRoot, 'cased'), { 'project.json': '{"type":"video","file":"Videos/Clip.MP4"}', 'videos/clip.mp4': 'v' })
+    expect((await backup.scanBackupFolder()).corrupted).toEqual([])
+    expect(wallpapers.has('cased')).toBe(true)
+  })
+
+  it('keeps entries while the drive is missing or a project.json is damaged', async () => {
+    wallpapers.set('off', { ...base, id: 'off', source: 'backup', localPath: path.join(backupRoot, 'off'), backedUp: true })
+    expect((await backup.scanBackupFolder()).removed).toBe(0)
+    writeFiles(path.join(backupRoot, 'hurt'), { 'project.json': '{nope' })
+    wallpapers.set('hurt', { ...base, id: 'hurt', source: 'backup', localPath: path.join(backupRoot, 'hurt'), backedUp: true })
+    expect(await backup.scanBackupFolder()).toMatchObject({ removed: 1, corrupted: ['hurt'] })
+    expect([...wallpapers.keys()]).toEqual(['hurt'])
+  })
+
+  it('does not take the workshop folder for a backup of itself', async () => {
+    fs.rmdirSync(backupRoot)
+    fs.symlinkSync(path.dirname(source), backupRoot)
+    wallpapers.set('123', { ...base, id: '123', source: 'workshop', localPath: source })
+    expect((await backup.scanBackupFolder()).linked).toBe(0)
+    wallpapers.set('123', { ...wallpapers.get('123')!, backedUp: true, backupDir: dest() })
+    expect((await backup.scanBackupFolder()).unlinked).toBe(1)
+    expect(wallpapers.get('123')?.backedUp).toBe(false)
+  })
+
+  it('does not lower a rating', async () => {
+    writeFiles(path.join(backupRoot, 'tagged'), { 'project.json': '{"contentrating":"Everyone","tags":["Mature"]}' })
+    writeFiles(path.join(backupRoot, 'live'), { 'project.json': '{"contentrating":"Everyone"}' })
+    wallpapers.set('live', { ...base, id: 'live', source: 'backup', localPath: path.join(tmp, 'old', 'live'), contentRating: 'mature' })
+    await backup.scanBackupFolder()
+    expect(wallpapers.get('tagged')?.contentRating).toBe('mature')
+    expect(wallpapers.get('live')?.contentRating).toBe('mature')
   })
 
   it('reads the file sizes again', async () => {
@@ -397,6 +537,19 @@ describe('scanBackupFolder', () => {
     const result = await backup.scanBackupFolder()
     expect(result.linked).toBe(1)
     expect(wallpapers.get('123')).toMatchObject({ backedUp: true, backupDir: dir })
+  })
+
+  it('links the entries to backups that were moved to the current folder', async () => {
+    writeFiles(dest(), { 'project.json': '{}', 'a.pkg': 'p' })
+    const oldPlace = path.join(tmp, 'old backups', '123')
+    wallpapers.set('123', { ...base, id: '123', source: 'workshop', localPath: source, backedUp: true, backupDir: oldPlace })
+    await backup.scanBackupFolder()
+    expect(wallpapers.get('123')).toMatchObject({ backedUp: true, backupDir: dest(), localPath: source })
+
+    writeFiles(oldPlace, { 'project.json': '{}', 'a.pkg': 'p' })
+    wallpapers.set('123', { ...wallpapers.get('123')!, backupDir: oldPlace })
+    await backup.scanBackupFolder()
+    expect(wallpapers.get('123')?.backupDir).toBe(oldPlace)
   })
 
   it('flags a backup that is older than the workshop copy', async () => {

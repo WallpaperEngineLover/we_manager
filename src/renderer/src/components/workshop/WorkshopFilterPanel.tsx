@@ -105,7 +105,7 @@ export default function WorkshopFilterPanel({ controls }: { controls: WorkshopFi
             <select
               value={filters.sizeFilterMode}
               onChange={(e) => { setFilter('sizeFilterMode', e.target.value as WorkshopFilterState['sizeFilterMode']) }}
-              className="w-full rounded bg-card px-1.5 py-1 text-xs text-gray-300 outline-none"
+              className="w-full rounded bg-card px-1.5 py-1 text-xs text-gray-300 outline-none focus:ring-1 focus:ring-accent-500"
             >
               <option value="none">{t('filters.anySize')}</option>
               <option value="lt">{t('filters.lessThan')}</option>

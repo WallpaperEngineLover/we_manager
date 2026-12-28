@@ -1,8 +1,11 @@
 import type { KeyboardEvent } from 'react'
 
+const NOT_TEXT = new Set(['checkbox', 'radio', 'range', 'color', 'button', 'submit', 'reset', 'file'])
+
 export function isEditingText(): boolean {
   const active = document.activeElement
-  return !!active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')
+  if (active instanceof HTMLInputElement) return !NOT_TEXT.has(active.type)
+  return active?.tagName === 'TEXTAREA'
 }
 
 /** A modal is open (every one carries role="dialog"); `except` leaves out dialogs matching that selector */

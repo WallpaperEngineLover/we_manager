@@ -1,9 +1,11 @@
 import * as fs from 'fs'
+import * as path from 'path'
 import { setTimeout as sleep } from 'timers/promises'
 import type { WallpaperMeta } from '@shared/types'
 import * as steam from './steam.service'
 import * as library from './library.service'
 import * as backup from './backup.service'
+import { looksUnmounted, samePlace } from '../utils/fsutil'
 import { WorkshopLockedError, isInLockedWorkshop, removeWallpaperDir } from '../utils/workshopLockState'
 
 const pendingRemoval = new Map<string, symbol>()
@@ -53,7 +55,8 @@ export async function leaveToBackup(
   remove: (id: string) => void = library.deleteWallpaper
 ): Promise<void> {
   const backupDir = wallpaper?.backedUp ? backup.resolveBackupDir(wallpaper) : null
-  if (wallpaper && backupDir && (await backup.hasBackupFiles(backupDir))) {
+  // on an unplugged drive the backup cannot be seen, it is still there
+  if (wallpaper && backupDir && ((await backup.hasBackupFiles(backupDir)) || (await looksUnmounted(path.dirname(backupDir))))) {
     library.updateWallpaper(itemId, {
       source: 'backup',
       localPath: backupDir,
@@ -70,7 +73,9 @@ export async function leaveToBackup(
 }
 
 export async function finishUnsubscribe(itemId: string, wallpaper: WallpaperMeta | null | undefined): Promise<void> {
-  if (wallpaper?.localPath) {
+  const backupDir = wallpaper?.backedUp ? backup.resolveBackupDir(wallpaper) : null
+  const isItsBackup = !!wallpaper?.localPath && !!backupDir && (await samePlace(wallpaper.localPath, backupDir).catch(() => true))
+  if (wallpaper?.localPath && !isItsBackup) {
     try {
       await removeWallpaperDir(wallpaper.localPath)
     } catch (err) {

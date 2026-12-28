@@ -24,8 +24,10 @@ async function pc(name: string) {
     paused: false,
     canPause: true,
     lacks: '',
+    diskFull: false,
     showing: () => {},
-    shown: () => {}
+    shown: () => {},
+    edited: () => {}
   }
   const call = (text: string) => { own.calls.push(text) }
   vi.doMock('electron', () => ({ app: { getPath: () => path.join(dir, name) } }))
@@ -55,7 +57,7 @@ async function pc(name: string) {
   vi.doMock('./playlist.service', () => ({
     getAllPlaylists: () => own.playlists,
     getPlaylist: () => PLAYLIST,
-    onPlaylistsChanged: () => () => {},
+    onPlaylistsChanged: (cb: () => void) => { own.edited = cb; return () => {} },
     replaceAllPlaylists: (next: Playlist[]) => { own.playlists = next }
   }))
   vi.doMock('./playlist-player-state', () => ({
@@ -69,7 +71,10 @@ async function pc(name: string) {
     onUpcomingItem: () => () => {},
     nextItem: async () => { call('next') },
     previousItem: async () => { call('previous') },
-    pausePlaylist: () => { call('pause') },
+    pausePlaylist: () => {
+      if (own.diskFull) throw new Error('ENOSPC')
+      call('pause')
+    },
     resumePlaylist: () => { call('resume') },
     togglePlayback: () => { call('toggle') },
     startPlaylist: (id: string) => { call(`start ${id}`) },
@@ -78,6 +83,7 @@ async function pc(name: string) {
       if (item === own.lacks) throw new Error(`Wallpaper ${item} is not in this playlist`)
       call(`play ${item}`)
     },
+    playlistVolumeEdited: (...edited: string[]) => { call(`volume ${edited.join(' ')}`) },
     setServerFollowed: () => {}
   }))
   const lan = await import('./lan-sync.service')
@@ -171,6 +177,48 @@ describe('a client and a server', () => {
     await vi.waitFor(() => { expect(client.own.calls).toContain('play 2') })
     expect(client.own.calls.indexOf('pause')).toBeGreaterThan(-1)
     expect(client.own.calls.indexOf('pause')).toBeLessThan(client.own.calls.indexOf('play 2'))
+  })
+
+  it('is connected again in the settings once a message goes through after one that failed', async () => {
+    const { server, client } = await pair()
+    await vi.waitFor(() => { expect(client.getLanSyncStatus().state).toBe('connected') })
+    client.own.diskFull = true
+    server.own.states = [{ ...playing('1')[0], isPlaying: false }]
+    server.own.showing()
+    await vi.waitFor(() => { expect(client.getLanSyncStatus()).toMatchObject({ state: 'error', error: 'ENOSPC' }) })
+
+    client.own.diskFull = false
+    server.own.states = playing('2')
+    server.own.showing()
+    await vi.waitFor(() => { expect(client.getLanSyncStatus()).toMatchObject({ state: 'connected', error: null, controlsServer: true }) })
+  })
+
+  it('is in line with the server again after a reconnect', async () => {
+    const { server, client } = await pair()
+    await vi.waitFor(() => { expect(client.own.calls).toContain('play 1') })
+    const reconnect = async (name: string, meanwhile: PlaylistPlaybackState[]) => {
+      await server.updateLanSync({ name })
+      await vi.waitFor(() => { expect(client.getLanSyncStatus().state).toBe('error') })
+      client.own.states = meanwhile
+      client.own.calls = []
+      await vi.waitFor(() => { expect(client.getLanSyncStatus().state).toBe('connected') }, 5000)
+    }
+    await reconnect('nothing pressed', playing('1'))
+    expect(client.own.calls).toEqual([])
+    await reconnect('paused', [{ ...playing('1')[0], isPlaying: false }])
+    expect(client.own.calls).toEqual(['resume'])
+    await reconnect('next', playing('2'))
+    await vi.waitFor(() => { expect(client.own.calls).toEqual(['play 1']) })
+  }, 20_000)
+
+  it('passes changed volumes on to the engines, and only those', async () => {
+    const { server, client } = await pair()
+    await vi.waitFor(() => { expect(client.own.calls).toContain('play 1') })
+    client.own.calls.length = 0
+    const volumes = (): string[] => client.own.calls.filter((text) => text.startsWith('volume'))
+    server.own.playlists = [{ ...PLAYLIST, settings: { ...PLAYLIST.settings, defaultVolume: 20 }, items: [{ wallpaperId: '1', volume: 40 }, { wallpaperId: '2' }] }]
+    server.own.edited()
+    await vi.waitFor(() => { expect(volumes()).toEqual(['volume p', 'volume p 1']) })
   })
 
   it('has the server carry out what is pressed on the client', async () => {

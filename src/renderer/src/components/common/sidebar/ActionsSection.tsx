@@ -24,21 +24,18 @@ function SidebarButton({ icon: Icon, onClick, children }: { icon: LucideIcon; on
   )
 }
 
-// the first click only arms it
 function ConfirmButton({ label, onConfirm }: { label: string; onConfirm: () => void | Promise<void> }) {
   const [confirming, setConfirming] = useState(false)
-  const [working, setWorking] = useState(false)
+  const [working, run] = useBusy()
 
   async function click() {
     if (!confirming) {
       setConfirming(true)
       return
     }
-    setWorking(true)
     try {
-      await onConfirm()
+      await run(async () => { await onConfirm() })
     } finally {
-      setWorking(false)
       setConfirming(false)
     }
   }

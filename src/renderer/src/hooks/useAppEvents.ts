@@ -8,11 +8,12 @@ import { openDeleteUploads } from '../components/workshop/DeleteUploadsModal'
 import { openChooseUpload } from '../components/workshop/ChooseUploadModal'
 import { screenLabel } from '../utils/screens'
 import { t } from '../i18n'
-import { LWE_INSTALL_PROGRESS_KEY, UPDATE_STATUS_KEY } from './queries'
+import { LWE_INSTALL_PROGRESS_KEY, PLAYBACK_STATES_KEY, UPDATE_STATUS_KEY } from './queries'
 import { FAVORITE_IDS_KEY, FAVORITE_STATUS_KEY } from './useFavorites'
 import { DISLIKED_IDS_KEY, VOTED_IDS_KEY } from './useVotes'
 import { FAILED_VOTES_KEY } from './useCardBorders'
 import { HOTKEYS_KEY } from './useHotkeys'
+import { WORKSHOP_LOCK_KEY } from './useWorkshopLock'
 import { useStableCallback } from './useStableCallback'
 import { markWorkshopSubscribed } from './useWallpaperActions'
 
@@ -27,8 +28,21 @@ function useQueryCacheEvents(): void {
       on.favoriteIdsChanged((ids) => { queryClient.setQueryData(FAVORITE_IDS_KEY, ids) }),
       on.failedVotesChanged((failed) => { queryClient.setQueryData(FAILED_VOTES_KEY, failed) }),
       on.subscriptionChanged(({ id, subscribed }) => { markWorkshopSubscribed(queryClient, id, subscribed) }),
+      // a load that failed while Steam was closed or the window hidden, what is already shown stays
+      on.steamStatus((running) => {
+        if (!running) return
+        for (const key of ['workshop', 'workshop-detail']) {
+          void queryClient.refetchQueries({ queryKey: [key], type: 'active', predicate: ({ state }) => state.status === 'error' && state.data === undefined })
+        }
+      }),
       on.updateStatus((status) => { queryClient.setQueryData(UPDATE_STATUS_KEY, status) }),
       on.hotkeysChanged((state) => { queryClient.setQueryData(HOTKEYS_KEY, state) }),
+      on.playlistStateChanged((states) => { queryClient.setQueryData(PLAYBACK_STATES_KEY, states) }),
+      on.workshopLock((state) => { queryClient.setQueryData(WORKSHOP_LOCK_KEY, state) }),
+      on.displayChanged(() => {
+        void queryClient.invalidateQueries({ queryKey: ['display-targets'] })
+        void queryClient.invalidateQueries({ queryKey: ['screen-assignments'] })
+      }),
       on.playlistsSynced(() => { void queryClient.invalidateQueries({ queryKey: ['playlists'] }) })
     ]
     return () => { for (const off of offs) off() }

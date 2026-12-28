@@ -124,10 +124,7 @@ export default function PlaylistsView({ onBrowseCreator }: PlaylistsViewProps) {
               isPlaying={isPlaying}
               currentItemIds={currentItemIds}
               onOpenPicker={() => { setPickerOpen(true) }}
-              onDragStart={edits.dragStart}
-              onDragEnd={edits.dragEnd}
-              onDragOver={edits.dragOver}
-              onDrop={edits.drop}
+              onMoveItem={edits.moveItem}
               onPlayItem={playback.playItem}
               onRemoveItem={edits.removeItem}
               onUpdateItem={edits.updateItem}

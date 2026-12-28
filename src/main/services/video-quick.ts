@@ -4,6 +4,7 @@ import { planQuickOptimize, type QuickLine, type QuickReport } from '@shared/vid
 import { getWallpaper } from './library.service'
 import { getWallpapersInUse } from './display.service'
 import { getVideoToolSettings } from './config.service'
+import { notifyWindow } from '../utils/notifyWindow'
 import { t } from '../i18n'
 import { getVideoToolsStatus } from './video-encoders'
 import { trimAsCut } from '@shared/videoTrim'
@@ -75,9 +76,7 @@ export async function quickOptimize(ids: string[], win: BrowserWindow, trimAnswe
     for (const [index, id] of ids.entries()) {
       if (state.quickCancelled) break
       const title = getWallpaper(id)?.title ?? id
-      if (!win.isDestroyed()) {
-        win.webContents.send(IpcChannels.EVENT_VIDEO_TOOLS_QUICK, { done: index, total: ids.length, id, title })
-      }
+      notifyWindow(win, IpcChannels.EVENT_VIDEO_TOOLS_QUICK, { done: index, total: ids.length, id, title })
       if ((await optimizeOne(id, title, settings, trim, win, report)) === 'stop') break
     }
   } finally {

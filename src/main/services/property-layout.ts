@@ -3,14 +3,14 @@ import * as path from 'path'
 import { asRecord } from '@shared/jsonValues'
 import type { LweProperty } from '@shared/types'
 import { interfaceStringsFile, readProjectLayout, withProjectLayout } from '@shared/propertyLayout'
-import { presetBaseDir, readProjectJson } from '../utils/projectJson'
+import { presetBaseDir, readProjectJson, readStrictJson } from '../utils/projectJson'
 import { uiLanguage } from '../i18n'
 import { findWeAssetsDir } from './lwe-binary'
 
 const interfaceTables = new Map<string, Record<string, string>>()
 
 async function readStrings(file: string): Promise<Record<string, string>> {
-  const parsed = asRecord(JSON.parse(await fs.promises.readFile(file, 'utf8')))
+  const parsed = asRecord(await readStrictJson(file))
   return Object.fromEntries(
     Object.entries(parsed ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
   )

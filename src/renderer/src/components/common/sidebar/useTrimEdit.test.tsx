@@ -8,7 +8,7 @@ const seg = (start: number, end?: number) => ({ start, ...(end === undefined ? {
 function setup(segments = [seg(0, 10)], duration: number | null = 60) {
   const onCommit = vi.fn<(s: unknown[]) => Promise<void>>(() => Promise.resolve())
   const onPreview = vi.fn<(s: unknown[], seek?: number) => void>()
-  const hook = renderHook(({ segments: s }) => useTrimEdit(s as never, duration, onCommit as never, onPreview as never), { initialProps: { segments } })
+  const hook = renderHook(({ segments: s }) => useTrimEdit('a', s as never, duration, onCommit as never, onPreview as never), { initialProps: { segments } })
   return { ...hook, onCommit, onPreview }
 }
 
@@ -63,10 +63,18 @@ describe('useTrimEdit', () => {
   it('clears the draft and the texts after a commit', async () => {
     const { result } = setup()
     act(() => { result.current.slide('end', 20); result.current.typeText('0-end', 'x') })
-    await act(async () => { await result.current.commit([seg(0, 5)]) })
+    await act(async () => { result.current.commit([seg(0, 5)]) })
     expect(result.current.busy).toBe(false)
     expect(result.current.texts).toEqual({})
     expect(result.current.rows[0]).toMatchObject({ end: 10 })
+  })
+
+  it('takes the last step of the slider as the end of the video', async () => {
+    const { result, onCommit } = setup([seg(0, 8)], 10.04)
+    act(() => { result.current.slide('end', 9.9) })
+    expect(result.current.rows[0].end).toBe(9.9)
+    await act(async () => { result.current.commitSlide('end', 10) })
+    expect(onCommit).toHaveBeenCalledWith([])
   })
 
   it('reads an open end as the duration', () => {

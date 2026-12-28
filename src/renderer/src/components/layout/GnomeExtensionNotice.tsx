@@ -6,6 +6,7 @@ import CopyField from '../common/CopyField'
 import { useBusy } from '../../hooks/useBusy'
 import { t } from '../../i18n'
 import type { MessageKey } from '@shared/i18n'
+import { ipcMessage } from '@shared/ipcError'
 
 const MESSAGES: Record<Exclude<GnomeExtensionStatus['state'], 'not-needed' | 'active'>, MessageKey> = {
   outdated: 'gnome.outdated',
@@ -34,9 +35,13 @@ export default function GnomeExtensionNotice() {
   }
 
   const install = (): Promise<void> => runBusy(async () => {
-    const result = await window.electronAPI.gnomeExtension.install()
-    showToast(result.message, result.ok ? {} : { warning: true, durationMs: 8000 })
-    queryClient.setQueryData(['gnome-extension'], result.status)
+    try {
+      const result = await window.electronAPI.gnomeExtension.install()
+      showToast(result.message, { warning: !result.ok, durationMs: result.status.state === 'active' ? undefined : 10000 })
+      queryClient.setQueryData(['gnome-extension'], result.status)
+    } catch (err) {
+      showToast(ipcMessage(err), { warning: true, durationMs: 8000 })
+    }
   })
 
   return (
@@ -59,7 +64,7 @@ export default function GnomeExtensionNotice() {
             {busy ? t('gnome.installing') : status.state === 'not-installed' ? t('gnome.install') : status.state === 'outdated' ? t('gnome.update') : t('gnome.reinstall')}
           </button>
         )}
-        {commands && (
+        {(commands || !status.bundled) && (
           <button onClick={() => void recheck()} className="rounded bg-fg/10 px-3 py-1 text-xs hover:bg-fg/20">
             {t('gnome.checkAgain')}
           </button>

@@ -9,7 +9,6 @@ import { currentLanguage, setLanguage } from './i18n'
 export default function App() {
   const [activeView, setActiveView] = useState<View>('workshop')
   const [setupDone, setSetupDone] = useState<boolean | null>(null)
-  const [defaultPath, setDefaultPath] = useState('')
   const [creatorFilter, setCreatorFilter] = useState<string | null>(null)
   const [assetRequest, setAssetRequest] = useState<{ assets: 'asset' | 'script'; serial: number } | null>(null)
 
@@ -29,12 +28,8 @@ export default function App() {
     return onSystemThemeChange(apply)
   }, [config])
 
-  useEffect(() => {
-    window.electronAPI.config.get().then((cfg) => {
-      setDefaultPath(cfg.defaultWorkshopPath)
-      setSetupDone(cfg.isConfigured)
-    }).catch(console.error)
-  }, [])
+  // decided once: the setup itself saves the folder in its first step
+  if (config && setupDone === null) setSetupDone(config.workshopPath !== null)
 
   useAppEvents()
   useEditorLaunch((assets) => {
@@ -43,12 +38,12 @@ export default function App() {
     setAssetRequest((prev) => ({ assets, serial: (prev?.serial ?? 0) + 1 }))
   }, setupDone === true)
 
-  if (setupDone === null) return null
+  if (!config || setupDone === null) return null
 
   if (!setupDone) {
     return (
       <ErrorBoundary>
-        <SetupScreen defaultPath={defaultPath} onComplete={() => { setSetupDone(true) }} />
+        <SetupScreen defaultPath={config.defaultWorkshopPath} onComplete={() => { setSetupDone(true) }} />
       </ErrorBoundary>
     )
   }

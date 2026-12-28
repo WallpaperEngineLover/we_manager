@@ -3,10 +3,11 @@ import * as path from 'path'
 import { screen } from 'electron'
 import { fileSrc } from '@shared/fileSrc'
 import type { WallpaperMeta } from '@shared/types'
-import { type QuickTrim, type ScreenSize, type VideoInfo, type VideoProbe } from '@shared/video-tools'
+import type { QuickTrim, ScreenSize, VideoInfo, VideoProbe } from '@shared/video-tools'
 import { getWallpaper, normalizeType, readProjectJson, updateWallpaper } from './library.service'
 import { getConfiguredWorkshopPath } from './config.service'
 import { isInsideDir } from '../utils/contained'
+import { frameRate } from '../utils/video'
 import { t } from '../i18n'
 import { ffprobeSource, run } from './video-ffmpeg'
 import { trimAsCut, trimAsCuts, videoSegmentsOf } from '@shared/videoTrim'
@@ -20,11 +21,7 @@ interface FfprobeStream {
   r_frame_rate?: string
   avg_frame_rate?: string
   pix_fmt?: string
-}
-
-function frameRate(raw?: string): number {
-  const [num, den] = (raw ?? '').split('/').map(Number)
-  return num && den ? num / den : 0
+  side_data_list?: { rotation?: number }[]
 }
 
 export async function probeFile(file: string, owner?: Job): Promise<VideoInfo> {
@@ -37,7 +34,7 @@ export async function probeFile(file: string, owner?: Job): Promise<VideoInfo> {
       '-v',
       'error',
       '-show_entries',
-      'stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,pix_fmt:format=duration,size',
+      'stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,pix_fmt:stream_side_data=rotation:format=duration,size',
       '-of',
       'json',
       file
@@ -51,10 +48,12 @@ export async function probeFile(file: string, owner?: Job): Promise<VideoInfo> {
   }
   const video = parsed.streams?.find((s) => s.codec_type === 'video')
   if (!video?.width || !video.height) throw new OptimizeError('skip', t('optimize.errNotVideo'))
+  // phones store a portrait video lying on its side, ffmpeg and players turn it
+  const turned = video.side_data_list?.some((data) => Math.abs(data.rotation ?? 0) % 180 === 90)
   return {
     codec: video.codec_name ?? '',
-    width: video.width,
-    height: video.height,
+    width: turned ? video.height : video.width,
+    height: turned ? video.width : video.height,
     fps: frameRate(video.avg_frame_rate) || frameRate(video.r_frame_rate),
     duration: Number(parsed.format?.duration) || 0,
     size: Number(parsed.format?.size) || (await fs.promises.stat(file)).size,

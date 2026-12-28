@@ -1,25 +1,22 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import type { EngineFlags, FullscreenPauseMode } from '@shared/types'
 import { isWlrootsStyle } from '@shared/desktop'
-import { BOOLEAN_FLAGS, CHOICE_FLAGS, FULLSCREEN_PAUSE_OPTIONS, isChanged } from '../../constants/engineFlags'
-import { useConfig } from '../../hooks/queries'
+import { isChosen } from '@shared/engineFlags'
+import { BOOLEAN_FLAGS, CHOICE_FLAGS, FULLSCREEN_PAUSE_OPTIONS } from '../../constants/engineFlags'
+import { useConfig, useEngineFlags } from '../../hooks/queries'
 import Advanced from '../common/Advanced'
 import CopyField from '../common/CopyField'
 import { Options } from '../common/FormFields'
 import ToggleRow from '../common/ToggleRow'
+import { inputClass } from '../common/inputClass'
 import { t, tn } from '../../i18n'
 import { ChoiceFlagRow, FlagSwitch, PresetsSection } from './PerformanceParts'
 import { SectionTitle } from './SettingsCard'
 
-interface Props {
-  defaultFps: number | null
-  onDefaultFpsChanged: (fps: number | null) => void
-}
-
-export default function PerformanceSettings({ defaultFps, onDefaultFpsChanged }: Props) {
-  const queryClient = useQueryClient()
+export default function PerformanceSettings() {
   const config = useConfig()
-  const flags: EngineFlags = config?.engineFlags ?? {}
+  const { flags, update: save, replace } = useEngineFlags()
+  const update = (patch: EngineFlags) => { void save(patch) }
   const presets = config?.engineFlagPresets ?? []
   const desktopEnv = config?.desktopEnv
   const wlroots = !!desktopEnv && isWlrootsStyle(desktopEnv)
@@ -30,13 +27,6 @@ export default function PerformanceSettings({ defaultFps, onDefaultFpsChanged }:
     enabled: wlroots
   })
 
-  async function saveFlags(next: EngineFlags) {
-    queryClient.setQueryData(['config'], { ...config!, engineFlags: next })
-    await window.electronAPI.config.setEngineFlags(next)
-    void queryClient.invalidateQueries({ queryKey: ['config'] })
-  }
-
-  const update = (patch: Partial<EngineFlags>) => { void saveFlags({ ...flags, ...patch }) }
   const windowed = !!flags.windowed && !flags.windowBackground
 
   return (
@@ -108,19 +98,19 @@ export default function PerformanceSettings({ defaultFps, onDefaultFpsChanged }:
           <select
             value={flags.fullscreenPause ?? 'default'}
             onChange={(e) => { update({ fullscreenPause: e.target.value as FullscreenPauseMode }) }}
-            className="rounded-lg bg-fg/5 px-2 py-1.5 text-sm text-gray-200 outline-none"
+            className={inputClass}
           >
             <Options options={FULLSCREEN_PAUSE_OPTIONS} text={t} />
           </select>
         </label>
         {CHOICE_FLAGS.map((flag) => (
-          <Advanced key={flag.key} inUse={!flag.advanced || isChanged(flags[flag.key], flag.fallback)}>
+          <Advanced key={flag.key} inUse={!flag.advanced || isChosen(flag.key, flags[flag.key])}>
             <ChoiceFlagRow flag={flag} value={flags[flag.key]} onChange={(value) => { update({ [flag.key]: value }) }} />
           </Advanced>
         ))}
       </div>
 
-      <PresetsSection flags={flags} presets={presets} defaultFps={defaultFps} saveFlags={saveFlags} onDefaultFpsChanged={onDefaultFpsChanged} />
+      <PresetsSection flags={flags} presets={presets} defaultFps={config?.defaultFps ?? null} saveFlags={replace} />
     </div>
   )
 }

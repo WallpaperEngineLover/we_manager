@@ -1,49 +1,34 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import { VIDEO_EXTENSIONS } from '@shared/constants'
+import { FPS_MAX } from '@shared/video-tools'
 import { isCommandAvailable } from './platform'
 import { execFileAsync } from './exec'
 import { containedPath } from './contained'
 import { exists, fileStamp } from './fsutil'
 
-function firstVideo(localPath: string, files: string[]): string | undefined {
-  const video = files.find((f) => VIDEO_EXTENSIONS.includes(path.extname(f).toLowerCase()))
-  return video ? path.join(localPath, video) : undefined
-}
-
-export function findWallpaperVideoFile(localPath: string, projectFile?: string): string | undefined {
-  // project.json names the file itself, so it must stay inside the wallpaper's folder
-  const direct = containedPath(localPath, projectFile)
-  if (direct && fs.existsSync(direct)) return direct
-  try {
-    return firstVideo(localPath, fs.readdirSync(localPath))
-  } catch {
-    return undefined
-  }
-}
-
 export async function wallpaperVideoDuration(localPath: string, projectFile?: string): Promise<number | undefined> {
-  const file = findWallpaperVideoFile(localPath, projectFile)
+  const file = await findWallpaperVideoFile(localPath, projectFile)
   return file ? getVideoDurationSec(file) : undefined
 }
 
-export async function findWallpaperVideoFileAsync(localPath: string, projectFile?: string): Promise<string | undefined> {
+export async function findWallpaperVideoFile(localPath: string, projectFile?: string): Promise<string | undefined> {
+  // project.json names the file itself, so it must stay inside the wallpaper's folder
   const direct = containedPath(localPath, projectFile)
   if (direct && (await exists(direct))) return direct
   try {
-    return firstVideo(localPath, await fs.promises.readdir(localPath))
+    const video = (await fs.promises.readdir(localPath)).find((f) => VIDEO_EXTENSIONS.includes(path.extname(f).toLowerCase()))
+    return video ? path.join(localPath, video) : undefined
   } catch {
     return undefined
   }
 }
 
-function parseFrameRate(raw?: string): number | undefined {
-  if (!raw) return undefined
-  const [num, den] = raw.split('/').map(Number)
-  if (!num || !den) return undefined
+export function frameRate(raw?: string): number {
+  const [num, den] = (raw ?? '').split('/').map(Number)
   const fps = num / den
-  if (!isFinite(fps) || fps <= 0) return undefined
-  return Math.round(fps)
+  // a WebM without a frame rate reports its time base, 1000
+  return fps > 0 && fps <= FPS_MAX ? fps : 0
 }
 
 type FfprobeRunner = (args: string[]) => Promise<string | undefined>
@@ -61,7 +46,6 @@ export function setFfprobe(run: FfprobeRunner | undefined): void {
   probeCache.clear()
 }
 
-/** What ffprobe prints about the first video stream, undefined when there is no ffprobe */
 export function probeVideoStream(file: string, entries: string, format: string): Promise<string | undefined> {
   return runner(['-v', 'error', '-select_streams', 'v:0', '-show_entries', entries, '-of', format, file])
 }
@@ -77,7 +61,7 @@ export async function getVideoFps(filePath: string): Promise<number | undefined>
     const stdout = await probeVideoStream(filePath, 'stream=r_frame_rate,avg_frame_rate', 'csv=p=0')
     if (stdout === undefined) return undefined
     const [rRate, avgRate] = stdout.trim().split('\n')[0]?.split(',') ?? []
-    const fps = parseFrameRate(rRate) ?? parseFrameRate(avgRate)
+    const fps = Math.round(frameRate(rRate) || frameRate(avgRate)) || undefined
     fpsCache.set(filePath, fps)
     return fps
   } catch {

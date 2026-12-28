@@ -285,6 +285,17 @@ describe('carrying out waiting changes after the unlock', () => {
     expect(await state.resume!.unsubscribe('111', subscribedList)).toBe(true)
   })
 
+  it('keeps an entry whose backup took over while Steam was asked', async () => {
+    const meta = entry('78', { subscribed: false })
+    state.subscribed = ['1']
+    steamMock.getSubscribedItems.mockImplementationOnce(async () => {
+      state.entries.set('78', { ...meta, source: 'backup' })
+      return ['1']
+    })
+    await expect(state.resume!.unsubscribe('78', subscribedList)).resolves.toBe(true)
+    expect(libraryMock.deleteWallpaper).not.toHaveBeenCalled()
+  })
+
   it('leaves an entry alone that is still subscribed', async () => {
     const dir = addItem('111')
     entry('111')

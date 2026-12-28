@@ -10,6 +10,10 @@ const h = vi.hoisted(() => ({
   gate: null as Promise<string> | null,
   overtaken: false,
   crashed: new Set<string>(),
+  missing: new Set<string>(),
+  autostart: null as string | null,
+  volumes: [] as unknown[],
+  recover: (_screen: string, _wallpaperId: string): boolean => false,
   videos: {} as Record<string, number>,
   speed: undefined as number | undefined,
   played: null as ((screen: string) => number) | null,
@@ -61,7 +65,12 @@ vi.mock('./library.service', () => ({
 }))
 vi.mock('./lwe-binary', () => ({ getLweStatus: () => ({ installed: h.engineInstalled }) }))
 vi.mock('./lwe-instances', () => ({ isLweRunning: () => h.engineUp, playedMs: (_path: string, screen: string) => h.played?.(screen) ?? null }))
-vi.mock('./config.service', () => ({ getAutostartPlaylistId: () => null, getSkipPlaylistResume: () => h.skipResume }))
+vi.mock('./lwe-hotswap', () => ({
+  prepareLweWallpaper: async () => false,
+  hotswapLweSettings: async (options: unknown, target: unknown) => { h.volumes.push([options, target]) }
+}))
+vi.mock('../utils/projectJson', () => ({ wallpaperIsOnDisk: (dir: string) => !h.missing.has(dir.slice(3)) }))
+vi.mock('./config.service', () => ({ getAutostartPlaylistId: () => h.autostart, getSkipPlaylistResume: () => h.skipResume }))
 vi.mock('./steam.service', () => ({ getFavoriteItemIds: () => [] }))
 vi.mock('./wallpaper-state.service', () => ({ getAssignments: () => h.assignments }))
 vi.mock('../utils/platform', () => ({ desktopPrefersDark: () => h.dark, refreshDesktopTheme: () => h.refresh() }))
@@ -76,10 +85,10 @@ const showWallpaper = vi.fn<(wallpaper: { id: string }, screen: string) => Promi
   return path
 })
 vi.mock('./display.service', () => ({
-  expandScreen: (screen?: string) => (screen && screen !== '*' ? [screen] : h.targets),
+  expandScreen: (screen?: string) => (screen && screen !== '*' ? h.targets.filter((name) => name === screen) : h.targets),
   getDisplayTargets: () => h.targets,
   setBusyWallpaperSource: () => {},
-  registerDisplayCollaborators: () => {},
+  registerDisplayCollaborators: ({ playlistRecovery }: { playlistRecovery: typeof h.recover }) => { h.recover = playlistRecovery },
   showWallpaper
 }))
 
@@ -135,6 +144,9 @@ beforeEach(() => {
   h.gate = null
   h.overtaken = false
   h.crashed.clear()
+  h.missing.clear()
+  h.autostart = null
+  h.volumes = []
   h.videos = {}
   h.speed = undefined
   h.played = null
@@ -185,6 +197,17 @@ describe('after a restart', () => {
 
     expect(second.getPlaybackStates()).toMatchObject([{ currentItemId: null, currentIndex: 1 }])
     expect(second.restoreVolume('DP-1', 'c')).toBeUndefined()
+  })
+
+  it('an item put on the screen by hand keeps its own volume too when the playlist was already showing it', async () => {
+    const service = await boot()
+    service.startPlaylist('p', 'DP-1')
+    await vi.advanceTimersByTimeAsync(0)
+    h.assignments = { 'DP-1': 'a' }
+    expect(service.restoreVolume('DP-1', 'a')).toBe(80)
+
+    service.releasePlaylistScreen('DP-1')
+    expect(service.restoreVolume('DP-1', 'a')).toBeUndefined()
   })
 
   it('keeps where the playlist was when Next moved it while it was paused', async () => {
@@ -241,6 +264,20 @@ describe('after a restart', () => {
     await vi.advanceTimersByTimeAsync(0)
 
     expect(showWallpaper).not.toHaveBeenCalled()
+  })
+
+  it('Resume sends the volume of the item when the same wallpaper was put there by hand', async () => {
+    h.playlist.items = [{ wallpaperId: 'b', volume: 30 }, { wallpaperId: 'c' }]
+    const service = await boot()
+    service.startPlaylist('p', 'DP-1')
+    await vi.advanceTimersByTimeAsync(0)
+    service.pausePlaylist('DP-1')
+    service.resumePlaylist('DP-1')
+    expect(h.volumes).toEqual([])
+
+    service.releasePlaylistScreen('DP-1')
+    service.resumePlaylist('DP-1')
+    expect(h.volumes).toEqual([[{ volume: 30 }, { screens: ['DP-1'] }]])
   })
 
   it('does not count a launch that something newer overtook as shown', async () => {
@@ -531,6 +568,15 @@ describe('what is saved', () => {
   })
 })
 
+describe('an item played on a screen that was unplugged meanwhile', () => {
+  it('is refused and leaves the other screens alone', async () => {
+    const service = await boot()
+    await expect(service.playItem('p', 'c', 'DP-9')).rejects.toThrow('DP-9 is not connected')
+    expect(showWallpaper).not.toHaveBeenCalled()
+    expect(service.getPlaybackStates().some((state) => state.playlistId === 'p')).toBe(false)
+  })
+})
+
 describe('holding a playlist for a while', () => {
   it('is not held any more after a play of one of its items', async () => {
     const service = await boot()
@@ -646,6 +692,244 @@ describe('items that crash', () => {
     await vi.advanceTimersByTimeAsync(0)
 
     expect(h.assignments['DP-1']).toBe('a')
+  })
+})
+
+describe('items on a drive that is not mounted', () => {
+  const shown = () => showWallpaper.mock.calls.map(([wallpaper]) => wallpaper.id)
+
+  it('are never launched, whatever else is left plays', async () => {
+    h.missing = new Set(['a', 'c'])
+    const service = await boot()
+    service.startPlaylist('p', 'DP-1')
+    await vi.advanceTimersByTimeAsync(3 * 61_000)
+    expect(shown()).toEqual(['b'])
+
+    h.missing.clear()
+    await vi.advanceTimersByTimeAsync(2 * 61_000)
+    expect(shown()).toContain('c')
+  })
+
+  it('are looked at again soon when nothing else is there', async () => {
+    h.playlist.settings.defaultDurationSec = 86_400
+    h.missing = new Set(['a', 'b', 'c'])
+    const service = await boot()
+    service.startPlaylist('p', 'DP-1')
+    await vi.advanceTimersByTimeAsync(90_000)
+    expect(showWallpaper).not.toHaveBeenCalled()
+
+    h.missing.clear()
+    await vi.advanceTimersByTimeAsync(60_000)
+    h.playlist.settings.defaultDurationSec = 60
+    expect(shown()).toEqual(['a'])
+  })
+
+  it('do not keep the crashing ones out when those are all there is', async () => {
+    h.missing = new Set(['a', 'c'])
+    h.crashed.add('b')
+    const service = await boot()
+    service.startPlaylist('p', 'DP-1')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(shown()).toEqual(['b'])
+  })
+})
+
+describe('a crash on a playing screen', () => {
+  async function playing() {
+    const service = await boot()
+    service.initPlaylistPlayer()
+    service.startPlaylist('p', 'DP-1')
+    await vi.advanceTimersByTimeAsync(0)
+    showWallpaper.mockClear()
+    return service
+  }
+
+  it('goes on with the next item', async () => {
+    await playing()
+    h.crashed.add('a')
+    expect(h.recover('DP-1', 'a')).toBe(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(showWallpaper.mock.calls.map(([wallpaper]) => wallpaper.id)).toEqual(['b'])
+  })
+
+  it('does not launch the only item, or one crashing item after another, again at once', async () => {
+    h.playlist.items = [{ wallpaperId: 'a' }]
+    await playing()
+    expect(h.recover('DP-1', 'a')).toBe(false)
+
+    h.playlist.items = [{ wallpaperId: 'a' }, { wallpaperId: 'b' }]
+    h.crashed.add('b')
+    await playing()
+    expect(h.recover('DP-1', 'a')).toBe(false)
+    expect(showWallpaper).not.toHaveBeenCalled()
+  })
+})
+
+describe('an engine that cannot start', () => {
+  it('is tried again after a while, not with every item in turn', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const service = await boot()
+    const { EngineStartError } = await import('./lwe-errors')
+    showWallpaper.mockClear()
+    showWallpaper.mockRejectedValueOnce(new EngineStartError('no libfoo.so'))
+    service.startPlaylist('p', 'DP-1')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(showWallpaper).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(59_000)
+    expect(showWallpaper).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(showWallpaper.mock.calls.map(([wallpaper]) => wallpaper.id)).toEqual(['a', 'a'])
+    expect(service.getPlaybackState().currentItemId).toBe('a')
+  })
+})
+
+describe('the previous item', () => {
+  it('is the one before those that would be skipped', async () => {
+    h.playlist.items = [{ wallpaperId: 'a' }, { wallpaperId: 'b' }, { wallpaperId: 'ghost' }, { wallpaperId: 'c' }]
+    const service = await boot()
+    await service.playItem('p', 'c', 'DP-1')
+    h.crashed.add('b')
+    showWallpaper.mockClear()
+
+    await service.previousItem('DP-1')
+    expect(showWallpaper.mock.calls.map(([wallpaper]) => wallpaper.id)).toEqual(['a'])
+  })
+})
+
+describe('an item taken out of the playlist while it plays', () => {
+  it('does not come up in the rest of the round', async () => {
+    const service = await boot()
+    service.startPlaylist('p', 'DP-1')
+    await vi.advanceTimersByTimeAsync(0)
+    h.playlist.items = [{ wallpaperId: 'a' }, { wallpaperId: 'c' }]
+    service.playlistEdited('p')
+    await vi.advanceTimersByTimeAsync(61_000)
+    expect(showWallpaper.mock.calls.map(([wallpaper]) => wallpaper.id)).toEqual(['a', 'c'])
+  })
+
+  it('starts the new round at once when none of the old one is left', async () => {
+    const service = await boot()
+    service.startPlaylist('p', 'DP-1')
+    await vi.advanceTimersByTimeAsync(0)
+    h.playlist.items = [{ wallpaperId: 'x' }, { wallpaperId: 'y' }]
+    service.playlistEdited('p')
+    await vi.advanceTimersByTimeAsync(61_000)
+    expect(showWallpaper.mock.calls.map(([wallpaper]) => wallpaper.id)).toEqual(['a', 'x'])
+  })
+})
+
+describe('a changed volume', () => {
+  const { settings } = h.playlist
+  const itemA = () => h.playlist.items[0] as { volume?: number }
+  afterEach(() => {
+    delete itemA().volume
+    settings.defaultVolume = 80
+  })
+
+  it('goes to the screens that still show the item', async () => {
+    const service = await boot()
+    service.startPlaylist('p')
+    await vi.advanceTimersByTimeAsync(0)
+    h.assignments['DP-2'] = 'other'
+    h.volumes = []
+    itemA().volume = 20
+    service.playlistVolumeEdited('p', 'a')
+    expect(h.volumes).toEqual([[{ volume: 20 }, { screens: ['DP-1'] }]])
+    service.playlistVolumeEdited('p', 'b')
+    settings.defaultVolume = 50
+    service.playlistVolumeEdited('p')
+    expect(h.volumes).toHaveLength(1)
+    delete itemA().volume
+    service.playlistVolumeEdited('p')
+    expect(h.volumes).toHaveLength(2)
+    expect(h.volumes[1]).toEqual([{ volume: 50 }, { screens: ['DP-1'] }])
+  })
+
+  it('goes out again when the same value is picked: the engine can play at one set in the sidebar', async () => {
+    const service = await boot()
+    service.startPlaylist('p')
+    await vi.advanceTimersByTimeAsync(0)
+    h.volumes = []
+    service.playlistVolumeEdited('p')
+    expect(h.volumes).not.toHaveLength(0)
+  })
+
+  it('leaves a screen alone that was given to something else, also with the same wallpaper', async () => {
+    const service = await boot()
+    service.startPlaylist('p', 'DP-1')
+    await vi.advanceTimersByTimeAsync(0)
+    service.releasePlaylistScreen('DP-1')
+    h.volumes = []
+    itemA().volume = 20
+    service.playlistVolumeEdited('p', 'a')
+    expect(h.volumes).toEqual([])
+  })
+})
+
+describe('a changed duration', () => {
+  const settings = h.playlist.settings
+  afterEach(() => { settings.defaultDurationSec = 60 })
+
+  it('counts for the item that is up, but not while it is being typed', async () => {
+    settings.defaultDurationSec = 86_400
+    const service = await boot()
+    service.startPlaylist('p', 'DP-1')
+    await vi.advanceTimersByTimeAsync(3_600_000)
+    settings.defaultDurationSec = 3
+    service.playlistEdited('p')
+    await vi.advanceTimersByTimeAsync(4000)
+    settings.defaultDurationSec = 300
+    service.playlistEdited('p')
+    await vi.advanceTimersByTimeAsync(299_000)
+    expect(showWallpaper).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(showWallpaper).toHaveBeenCalledTimes(2)
+  })
+
+  it('leaves the timer alone when something else was edited', async () => {
+    const service = await boot()
+    service.startPlaylist('p', 'DP-1')
+    await vi.advanceTimersByTimeAsync(50_000)
+    service.playlistEdited('p')
+    await vi.advanceTimersByTimeAsync(11_000)
+    expect(showWallpaper).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('going back to a playlist', () => {
+  const settings = h.playlist.settings as Record<string, unknown>
+  afterEach(() => { delete settings.mode })
+
+  it('goes on from the item it was on', async () => {
+    const service = await boot()
+    expect(await service.returnToPlaylist('p', 'DP-1', 'b')).toBe(true)
+    expect(service.getPlaybackStates()).toMatchObject([{ currentItemId: 'b', isPlaying: true }])
+    await vi.advanceTimersByTimeAsync(61_000)
+    expect(showWallpaper.mock.calls.map(([wallpaper]) => wallpaper.id)).toEqual(['b', 'c'])
+  })
+
+  it('leaves one that was paused paused on its item, with the volume of that', async () => {
+    const service = await boot()
+    await service.returnToPlaylist('p', 'DP-1', 'b', true)
+    expect(showWallpaper.mock.calls[0]).toMatchObject([{ id: 'b' }, 'DP-1', { volume: 30 }])
+    expect(service.getPlaybackStates()).toMatchObject([{ currentItemId: 'b', currentIndex: 1, isPlaying: false }])
+    showWallpaper.mockClear()
+    service.resumePlaylist('DP-1')
+    await vi.advanceTimersByTimeAsync(61_000)
+    expect(showWallpaper.mock.calls.map(([wallpaper]) => wallpaper.id)).toEqual(['c'])
+  })
+
+  it('has nowhere to go back to when the item is gone, and none that the clock would not show now', async () => {
+    const service = await boot()
+    expect(await service.returnToPlaylist('p', 'DP-1', 'taken out')).toBe(false)
+    expect(await service.returnToPlaylist('gone', 'DP-1', 'a', true)).toBe(false)
+    h.missing.add('a')
+    expect(await service.returnToPlaylist('p', 'DP-1', 'a', true)).toBe(false)
+    h.missing.clear()
+    settings.mode = 'daytime'
+    expect(await service.returnToPlaylist('p', 'DP-1', 'a')).toBe(false)
+    expect(showWallpaper).not.toHaveBeenCalled()
   })
 })
 
@@ -855,6 +1139,20 @@ describe('a daytime playlist', () => {
     expect(h.assignments['DP-1']).toBe('b')
   })
 
+  it('goes over to the item of the clock once its drive is mounted', async () => {
+    vi.setSystemTime(new Date(2026, 0, 5, 10, 0))
+    h.missing.add('b')
+    showWallpaper.mockImplementation(async (wallpaper, screen) => (h.assignments[screen] = wallpaper.id))
+    const service = await boot()
+    service.startPlaylist('p', 'DP-1')
+    await vi.advanceTimersByTimeAsync(200_000)
+    expect(showWallpaper.mock.calls.map(([wallpaper]) => wallpaper.id)).toEqual(['c'])
+
+    h.missing.clear()
+    await vi.advanceTimersByTimeAsync(70_000)
+    expect(h.assignments['DP-1']).toBe('b')
+  })
+
   it('goes on trying the item that did not launch after a pause and resume', async () => {
     vi.setSystemTime(new Date(2026, 0, 5, 10, 0))
     let triedB = 0
@@ -935,6 +1233,52 @@ describe('a daytime playlist', () => {
 
     const saved = (h.disk.data as { players: Record<string, { shownId: string }> }).players
     expect(saved['DP-1'].shownId).toBe('b')
+  })
+})
+
+describe('playing an item without naming a screen', () => {
+  it('leaves a screen with a wallpaper put there by hand', async () => {
+    const service = await boot()
+    service.startPlaylist('p')
+    await vi.advanceTimersByTimeAsync(0)
+    service.releasePlaylistScreen('DP-2')
+    h.assignments['DP-2'] = 'z'
+    showWallpaper.mockClear()
+
+    await service.playItem('p', 'c')
+    expect(showWallpaper.mock.calls.map(([, screen]) => screen)).toEqual(['DP-1'])
+
+    service.releasePlaylistScreen('DP-1')
+    showWallpaper.mockClear()
+    await service.playItem('p', 'b')
+    expect(showWallpaper.mock.calls.map(([, screen]) => screen)).toEqual(['DP-1', 'DP-2'])
+  })
+})
+
+describe('what a LAN client mirrors', () => {
+  it('is a screen the playlist still has, not one that got another wallpaper by hand', async () => {
+    const service = await boot()
+    service.startPlaylist('p')
+    await vi.advanceTimersByTimeAsync(0)
+    service.releasePlaylistScreen('DP-1')
+    const { getShowingStates } = await import('./playlist-player-state')
+    expect(getShowingStates().map((s) => [s.screen, s.isPlaying])).toEqual([['DP-2', true], ['DP-1', false]])
+  })
+})
+
+describe('the start of the app', () => {
+  it('counts a playlist as resumed only when one plays again', async () => {
+    const first = await boot()
+    first.startPlaylist('p', 'DP-1')
+    await vi.advanceTimersByTimeAsync(0)
+    const second = await boot()
+    expect(second.initPlaylistPlayer()).toBe(true)
+    await vi.advanceTimersByTimeAsync(0)
+
+    second.releasePlaylistScreen('DP-1')
+    expect((await boot()).initPlaylistPlayer()).toBe(false)
+    h.autostart = 'p'
+    expect((await boot()).initPlaylistPlayer()).toBe(true)
   })
 })
 
@@ -1024,6 +1368,21 @@ describe('toggling playback', () => {
 })
 
 describe('the next item', () => {
+  it('is never the one that is up already when a shuffled round starts', async () => {
+    h.playlist.settings.randomize = true
+    h.playlist.items = [{ wallpaperId: 'a' }, { wallpaperId: 'b' }]
+    try {
+      const player = await boot()
+      player.startPlaylist('p', 'DP-1')
+      await vi.advanceTimersByTimeAsync(20 * 60_500)
+      const shown = showWallpaper.mock.calls.map(([wallpaper]) => wallpaper.id)
+      expect(shown.length).toBeGreaterThan(15)
+      expect(shown.some((id, i) => id === shown[i - 1])).toBe(false)
+    } finally {
+      h.playlist.settings.randomize = false
+    }
+  })
+
   it('is known at the end of a shuffled round, and the new round starts with it', async () => {
     h.playlist.settings.randomize = true
     try {
@@ -1263,7 +1622,6 @@ describe('a day and night playlist', () => {
     const player = await playing()
     await player.nextItem('DP-1')
     showWallpaper.mockClear()
-    // slept over sunset
     vi.setSystemTime(new Date(2026, 5, 1, 22, 0, 0))
     await vi.advanceTimersByTimeAsync(65_000)
     expect(shown()).toEqual(['n1'])

@@ -2,8 +2,9 @@ import type { WallpaperFolder, WallpaperMeta } from '@shared/types'
 import { isOwnWallpaper } from '@shared/ownWallpaper'
 import { isH264 } from '@shared/video-tools'
 import { WE_SHOW_ONLY } from '../../constants/weFilters'
+import { hasTag } from '../../utils/tags'
 import { hasDamagedFiles, isBackupOutdated, isH265, matchesCodecFilter } from '../../utils/wallpaper'
-import { RATING_MAP, SOURCE_MAP, TYPE_MAP, hasTag, type FlagKey, type LibraryFilterState } from './libraryFilters'
+import { resolutionsPicked, type FlagKey, type LibraryFilterState } from './libraryFilters'
 
 export interface SteamSets {
   liked: Set<string>
@@ -31,23 +32,23 @@ const STATUS_FLAGS: StatusFlag[] = [
   { flag: 'hrtfOnly', test: (w) => !!w.hrtf }
 ]
 
-function pick(selected: string[], map: Record<string, string>): string[] {
-  return selected.map((key) => map[key]).filter(Boolean)
-}
+// the filters keep the tags as Steam writes them, an entry has them in lower case
+const lower = (tags: string[]): string[] => tags.map((tag) => tag.toLowerCase())
 
 export function filterWallpapers(all: WallpaperMeta[], state: LibraryFilterState, sets: SteamSets): WallpaperMeta[] {
-  const types = pick(state.types, TYPE_MAP)
-  const ratings = pick(state.ageRatings, RATING_MAP)
-  const sources = pick(state.sources, SOURCE_MAP)
+  const types = lower(state.types)
+  const ratings = lower(state.ageRatings)
+  const sources = lower(state.sources)
+  const resolutions = resolutionsPicked(state)
   const active = STATUS_FLAGS.filter((f) => state[f.flag])
   const codecOn = state.h264Only || state.h265Only
 
   return all.filter((w) => {
     if (state.types.length > 0 && !types.includes(w.type)) return false
     if (state.ageRatings.length > 0 && !ratings.includes(w.contentRating ?? 'uncategorized')) return false
-    if (state.genres.length > 0 && !state.genres.some((g) => w.tags.includes(g))) return false
+    if (state.genres.length > 0 && !state.genres.some((g) => hasTag(w.tags, g))) return false
     if (state.showOnly.length > 0 && !state.showOnly.every((tag) => hasTag(w.tags, tag))) return false
-    if (state.resolutions.length > 0 && !state.resolutions.some((r) => w.resolutions?.includes(r))) return false
+    if (resolutions.length > 0 && !resolutions.some((r) => w.resolutions?.includes(r))) return false
     if (state.sources.length > 0 && !sources.includes(w.source)) return false
     if (!active.every((f) => f.test(w, sets))) return false
     return !codecOn || matchesCodecFilter(w.videoCodec, state)

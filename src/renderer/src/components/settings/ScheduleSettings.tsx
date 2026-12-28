@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play } from 'lucide-react'
 import type { ScheduleRule, ScheduleTrigger } from '@shared/types'
+import { ipcMessage } from '@shared/ipcError'
 import { nextFireTime, parseTime } from '@shared/schedule'
 import { useDescribeAction } from './ActionPicker'
-import { RuleDraftArea, RuleIconButton, RuleRow, reportActionProblem } from './RuleParts'
+import { RuleDraftArea, RuleIconButton, RuleRow, enabledNow, reportActionProblem } from './RuleParts'
 import { TriggerEditor, describeTrigger } from './ScheduleTriggerEditor'
-import { useToast } from '../common/Toast'
+import { WARNING, useToast } from '../common/Toast'
 import { t, currentLanguage } from '../../i18n'
 import { SectionTitle } from './SettingsCard'
 
@@ -62,7 +63,7 @@ export default function ScheduleSettings() {
       return
     }
     if (reportActionProblem(draft.action, showToast)) return
-    await window.electronAPI.schedule.save({ ...draft, name: draft.name.trim() || describeAction(draft.action) })
+    await window.electronAPI.schedule.save({ ...draft, enabled: enabledNow(rules, draft), name: draft.name.trim() || describeAction(draft.action) })
     setDraft(null)
     refresh()
   }
@@ -74,6 +75,7 @@ export default function ScheduleSettings() {
 
   async function remove(id: string) {
     await window.electronAPI.schedule.delete(id)
+    setDraft((d) => (d?.id === id ? null : d))
     refresh()
   }
 
@@ -81,7 +83,7 @@ export default function ScheduleSettings() {
     try {
       await window.electronAPI.schedule.run(rule.id)
     } catch (err) {
-      showToast((err as Error).message, { warning: true, durationMs: 6000 })
+      showToast(ipcMessage(err), WARNING)
     }
   }
 

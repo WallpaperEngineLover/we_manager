@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useToast } from '../common/Toast'
 import { usePlaybackStates, usePlaylists } from '../../hooks/queries'
-import { isEditingText } from '../../utils/dom'
+import { isDialogOpen, isEditingText } from '../../utils/dom'
 import { t } from '../../i18n'
 
 export function useCurrentPlaylist(selectedIds: Set<string>) {
@@ -28,7 +28,7 @@ export function useCurrentPlaylist(selectedIds: Set<string>) {
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       // Ctrl and + is the zoom
-      if (e.key === '+' && !e.ctrlKey && !e.altKey && !e.metaKey && selectedIds.size > 0 && !isEditingText()) {
+      if (e.key === '+' && !e.ctrlKey && !e.altKey && !e.metaKey && selectedIds.size > 0 && !isEditingText() && !isDialogOpen()) {
         void addToCurrentPlaylist([...selectedIds])
       }
     }

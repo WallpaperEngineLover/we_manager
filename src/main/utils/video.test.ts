@@ -11,7 +11,7 @@ const isCommandAvailable = vi.fn<(cmd: string) => boolean>()
 vi.mock('child_process', () => ({ execFile }))
 vi.mock('./platform', () => ({ isCommandAvailable }))
 
-const { findWallpaperVideoFile, findWallpaperVideoFileAsync, getVideoFps, getVideoDurationSec, getVideoProbe, setFfprobe } = await import('./video')
+const { findWallpaperVideoFile, getVideoFps, getVideoDurationSec, getVideoProbe, setFfprobe } = await import('./video')
 
 function probeReturns(stdout: string): void {
   execFile.mockImplementation((_cmd: string, _args: string[], _opts: unknown, done: Callback) => { done(null, { stdout }) })
@@ -31,22 +31,22 @@ afterEach(() => {
 })
 
 describe('findWallpaperVideoFile', () => {
-  it('uses the file project.json names when it exists', () => {
+  it('uses the file project.json names when it exists', async () => {
     fs.writeFileSync(path.join(dir, 'a.mp4'), '')
     fs.writeFileSync(path.join(dir, 'b.mp4'), '')
-    expect(findWallpaperVideoFile(dir, 'b.mp4')).toBe(path.join(dir, 'b.mp4'))
+    expect(await findWallpaperVideoFile(dir, 'b.mp4')).toBe(path.join(dir, 'b.mp4'))
   })
 
-  it('falls back to the first video by extension, any case', () => {
+  it('falls back to the first video by extension, any case', async () => {
     fs.writeFileSync(path.join(dir, 'notes.txt'), '')
     fs.writeFileSync(path.join(dir, 'clip.MKV'), '')
-    expect(findWallpaperVideoFile(dir, 'missing.mp4')).toBe(path.join(dir, 'clip.MKV'))
+    expect(await findWallpaperVideoFile(dir, 'missing.mp4')).toBe(path.join(dir, 'clip.MKV'))
   })
 
-  it('is undefined without a video or for a missing folder', () => {
+  it('is undefined without a video or for a missing folder', async () => {
     fs.writeFileSync(path.join(dir, 'preview.gif'), '')
-    expect(findWallpaperVideoFile(dir)).toBeUndefined()
-    expect(findWallpaperVideoFile(path.join(dir, 'nope'))).toBeUndefined()
+    expect(await findWallpaperVideoFile(dir)).toBeUndefined()
+    expect(await findWallpaperVideoFile(path.join(dir, 'nope'))).toBeUndefined()
   })
 })
 
@@ -59,20 +59,11 @@ describe('a file name that leaves the wallpaper folder', () => {
       fs.mkdirSync(folder)
       fs.writeFileSync(path.join(folder, 'own.webm'), '')
       const escape = path.relative(folder, path.join(outside, 'secret.mp4'))
-      expect(findWallpaperVideoFile(folder, escape)).toBe(path.join(folder, 'own.webm'))
-      expect(await findWallpaperVideoFileAsync(folder, escape)).toBe(path.join(folder, 'own.webm'))
-      expect(await findWallpaperVideoFileAsync(folder, path.join(outside, 'secret.mp4'))).toBe(path.join(folder, 'own.webm'))
+      expect(await findWallpaperVideoFile(folder, escape)).toBe(path.join(folder, 'own.webm'))
+      expect(await findWallpaperVideoFile(folder, path.join(outside, 'secret.mp4'))).toBe(path.join(folder, 'own.webm'))
     } finally {
       fs.rmSync(outside, { recursive: true, force: true })
     }
-  })
-
-  it('async lookup follows the same rules as the sync one', async () => {
-    fs.writeFileSync(path.join(dir, 'a.mp4'), '')
-    fs.writeFileSync(path.join(dir, 'b.mp4'), '')
-    expect(await findWallpaperVideoFileAsync(dir, 'b.mp4')).toBe(path.join(dir, 'b.mp4'))
-    expect(await findWallpaperVideoFileAsync(dir, 'missing.mp4')).toBe(path.join(dir, 'a.mp4'))
-    expect(await findWallpaperVideoFileAsync(path.join(dir, 'nope'))).toBeUndefined()
   })
 })
 
@@ -101,6 +92,13 @@ describe('getVideoFps', () => {
   it('does not round a rate to zero or keep a negative one', async () => {
     probeReturns('0/1,-5/1\n')
     expect(await getVideoFps('/v/zero.mp4')).toBeUndefined()
+  })
+
+  it('does not take the time base of a WebM for its frame rate', async () => {
+    probeReturns('1000/1,1000/1\n')
+    expect(await getVideoFps('/v/screen.webm')).toBeUndefined()
+    probeReturns('1000/1,30/1\n')
+    expect(await getVideoFps('/v/screen2.webm')).toBe(30)
   })
 
   it('caches per file', async () => {

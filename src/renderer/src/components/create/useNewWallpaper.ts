@@ -12,7 +12,7 @@ import type { SharedFields } from './useNewWallpaperBatch'
 const EMPTY_FORM: NewWallpaperFields = { title: '', description: '', genres: [], rating: RATING_TAGS[0], schemeColor: '#000000' }
 
 export function invalidateNewWallpaper(queryClient: QueryClient): void {
-  for (const key of ['library', 'library-tags', 'config']) void queryClient.invalidateQueries({ queryKey: [key] })
+  for (const key of ['library', 'config']) void queryClient.invalidateQueries({ queryKey: [key] })
 }
 
 type Busy = 'capture' | 'pick' | 'create' | null

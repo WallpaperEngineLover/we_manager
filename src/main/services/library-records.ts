@@ -61,10 +61,15 @@ export function probeMissingDurations(shown: WallpaperMeta[]): void {
     })
 }
 
+export interface WallpaperPatch {
+  id: string
+  patch: Partial<WallpaperMeta>
+}
+
 // reads the store fresh so changes made during a long scan aren't overwritten
 export function applyWallpaperChanges(changes: {
   upserts?: WallpaperMeta[]
-  patches?: { id: string; patch: Partial<WallpaperMeta> }[]
+  patches?: WallpaperPatch[]
   deletes?: string[]
 }): void {
   const wallpapers = store.get('wallpapers')
@@ -81,12 +86,16 @@ export function applyWallpaperChanges(changes: {
   store.set('wallpapers', wallpapers)
 }
 
+export function dropThumbnail(meta?: WallpaperMeta): void {
+  const thumbnail = meta?.customPreview
+  if (thumbnail && path.dirname(thumbnail) === getThumbnailsPath()) fs.rmSync(thumbnail, { force: true })
+}
+
 // gone for every reader at once, but the file keeps the entry until the next write of the library
 export function dropWallpaper(id: string): void {
   const wallpapers = store.get('wallpapers')
   forgetDuration(id)
-  const thumbnail = wallpapers[id]?.customPreview
-  if (thumbnail && path.dirname(thumbnail) === getThumbnailsPath()) fs.rmSync(thumbnail, { force: true })
+  dropThumbnail(wallpapers[id])
   delete wallpapers[id]
 }
 

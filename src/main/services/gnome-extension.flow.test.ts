@@ -158,7 +158,7 @@ describe('installGnomeExtension', () => {
     writeExtension(bundledDir(), '3')
     writeExtension(userDir(), '2')
     fs.writeFileSync(path.join(userDir(), 'stale'), '')
-    await svc.installGnomeExtension()
+    await expect(svc.installGnomeExtension()).resolves.toMatchObject({ message: 'gnome.installedRelogin', status: { state: 'needs-relogin' } })
     expect(fs.existsSync(path.join(userDir(), 'stale'))).toBe(false)
     expect(JSON.parse(fs.readFileSync(path.join(userDir(), 'metadata.json'), 'utf8'))['version-name']).toBe('3')
   })

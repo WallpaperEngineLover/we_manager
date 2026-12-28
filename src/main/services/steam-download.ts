@@ -12,6 +12,8 @@ import { notifyWindow } from '../utils/notifyWindow'
 
 const POLLS_PER_TICK = 6
 const STALLED_AFTER_MS = 2 * 60 * 1000
+// how long an item that needs its files may sit still, not even waiting for its turn, before Steam has given up on it
+const GIVEN_UP_AFTER_MS = 60 * 1000
 
 interface Poll {
   state: number
@@ -20,12 +22,18 @@ interface Poll {
   movedAt: number
 }
 
-const polls = new Set<Poll>()
+type DownloadResult = 'done' | 'failed' | 'unsubscribed'
+const polls = new Map<Poll, { itemId: string; unsubscribed: () => void }>()
+
+// the import at the end of a poll would bring the entry back
+export function stopDownloadPolls(itemId: string): void {
+  for (const poll of polls.values()) if (poll.itemId === itemId) poll.unsubscribed()
+}
 
 // a pending download (item taken down, Steam paused) never ends: it counts as work only while its state or bytes move
 export function downloadsRunning(): boolean {
   const now = Date.now()
-  return [...polls].some((poll) => now - poll.movedAt < STALLED_AFTER_MS)
+  return [...polls.keys()].some((poll) => now - poll.movedAt < STALLED_AFTER_MS)
 }
 
 // by item state, GetItemDownloadInfo can still answer for a finished item
@@ -48,6 +56,9 @@ async function downloadFinished(win: BrowserWindow, itemId: string, seen: Poll):
   const installed = (state & steam.ITEM_STATE_INSTALLED) !== 0 && (state & steam.ITEM_STATE_NEEDS_UPDATE) === 0 && !busy
   if (installed || (!busy && !info)) return true
 
+  const givenUp = !busy && (state & steam.ITEM_STATE_NEEDS_UPDATE) !== 0 && info?.bytesDownloaded === seen.bytes && Date.now() - seen.movedAt >= GIVEN_UP_AFTER_MS
+  if (givenUp) return true
+
   // the watcher may have imported the half-written folder
   const entry = library.getWallpaper(itemId)
   if (entry?.source === 'workshop' && !entry.downloading) library.updateWallpaper(itemId, { downloading: true })
@@ -69,21 +80,27 @@ async function importDownloaded(itemId: string): Promise<boolean> {
   return !!meta && !meta.downloading && !meta.downloadFailed && !!meta.localPath && !!library.readProjectJson(meta.localPath)
 }
 
-export function startDownloadPoll(win: BrowserWindow, itemId: string, intervalMs = 1000): Promise<boolean> {
+export function startDownloadPoll(win: BrowserWindow, itemId: string, intervalMs = 1000): Promise<DownloadResult> {
   const seen: Poll = { state: -1, percentage: -1, bytes: -1, movedAt: Date.now() }
   let polling = false
   let tick = 0
-  polls.add(seen)
 
   return new Promise((resolve) => {
+    const stop = (): void => {
+      clearInterval(timer)
+      polls.delete(seen)
+    }
+    const report = (success: boolean): void => notifyWindow(win, IpcChannels.EVENT_DOWNLOAD_PROGRESS, {
+      itemId,
+      bytesDownloaded: 0,
+      bytesTotal: 0,
+      percentage: success ? 100 : 0,
+      status: success ? 'completed' : 'error'
+    })
     const timer = setInterval(async () => {
-      const stop = (): void => {
-        clearInterval(timer)
-        polls.delete(seen)
-      }
       if (win.isDestroyed()) {
         stop()
-        resolve(false)
+        resolve('failed')
         return
       }
       if (tick++ % Math.ceil(polls.size / POLLS_PER_TICK) !== 0) return
@@ -95,22 +112,26 @@ export function startDownloadPoll(win: BrowserWindow, itemId: string, intervalMs
       } finally {
         polling = false
       }
-      if (!finished) return
+      if (!finished || !polls.has(seen)) return
 
       stop()
       importDownloaded(itemId)
-        .then((success) => {
-          resolve(success)
-          notifyWindow(win, IpcChannels.EVENT_DOWNLOAD_PROGRESS, {
-            itemId,
-            bytesDownloaded: 0,
-            bytesTotal: 0,
-            percentage: success ? 100 : 0,
-            status: success ? 'completed' : 'error'
-          })
+        .then((imported) => {
+          // files that are there can be the old ones of an update Steam gave up on
+          const success = imported && (seen.state & steam.ITEM_STATE_NEEDS_UPDATE) === 0
+          resolve(success ? 'done' : 'failed')
+          report(success)
         })
         .catch((err: unknown) => { console.error(`[Steam] Finishing import of ${itemId} failed:`, err) })
     }, intervalMs)
+    polls.set(seen, {
+      itemId,
+      unsubscribed: () => {
+        stop()
+        resolve('unsubscribed')
+        report(false)
+      }
+    })
   })
 }
 

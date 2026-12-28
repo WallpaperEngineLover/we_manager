@@ -59,6 +59,7 @@ describe('property label Markdown', () => {
     expect(propertyLabelHtml('[x](javascript:alert(1))', true)).toBe('[x](javascript:alert(1))')
     expect(propertyLabelHtml('<b onclick=x>hi</b>', true)).toBe('&lt;b onclick=x&gt;hi&lt;/b&gt;')
     expect(propertyLabelHtml('a<br>b <b>c</b> &amp; d', false)).toBe('a<br>b c &amp; d')
+    expect(propertyLabelHtml('<h1 style="x">Speed</h1> <!-- old --><!-- > -->(< 1 slower, > 1 faster)', false)).toBe('Speed (&lt; 1 slower, &gt; 1 faster)')
     expect(propertyLabelHtml('[x](https://e.com/"onmouseover=")', true)).not.toContain('"onmouseover')
   })
 })

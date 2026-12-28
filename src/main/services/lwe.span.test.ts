@@ -75,6 +75,18 @@ describe('span display mode', () => {
     expect(args.filter((a) => a === '--screen-root')).toHaveLength(2)
   })
 
+  it('restarts an engine for all screens when one is unchecked, in the shared mode too', async () => {
+    const { launchKey } = await import('./lwe-hotswap')
+    for (const mode of ['shared', 'span']) {
+      state.mode = mode
+      state.disabled = []
+      const before = [launchKey({ screen: '*' }), launchKey({ screen: 'DP-1' })]
+      state.disabled = ['HDMI-A-1']
+      expect(launchKey({ screen: '*' })).not.toBe(before[0])
+      expect(launchKey({ screen: 'DP-1' })).toBe(before[1])
+    }
+  })
+
   it('needs an engine that lists --screen-span', async () => {
     state.help = '--screen-root --screen-slot'
     vi.resetModules()

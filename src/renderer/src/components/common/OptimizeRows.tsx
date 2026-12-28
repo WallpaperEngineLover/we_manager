@@ -1,5 +1,5 @@
-import type { HevcEncoder, TrimMode, VideoProbe, VideoToolsStatus } from '@shared/video-tools'
-import { CRF_MAX, CRF_MIN, ENCODER_LABELS, FPS_MAX, clampCrf } from '@shared/video-tools'
+import type { TrimMode, VideoProbe, VideoToolsStatus } from '@shared/video-tools'
+import { CRF_MAX, CRF_MIN, FPS_MAX } from '@shared/video-tools'
 import { formatVideoTimeExact } from '@shared/videoTrim'
 import CutRangesEditor from './CutRangesEditor'
 import Toggle from './Toggle'
@@ -7,21 +7,21 @@ import { inputClass } from './inputClass'
 import { t } from '../../i18n'
 import type { OptimizeFormState } from './useOptimizeForm'
 import type { optimizePlan, ScaleChoice } from '../../utils/optimizePlan'
+import { EncoderSelect, QualitySlider, ScaleModeRadios } from './EncoderFields'
 
 type Plan = ReturnType<typeof optimizePlan>
 
-export function Row({ label, hint, on, onToggle, disabled, children }: {
+export function Row({ label, hint, on, onToggle, children }: {
   label: string
   hint?: string
   on: boolean
   onToggle?: () => void
-  disabled?: boolean
   children?: React.ReactNode
 }) {
   return (
     <div className="rounded-lg bg-fg/5 p-3">
       <div className="flex items-center gap-3">
-        <Toggle on={on} onClick={() => { onToggle?.() }} disabled={disabled || !onToggle} />
+        <Toggle on={on} onClick={() => { onToggle?.() }} disabled={!onToggle} />
         <span className="text-sm text-gray-200">{label}</span>
       </div>
       {hint && <p className="mt-1 pl-12 text-xs text-gray-500">{hint}</p>}
@@ -53,16 +53,7 @@ export function DownscaleRow({ form, plan, choices }: { form: OptimizeFormState;
           </span>
         )}
       </div>
-      <div className="flex gap-4 text-xs text-gray-300">
-        <label className="flex items-center gap-1.5">
-          <input type="radio" checked={mode === 'fit'} onChange={() => { setMode('fit') }} />
-          {t('optimize.fit')}
-        </label>
-        <label className="flex items-center gap-1.5">
-          <input type="radio" checked={mode === 'fill'} onChange={() => { setMode('fill') }} />
-          {t('optimize.fill')}
-        </label>
-      </div>
+      <ScaleModeRadios value={mode} onChange={setMode} />
       <p className="text-xs text-gray-500">
         {outSize ? t('optimize.resultSize', { width: outSize.width, height: outSize.height }) : t('optimize.nothingSmaller')}
       </p>
@@ -128,18 +119,8 @@ export function EncoderControls({ form, status }: { form: OptimizeFormState; sta
   const { encoder, setEncoder, crf, setCrf } = form
   return (
     <>
-      <div className="flex items-center gap-2 text-sm text-gray-300">
-        <span>{t('optimize.encoder')}</span>
-        <select value={encoder} onChange={(e) => { setEncoder(e.target.value as HevcEncoder | 'auto') }} className={inputClass}>
-          <option value="auto">{t('optimize.auto')}</option>
-          {status.encoders.map((o) => <option key={o.encoder} value={o.encoder}>{ENCODER_LABELS[o.encoder]}</option>)}
-        </select>
-      </div>
-      <div className="flex items-center gap-2 text-sm text-gray-300">
-        <span>{t('optimize.quality')}</span>
-        <input type="range" min={CRF_MIN} max={CRF_MAX} step={1} value={crf} onChange={(e) => { setCrf(clampCrf(Number(e.target.value))) }} className="w-40" />
-        <span className="w-6 text-right tabular-nums">{crf}</span>
-      </div>
+      <EncoderSelect value={encoder} encoders={status.encoders.map((o) => o.encoder)} onChange={setEncoder} />
+      <QualitySlider value={crf} onChange={setCrf} />
       <p className="text-xs text-gray-500">{t('optimize.qualityHint', { min: CRF_MIN, max: CRF_MAX })}</p>
     </>
   )

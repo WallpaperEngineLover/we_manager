@@ -12,6 +12,7 @@ import { activeDayNight, dayNightItems, isNightAt } from '@shared/dayNight'
 import { getWallpaper } from './library.service'
 import { getFavoriteItemIds } from './steam.service'
 import { loginSessionToken } from '../utils/loginSession'
+import { wallpaperIsOnDisk } from '../utils/projectJson'
 import { desktopIsDark } from '../utils/desktopTheme'
 import { store } from './playlist-store'
 
@@ -125,11 +126,17 @@ export function known(id: string): boolean {
   return compatStatus(getWallpaper(id)?.compat) !== 'crashes'
 }
 
-export function anyPlayableIn(order: string[], inRotation: (id: string) => boolean): boolean {
-  return order.some((id) => getWallpaper(id) !== null && inRotation(id) && known(id))
+/** In the library and its files are there: a wallpaper on a drive that is not mounted keeps its entry */
+export function available(id: string): boolean {
+  const localPath = getWallpaper(id)?.localPath
+  return !!localPath && wallpaperIsOnDisk(localPath)
 }
 
-/** True when applyCurrent would not have skipped this item on purpose, so not showing it means the launch failed */
+export function anyPlayableIn(order: string[], inRotation: (id: string) => boolean): boolean {
+  return order.some((id) => inRotation(id) && known(id) && available(id))
+}
+
+/** True when applyCurrent would not have skipped this item for good, so not showing it means the launch failed or its drive is missing */
 export function wasPlayable(playlist: Playlist, order: string[], id: string): boolean {
   const inRotation = rotationFilter(playlist, order)
   return getWallpaper(id) !== null && inRotation(id) && (known(id) || !anyPlayableIn(order, inRotation))

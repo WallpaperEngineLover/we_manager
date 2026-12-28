@@ -1,11 +1,10 @@
-import type { Profile, ScheduleAction, ScreenAction, ScreenTarget } from '@shared/types'
+import type { Profile, ScheduleAction, ScreenAction, ScreenTarget, WallpaperMeta } from '@shared/types'
 import { countApplied, getWallpaper } from './library.service'
 import { getPlaylist } from './playlist.service'
-import { getSplitScreens } from './config.service'
+import { getDisplayMode, getSplitScreens } from './config.service'
 import {
   expandScreen,
   getDisplayTargets,
-  isShownOn,
   isSpanShown,
   showSpan,
   showSplitScreen,
@@ -14,7 +13,8 @@ import {
   SplitUnavailableError,
   stopDisplay
 } from './display.service'
-import { startPlaylist, stopPlaylist } from './playlist-player.service'
+import { available } from './playlist-order'
+import { returnToPlaylist, startPlaylist, stopPlaylist } from './playlist-player.service'
 import { getProfile } from './profile.service'
 import { t } from '../i18n'
 
@@ -38,12 +38,18 @@ async function whileStarting<T>(ids: string[], work: () => Promise<T>): Promise<
   }
 }
 
-async function runWallpaper(wallpaperId: string, screen: ScreenTarget): Promise<void> {
-  const wallpaper = getWallpaper(wallpaperId)
+function wallpaperToShow(id: string): WallpaperMeta {
+  const wallpaper = getWallpaper(id)
   if (!wallpaper) throw new Error(t('rules.wallpaperGone'))
-  for (const s of expandScreen(screen)) stopPlaylist(s)
-  await whileStarting([wallpaper.id], () => showWallpaper(wallpaper, screen, { dependencyPrompt: 'once' }))
-  if (isShownOn(wallpaper.id, screen)) countApplied(wallpaper.id)
+  if (!available(id)) throw new Error(t('rules.wallpaperMissing', { title: wallpaper.title }))
+  return wallpaper
+}
+
+async function runWallpaper(wallpaperId: string, screen: ScreenTarget): Promise<void> {
+  const wallpaper = wallpaperToShow(wallpaperId)
+  const beforeLaunch = (screens: ScreenTarget[]): void => { for (const s of screens) stopPlaylist(s) }
+  const shown = await whileStarting([wallpaper.id], () => showWallpaper(wallpaper, screen, { dependencyPrompt: 'once', beforeLaunch }))
+  if (shown) countApplied(wallpaper.id)
 }
 
 async function runSplit(wallpaperId: string, screen: ScreenTarget): Promise<void> {
@@ -59,8 +65,7 @@ async function runSplit(wallpaperId: string, screen: ScreenTarget): Promise<void
 }
 
 async function runSpan(wallpaperId: string, screens: string[], screen: ScreenTarget): Promise<void> {
-  const wallpaper = getWallpaper(wallpaperId)
-  if (!wallpaper) throw new Error(t('rules.wallpaperGone'))
+  const wallpaper = wallpaperToShow(wallpaperId)
   if (isSpanShown(wallpaper.id, screens)) return
   try {
     for (const s of screens) stopPlaylist(s)
@@ -81,6 +86,11 @@ export async function runScreenAction(action: ScreenAction, screen: ScreenTarget
     case 'span':
       return runSpan(action.wallpaperId, action.screens, screen)
     case 'playlist':
+      if (action.itemId) {
+        if (await returnToPlaylist(action.playlistId, screen, action.itemId, action.paused)) return
+        // the wallpaper a playlist stood on is still there when the playlist is not
+        if (action.paused) return runWallpaper(action.itemId, screen)
+      }
       if (!getPlaylist(action.playlistId)) throw new Error(t('rules.playlistGone'))
       startPlaylist(action.playlistId, screen)
       return
@@ -102,10 +112,21 @@ function profileEntries(profile: Profile, targets = getDisplayTargets()): [Scree
   return known.sort(([a], [b]) => Number(b === '*') - Number(a === '*'))
 }
 
+// false when what it needs is gone or on a drive that is not mounted. A split does without the slots it can't show
+function canRun(action: ScreenAction): boolean {
+  if (action.type === 'stop' || action.type === 'split') return true
+  if (action.type === 'playlist') return (getPlaylist(action.playlistId)?.items.length ?? 0) > 0
+  return available(action.wallpaperId)
+}
+
+// one wallpaper on all screens leaves nothing for a single one, the rule keeps its screen for the per-screen mode
+const ruleScreen = (screen: ScreenTarget): ScreenTarget => (getDisplayMode() === 'per-screen' ? screen : '*')
+
+/** The screens an action will change, none of those it can only fail on */
 export function actionScreens(action: ScheduleAction, screen: ScreenTarget, targets = getDisplayTargets()): ScreenTarget[] {
-  if (action.type !== 'profile') return expandScreen(screen, targets)
+  if (action.type !== 'profile') return canRun(action) ? expandScreen(ruleScreen(screen), targets) : []
   const profile = getProfile(action.profileId)
-  return profile ? profileEntries(profile, targets).flatMap(([s]) => expandScreen(s, targets)) : []
+  return profile ? profileEntries(profile, targets).flatMap(([s, entry]) => (canRun(entry) ? expandScreen(s, targets) : [])) : []
 }
 
 export async function applyProfile(profileId: string): Promise<void> {
@@ -124,5 +145,5 @@ export async function applyProfile(profileId: string): Promise<void> {
 
 export async function runAction(action: ScheduleAction, screen: ScreenTarget): Promise<void> {
   if (action.type === 'profile') await applyProfile(action.profileId)
-  else await runScreenAction(action, screen)
+  else await runScreenAction(action, ruleScreen(screen))
 }

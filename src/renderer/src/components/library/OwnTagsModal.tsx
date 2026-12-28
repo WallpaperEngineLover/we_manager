@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
 import { ipcMessage } from '@shared/ipcError'
 import type { WallpaperMeta } from '@shared/types'
-import { RATING_TAGS, genresOf } from '@shared/workshop-publish'
+import { genresOf, ratingTag } from '@shared/workshop-publish'
 import { WE_GENRES } from '../../constants/weFilters'
 import { createOpenable } from '../../hooks/createOpenable'
 import { useBusy } from '../../hooks/useBusy'
@@ -12,7 +12,7 @@ import { Field, RatingSelect } from '../common/FormFields'
 import ModalFrame from '../common/ModalFrame'
 import PrimaryButton from '../common/PrimaryButton'
 import { useToast } from '../common/Toast'
-import { hasTag } from './libraryFilters'
+import { hasTag } from '../../utils/tags'
 import { t, tagLabel } from '../../i18n'
 
 const { open: openOwnTags, useOpened } = createOpenable<WallpaperMeta[]>('we:own-tags')
@@ -29,7 +29,7 @@ function heldBy(wallpapers: WallpaperMeta[], tag: string): Held {
 function commonRating(wallpapers: WallpaperMeta[]): string {
   const [first] = wallpapers
   const same = wallpapers.every((w) => w.contentRating === first.contentRating)
-  return (same && RATING_TAGS.find((tag) => tag.toLowerCase() === first.contentRating)) || ''
+  return same ? ratingTag(first.contentRating) : ''
 }
 
 function allGenres(wallpapers: WallpaperMeta[]): string[] {
@@ -59,7 +59,7 @@ function OwnTagsModal({ wallpapers, onClose }: { wallpapers: WallpaperMeta[]; on
     } catch (err) {
       showToast(ipcMessage(err), { warning: true })
     }
-    for (const key of ['library', 'library-tags']) void queryClient.invalidateQueries({ queryKey: [key] })
+    void queryClient.invalidateQueries({ queryKey: ['library'] })
   }
 
   return (

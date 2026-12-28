@@ -6,5 +6,6 @@ export const SCALING_OPTIONS: { value: ScalingMode; label: MessageKey }[] = [
   { value: 'stretch', label: 'detail.scalingStretch' },
   { value: 'fill', label: 'detail.scalingFill' },
   { value: 'fit', label: 'detail.scalingFit' },
-  { value: 'center', label: 'detail.scalingCenter' }
+  { value: 'center', label: 'detail.scalingCenter' },
+  { value: 'free', label: 'detail.scalingFree' }
 ]

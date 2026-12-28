@@ -46,14 +46,12 @@ interface ReorderableProps {
   group: string
   id: string
   onMove: (fromId: string, toId: string, after: boolean) => void
-  axis?: 'y' | 'x'
   handle?: boolean
   disabled?: boolean
-  className?: string
   children: ReactNode
 }
 
-export function Reorderable({ group, id, onMove, axis = 'y', handle = false, disabled = false, className, children }: ReorderableProps) {
+export function Reorderable({ group, id, onMove, handle = false, disabled = false, children }: ReorderableProps) {
   const [armed, setArmed] = useState(false)
   const [edge, setEdge] = useState<'before' | 'after' | null>(null)
 
@@ -86,8 +84,7 @@ export function Reorderable({ group, id, onMove, axis = 'y', handle = false, dis
         if (!accepts()) return
         e.preventDefault()
         const rect = e.currentTarget.getBoundingClientRect()
-        const after = axis === 'y' ? e.clientY > rect.top + rect.height / 2 : e.clientX > rect.left + rect.width / 2
-        setEdge(after ? 'after' : 'before')
+        setEdge(e.clientY > rect.top + rect.height / 2 ? 'after' : 'before')
       }}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setEdge(null)
@@ -98,7 +95,7 @@ export function Reorderable({ group, id, onMove, axis = 'y', handle = false, dis
         onMove(dragging.id, id, edge === 'after')
         setEdge(null)
       }}
-      className={clsx('group/reorder relative', className)}
+      className="group/reorder relative"
     >
       {handle && !disabled && (
         <span
@@ -113,12 +110,7 @@ export function Reorderable({ group, id, onMove, axis = 'y', handle = false, dis
       {edge && (
         <span
           aria-hidden
-          className={clsx(
-            'pointer-events-none absolute z-10 rounded-full bg-accent-500',
-            axis === 'y'
-              ? clsx('inset-x-0 h-0.5', edge === 'before' ? '-top-px' : '-bottom-px')
-              : clsx('inset-y-0 w-0.5', edge === 'before' ? '-left-px' : '-right-px')
-          )}
+          className={clsx('pointer-events-none absolute inset-x-0 z-10 h-0.5 rounded-full bg-accent-500', edge === 'before' ? '-top-px' : '-bottom-px')}
         />
       )}
     </div>

@@ -76,6 +76,17 @@ describe('ensureMenuEntry', () => {
     fs.rmSync(root, { recursive: true })
   })
 
+  it('follows an AppImage that got another name', () => {
+    const { root, home, env } = dataDirs()
+    ensureMenuEntry(env, '/apps/WE-Manager-1.AppImage')
+    ensureMenuEntry(env, '/apps/WE-Manager-2.AppImage')
+    expect(fs.readFileSync(written(home), 'utf8')).toContain('Exec=/apps/WE-Manager-2.AppImage %U')
+    entry(home, 'we-manager.desktop', '/apps/by-hand.AppImage')
+    ensureMenuEntry(env, '/apps/WE-Manager-2.AppImage')
+    expect(fs.readFileSync(written(home), 'utf8')).toContain('Exec=/apps/by-hand.AppImage')
+    fs.rmSync(root, { recursive: true })
+  })
+
   it('takes its hidden entry away once a package brings one of the same name, and only its own', () => {
     const { root, home, system, env } = dataDirs()
     ensureMenuEntry(env, env.APPIMAGE)

@@ -1,13 +1,17 @@
 import type { QueryClient } from '@tanstack/react-query'
+import { ipcMessage } from '@shared/ipcError'
 import type { ExtraLibrary, WallpaperMeta } from '@shared/types'
 import { showBackupNotice, showSingleBackupNotice } from '../../hooks/useBackupNotice'
-import { transferSummary } from '../../utils/wallpaper'
+import { failedCount, transferSummary } from '../../utils/wallpaper'
+import { WARNING, type ShowToast } from './Toast'
 import { t } from '../../i18n'
 
 export interface MenuContext {
   queryClient: QueryClient
-  showToast: (message: string) => void
+  showToast: ShowToast
 }
+
+const warningIf = (failed: boolean) => (failed ? WARNING : undefined)
 
 export async function backupWallpapers(backupable: WallpaperMeta[], { queryClient, showToast }: MenuContext) {
   try {
@@ -18,7 +22,7 @@ export async function backupWallpapers(backupable: WallpaperMeta[], { queryClien
       showBackupNotice(await window.electronAPI.backup.selection(backupable.map((w) => w.id)))
     }
   } catch (err) {
-    showToast(t('backup.failed', { error: (err as Error).message }))
+    showToast(t('backup.failed', { error: ipcMessage(err) }), WARNING)
   }
   void queryClient.invalidateQueries({ queryKey: ['library'] })
 }
@@ -40,8 +44,8 @@ export async function removeBackups(backups: WallpaperMeta[], { queryClient, sho
   const result = await window.electronAPI.backup.remove(backups.map((w) => w.id))
   let summary = t('backup.removed', { count: result.removed })
   if (result.keptDirs.length > 0) summary += ' ' + t('backup.keptOutside', { count: result.keptDirs.length })
-  if (result.failed > 0) summary += ', ' + t('common.failedCount', { count: result.failed })
-  showToast(summary)
+  if (result.failed > 0) summary += ', ' + failedCount(result)
+  showToast(summary, warningIf(result.failed > 0))
   void queryClient.invalidateQueries({ queryKey: ['library'] })
   void queryClient.invalidateQueries({ queryKey: ['folders'] })
 }
@@ -67,9 +71,9 @@ export async function transferWallpapers(
       library.path,
       mode
     )
-    showToast(transferSummary(result, mode, library.name))
+    showToast(transferSummary(result, mode, library.name), warningIf(result.failed.length > 0))
   } catch (err) {
-    showToast(t(mode === 'copy' ? 'transfer.copyFailed' : 'transfer.moveFailed', { error: (err as Error).message }))
+    showToast(t(mode === 'copy' ? 'transfer.copyFailed' : 'transfer.moveFailed', { error: ipcMessage(err) }), WARNING)
   }
   void queryClient.invalidateQueries({ queryKey: ['library'] })
 }

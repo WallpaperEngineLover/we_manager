@@ -31,10 +31,8 @@ describe('plain settings', () => {
   it('stores and returns simple values', () => {
     config.setConfiguredWorkshopPath('/w')
     expect(config.getConfiguredWorkshopPath()).toBe('/w')
-    expect(config.isWorkshopPathConfigured()).toBe(true)
     config.setConfiguredBackupPath('/b')
     expect(config.getConfiguredBackupPath()).toBe('/b')
-    expect(config.isBackupPathConfigured()).toBe(true)
     config.setTrayEnabled(true)
     expect(config.getTrayEnabled()).toBe(true)
     config.setAutostart(true, true)

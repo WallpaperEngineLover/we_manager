@@ -7,12 +7,12 @@ import { LWE_RELEASE_REPO } from '@shared/constants'
 import type { LweInstallProgress, LwePrebuiltTarget } from '@shared/types'
 import { isCommandAvailable, detectDesktopEnv } from '../utils/platform'
 import { installCommand, PACKAGE_MANAGERS } from '../utils/packageManager'
-import { elevateCommand } from '../utils/elevate'
+import { ELEVATED_TIMEOUT_MS, runElevated } from '../utils/elevate'
 import { getLwePrebuiltDir } from '../utils/paths'
 import { isFlatpak } from '../utils/flatpak'
 import { downloadVerified, fetchLatestRelease, fetchReleaseByTag, isVersionTag, type GithubRelease } from '../utils/github'
 import { buildCleanBuildEnv } from './lwe-install'
-import { readPrebuiltRelease } from './lwe-binary'
+import { findLweBinary, readPrebuiltRelease } from './lwe-binary'
 import { resetLweDetection } from './lwe-features'
 import { isOstreeSystem, needsSyncDatabase, readOsRelease } from './lwe-deps'
 import { t } from '../i18n'
@@ -120,7 +120,9 @@ async function absentDebianPackages(entries: string[][]): Promise<string[]> {
 }
 
 function glibcVersion(): string | undefined {
-  const header = (process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined)?.header
+  // it would look up the host name of every open socket, and this runs once per listed release
+  const report = process.report && Object.assign(process.report, { excludeNetwork: true })
+  const header = (report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined)?.header
   return header?.glibcVersionRuntime
 }
 
@@ -198,10 +200,9 @@ async function installMissingLibraries(distro: PrebuiltDistro, missing: string[]
   if (isOstreeSystem()) {
     // --allow-inactive: a provider may already be in the base image
     await execFileAsync('rpm-ostree', ['install', '--idempotent', '--allow-inactive', ...bySoname],
-      { timeout: 1_200_000, maxBuffer: 10 * 1024 * 1024 })
+      { timeout: ELEVATED_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 })
     return true
   }
-  const elevate = elevateCommand()
   const system = readOsRelease().distro
   let command: string[] | undefined
   if (distro === 'ubuntu-26.04') {
@@ -220,7 +221,7 @@ async function installMissingLibraries(distro: PrebuiltDistro, missing: string[]
     command = installCommand(system, packages, { syncDatabase: needsSyncDatabase(system) })
   }
   if (!command) throw manualInstallError(missing)
-  await execFileAsync(elevate, command, { timeout: 600_000, maxBuffer: 10 * 1024 * 1024 })
+  await runElevated(command)
   return false
 }
 
@@ -233,6 +234,7 @@ export async function installLwePrebuilt(win: BrowserWindow, tag?: string): Prom
   const archive = `${installDir}.download.tar.gz`
   const staging = `${installDir}.new`
   const previous = `${installDir}.old`
+  let putBack = (): void => {}
 
   try {
     const target = getPrebuiltTarget()
@@ -271,13 +273,26 @@ export async function installLwePrebuilt(win: BrowserWindow, tag?: string): Prom
       await execFileAsync('tar', ['-xzf', archive, '-C', staging, '--strip-components=1'], { timeout: 300_000 })
       fs.writeFileSync(path.join(staging, '.release'), JSON.stringify({ tag: release.tag_name, asset: asset.name }))
 
+      const hadEngine = findLweBinary() !== undefined
+      fs.rmSync(previous, { recursive: true, force: true })
+      const replaces = fs.existsSync(installDir)
       // running engines keep their mapped files
-
-      fs.rmSync(previous, { recursive: true, force: true })
-      if (fs.existsSync(installDir)) fs.renameSync(installDir, previous)
+      if (replaces) fs.renameSync(installDir, previous)
+      // this folder wins over every other install: without its libraries it must not stand in front of a working engine
+      putBack = () => {
+        if (!hadEngine) return
+        fs.rmSync(installDir, { recursive: true, force: true })
+        if (replaces) fs.renameSync(previous, installDir)
+        resetLweDetection()
+      }
       fs.renameSync(staging, installDir)
-      fs.rmSync(previous, { recursive: true, force: true })
       fs.rmSync(archive, { force: true })
+    }
+
+    const finish = (message: string): void => {
+      fs.rmSync(previous, { recursive: true, force: true })
+      resetLweDetection()
+      send({ stage: 'done', message, percentage: 100 })
     }
 
     send({ stage: 'installing', message: t('lwe.checkingLibraries'), percentage: 85 })
@@ -289,12 +304,7 @@ export async function installLwePrebuilt(win: BrowserWindow, tag?: string): Prom
         percentage: 88
       })
       if (await installMissingLibraries(assetDistro, missing)) {
-        resetLweDetection()
-        send({
-          stage: 'done',
-          message: t('lwe.installedRebootNeeded', { tag: release.tag_name, libraries: missing.join(', ') }),
-          percentage: 100
-        })
+        finish(t('lwe.installedRebootNeeded', { tag: release.tag_name, libraries: missing.join(', ') }))
         return
       }
       missing = await findMissingLibraries(binary)
@@ -303,15 +313,11 @@ export async function installLwePrebuilt(win: BrowserWindow, tag?: string): Prom
       }
     }
 
-    resetLweDetection()
-    send({
-      stage: 'done',
-      message: upToDate
-        ? t('lwe.upToDate', { tag: release.tag_name })
-        : t('lwe.installedPrebuilt', { tag: release.tag_name, build: assetDistro === distro && target.label ? target.label : distroLabel('portable') }),
-      percentage: 100
-    })
+    finish(upToDate
+      ? t('lwe.upToDate', { tag: release.tag_name })
+      : t('lwe.installedPrebuilt', { tag: release.tag_name, build: assetDistro === distro && target.label ? target.label : distroLabel('portable') }))
   } catch (err) {
+    putBack()
     fs.rmSync(archive, { force: true })
     fs.rmSync(staging, { recursive: true, force: true })
     send({ stage: 'error', message: t('lwe.installFailed', { error: (err as Error).message }), percentage: 0 })

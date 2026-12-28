@@ -72,7 +72,9 @@ export function registerPlaylistHandlers(): void {
   ipcMain.handle(
     IpcChannels.PLAYLIST_UPDATE_SETTINGS,
     (_e, id: string, patch: Partial<PlaylistSettings>) => {
-      return edited(id, playlists.updatePlaylistSettings(id, patch))
+      const updated = edited(id, playlists.updatePlaylistSettings(id, patch))
+      if ('defaultVolume' in patch) player.playlistVolumeEdited(id)
+      return updated
     }
   )
 
@@ -94,7 +96,9 @@ export function registerPlaylistHandlers(): void {
   ipcMain.handle(
     IpcChannels.PLAYLIST_UPDATE_ITEM,
     (_e, id: string, wallpaperId: string, patch: PlaylistItemPatch) => {
-      return edited(id, playlists.updatePlaylistItem(id, wallpaperId, patch))
+      const updated = edited(id, playlists.updatePlaylistItem(id, wallpaperId, patch))
+      if ('volume' in patch) player.playlistVolumeEdited(id, wallpaperId)
+      return updated
     }
   )
 

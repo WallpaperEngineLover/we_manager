@@ -3,9 +3,10 @@ import { act, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { installElectronApi, type FakeElectronApi } from '../test-utils/electronApi'
 import { renderHookWithProviders } from '../test-utils/render'
-import { isSubscribedState, useSubscriptionQueue } from './useSubscriptionQueue'
+import { createSubscriptionQueue, isSubscribedState } from './useSubscriptionQueue'
 
 let fake: FakeElectronApi
+let useSubscriptionQueue: ReturnType<typeof createSubscriptionQueue>
 
 function stateOf(result: { current: ReturnType<typeof useSubscriptionQueue> }, id: string) {
   return result.current.entries.get(id)
@@ -20,6 +21,7 @@ describe('isSubscribedState', () => {
 
 describe('useSubscriptionQueue', () => {
   beforeEach(() => {
+    useSubscriptionQueue = createSubscriptionQueue()
     fake = installElectronApi({ steam: { subscribe: { locked: false, installed: false } } })
   })
 
@@ -97,6 +99,71 @@ describe('useSubscriptionQueue', () => {
     expect(fake.api.steam.subscribe).toHaveBeenCalledTimes(1)
     act(() => { result.current.clear(['1']) })
     expect(result.current.entries.has('1')).toBe(false)
+  })
+
+  it('does not bring back an item that is cleared while it subscribes or downloads', async () => {
+    const { result } = renderHookWithProviders(() => useSubscriptionQueue())
+    act(() => { result.current.enqueue(['1', '2']) })
+    await waitFor(() => { expect(stateOf(result, '1')?.state).toBe('downloading') })
+    act(() => { result.current.clear(['1']) })
+    act(() => { fake.emit('downloadProgress', { itemId: '1', status: 'error', percentage: 0 }) })
+    await waitFor(() => { expect(stateOf(result, '2')?.state).toBe('downloading') })
+    expect(result.current.entries.has('1')).toBe(false)
+
+    const answers: (() => void)[] = []
+    fake.api.steam.subscribe.mockImplementation(() => new Promise((r) => { answers.push(() => { r({ locked: false, installed: true }) }) }))
+    act(() => { result.current.enqueue(['3']) })
+    await waitFor(() => { expect(stateOf(result, '3')?.state).toBe('subscribing') })
+    act(() => { result.current.clear(['3']) })
+    act(() => { result.current.enqueue(['3']) })
+    await act(async () => { answers[0]() })
+    expect(stateOf(result, '3')?.state).toBe('subscribing')
+    await act(async () => { answers[1]() })
+    expect(stateOf(result, '3')?.state).toBe('done')
+  })
+
+  it('goes on while its view is closed, starts nothing twice and keeps what failed', async () => {
+    fake.api.steam.subscribe.mockImplementation(async (id: string) => {
+      if (id === '3') throw new Error('offline')
+      return { locked: false, installed: false }
+    })
+    const settled = vi.fn<() => void>()
+    const first = renderHookWithProviders(() => useSubscriptionQueue(settled))
+    act(() => { first.result.current.enqueue(['1', '2', '3', '3']) })
+    first.unmount()
+    await vi.waitFor(() => { expect(fake.api.steam.subscribe).toHaveBeenCalledTimes(3) })
+    const { result } = renderHookWithProviders(() => useSubscriptionQueue(settled))
+    act(() => { result.current.enqueue(['1', '2']) })
+    act(() => { fake.emit('downloadProgress', { itemId: '1', status: 'completed', percentage: 100 }) })
+    await waitFor(() => { expect(stateOf(result, '1')?.state).toBe('done') })
+    expect(stateOf(result, '2')?.state).toBe('downloading')
+    expect(stateOf(result, '3')?.state).toBe('subscribe-error')
+    expect(fake.api.steam.subscribe).toHaveBeenCalledTimes(3)
+    expect(fake.api.on.downloadProgress).toHaveBeenCalledTimes(1)
+  })
+
+  it('forgets an item unsubscribed in another view, but not one that is being subscribed again', async () => {
+    const { result } = renderHookWithProviders(() => useSubscriptionQueue())
+    act(() => { result.current.enqueue(['1', '2']) })
+    await waitFor(() => { expect(stateOf(result, '2')?.state).toBe('download-queued') })
+    act(() => { fake.emit('subscriptionChanged', { id: '1', subscribed: false }) })
+    act(() => { fake.emit('downloadProgress', { itemId: '1', status: 'error', percentage: 0 }) })
+    await waitFor(() => { expect(stateOf(result, '2')?.state).toBe('downloading') })
+    expect(result.current.entries.has('1')).toBe(false)
+    fake.api.steam.subscribe.mockImplementation(() => new Promise(() => undefined))
+    act(() => { result.current.enqueue(['1']) })
+    act(() => { fake.emit('subscriptionChanged', { id: '1', subscribed: false }) })
+    expect(stateOf(result, '1')?.state).toBe('subscribing')
+  })
+
+  it('takes over a download that worked out later', async () => {
+    const { result } = renderHookWithProviders(() => useSubscriptionQueue())
+    act(() => { result.current.enqueue(['1']) })
+    await waitFor(() => { expect(stateOf(result, '1')?.state).toBe('downloading') })
+    act(() => { fake.emit('downloadProgress', { itemId: '1', status: 'error', percentage: 0 }) })
+    await waitFor(() => { expect(stateOf(result, '1')?.state).toBe('download-error') })
+    act(() => { fake.emit('downloadProgress', { itemId: '1', status: 'completed', percentage: 100 }) })
+    expect(stateOf(result, '1')?.state).toBe('done')
   })
 
   it('waits on as long as the download reports progress', async () => {

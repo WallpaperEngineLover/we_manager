@@ -1,6 +1,7 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import type { WallpaperMeta } from '@shared/types'
+import { OPTIMIZE_TEMP } from '@shared/video-tools'
 import { getAllWallpapers, getDirSizeAsync, refreshVideoProbe, updateWallpaper } from './library.service'
 import { getWallpapersInUse } from './display.service'
 import { getVideoToolSettings } from './config.service'
@@ -9,10 +10,12 @@ import { readStrictJson } from '../utils/projectJson'
 import { forgetVideoProbe } from '../utils/video'
 import { t } from '../i18n'
 import { isInsideDir } from '../utils/contained'
+import { changedWithin } from './video-ffmpeg'
 import { OptimizeError, state } from './video-job-state'
 import { cancelOptimize } from './video-optimize'
 
-const LEFTOVER_TEMP = /^\..+\.optimizing\.[^.]+$/
+// the editor runs the same optimizer in a process of its own, and its result may wait a while for an answer
+const LEFTOVER_AGE_MS = 24 * 60 * 60 * 1000
 
 function isBeingOptimized(root: string): boolean {
   const inside = (file: string): boolean => isInsideDir(root, file)
@@ -25,9 +28,11 @@ export async function sweepOptimizeLeftovers(): Promise<void> {
     if (w.source === 'workshop' || w.type !== 'video' || !w.localPath || !w.file) continue
     const dir = path.dirname(path.resolve(w.localPath, w.file))
     const names = await fs.promises.readdir(dir).catch(() => [] as string[])
-    for (const name of names.filter((n) => LEFTOVER_TEMP.test(n))) {
+    for (const name of names.filter((n) => OPTIMIZE_TEMP.test(n))) {
       if (isBeingOptimized(path.resolve(w.localPath))) break
-      await fs.promises.rm(path.join(dir, name), { force: true }).catch(() => undefined)
+      const file = path.join(dir, name)
+      if (await changedWithin(file, LEFTOVER_AGE_MS)) continue
+      await fs.promises.rm(file, { force: true }).catch(() => undefined)
     }
   }
 }

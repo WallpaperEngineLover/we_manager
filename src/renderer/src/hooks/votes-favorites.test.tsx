@@ -44,6 +44,13 @@ describe('useVoteAction', () => {
     expect(messages.at(-1)).toBe('offline')
   })
 
+  it('shows a failed vote as a warning', async () => {
+    fake = installElectronApi({ steam: { vote: () => { throw new Error('offline') } } })
+    const { result } = renderHookWithProviders(() => useVoteAction())
+    await act(async () => { await result.current.vote('1', true) })
+    expect(document.querySelector('.bg-amber-600\\/90')?.textContent).toContain('offline')
+  })
+
   it('ignores a second vote while one is pending', async () => {
     let release!: (v: { ok: boolean }) => void
     fake = installElectronApi({ steam: { vote: () => new Promise((r) => { release = r }) } })

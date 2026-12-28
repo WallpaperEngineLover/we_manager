@@ -185,6 +185,21 @@ describe('a Steam call that reports progress (an upload)', () => {
     expect(host.kill).not.toHaveBeenCalled()
   })
 
+  it('survives another call that never answers, and the host goes once the upload is through', async () => {
+    const { host, id, done } = await startUpload(() => {})
+    const hung = steam.getLocalAccountId().then(() => new Error('answered'), (err: Error) => err)
+    await untilRequest(host, 'localplayer.getSteamId')
+    for (let i = 0; i < 2; i++) {
+      await vi.advanceTimersByTimeAsync(40_000)
+      host.report(id, { status: 3, progress: 1n, total: 5n })
+    }
+    expect((await hung).message).toMatch(/timed out/)
+    expect(host.kill).not.toHaveBeenCalled()
+    host.answer(id, { itemId: 9n, needsToAcceptAgreement: false })
+    await done
+    expect(host.kill).toHaveBeenCalledTimes(1)
+  })
+
   it('gives up and drops the host when it stops reporting', async () => {
     const { host, done } = await startUpload(() => {})
     const failure = done.then(() => new Error('answered'), (err: Error) => err)

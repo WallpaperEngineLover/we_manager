@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { BackupProgressEvent } from '@shared/types'
-import { useToast } from '../common/Toast'
+import { WARNING, useToast } from '../common/Toast'
 import { progressVerb } from '../../utils/wallpaper'
 import { t } from '../../i18n'
 
@@ -24,7 +24,7 @@ export function useBackupProgress(taskRunning: boolean) {
       })
       if (progress.status === 'error') {
         const key = progress.action === 'copy' ? 'transfer.copyFailed' : progress.action === 'move' ? 'transfer.moveFailed' : 'backup.failed'
-        showToast(t(key, { error: progress.message ?? t('backup.verificationError') }))
+        showToast(t(key, { error: progress.message ?? t('backup.verificationError') }), WARNING)
       }
     })
   }, [showToast])

@@ -7,8 +7,9 @@ import { getRunningInstances, type RunningInstance } from './lwe-instances'
 import { getAssignments, isSplitActive, getSpanGroups } from './wallpaper-state.service'
 import { planRestore, restorableSpans, restoreSuperseded, trySplit, type RestoreInput } from './restore-plan'
 import { screenUseCount } from './display-claims'
-import { getDisplayTargets, showSplitScreen, showSpan, showWallpaper, showableSplitSlots, SpanUnavailableError, wallpaperIsOnDisk } from './display.service'
+import { getDisplayTargets, showSplitScreen, showSpan, showWallpaper, showableSplitSlots, SpanUnavailableError } from './display.service'
 import { hooks } from './display-state'
+import { wallpaperIsOnDisk } from '../utils/projectJson'
 
 const SPLIT_RETRY_MS = 3000
 
@@ -33,7 +34,7 @@ function splitTry(screen: ScreenTarget) {
   })
 }
 
-export function showRestored(wallpaper: WallpaperMeta, screen: ScreenTarget): Promise<string> {
+export function showRestored(wallpaper: WallpaperMeta, screen: ScreenTarget): Promise<boolean> {
   return showWallpaper(wallpaper, screen, { dependencyPrompt: 'never', volume: hooks.volumeSource?.(screen, wallpaper.id) })
 }
 
@@ -56,9 +57,12 @@ async function retrySplit(
   await showRestored(wallpaper, screen)
 }
 
-export async function restoreAssignedWallpapers(skipScreens: ReadonlySet<ScreenTarget> = new Set()): Promise<void> {
+export async function restoreAssignedWallpapers(
+  skipScreens: ReadonlySet<ScreenTarget> = new Set(),
+  targets: readonly ScreenTarget[] = getDisplayTargets()
+): Promise<void> {
   if (restoreCancelled || !getLweStatus().installed) return
-  await restoreScreens(++restoreRun, skipScreens, undefined, 0)
+  await restoreScreens(++restoreRun, skipScreens, undefined, 0, { useAtStart: new Map(), targets: new Set(targets) })
 }
 
 const RESTORE_RETRIES = 5

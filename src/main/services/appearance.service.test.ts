@@ -41,6 +41,13 @@ afterEach(() => {
 })
 
 describe('prepareAppearance', () => {
+  it('does not take the hint Electron no longer reads for X11', () => {
+    process.env.ELECTRON_OZONE_PLATFORM_HINT = 'x11'
+    h.appearance = look({ windowOpacity: 80, blur: true })
+    svc.prepareAppearance()
+    expect(h.relaunch).toHaveBeenCalled()
+  })
+
   it('relaunches on X11 when KDE on Wayland needs blur', () => {
     h.appearance = look({ windowOpacity: 80, blur: true })
     svc.prepareAppearance()

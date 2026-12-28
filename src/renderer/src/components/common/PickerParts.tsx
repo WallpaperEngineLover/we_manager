@@ -1,6 +1,7 @@
-import type { ComponentType, ReactNode } from 'react'
+import { memo, useState, type ComponentType, type ReactNode } from 'react'
 import { Check, Search } from 'lucide-react'
 import type { WallpaperMeta } from '@shared/types'
+import { useStableCallback } from '../../hooks/useStableCallback'
 import { getPreviewSrc } from '../../utils/preview'
 import { PopupFrame } from './ModalFrame'
 import PreviewImage from './PreviewImage'
@@ -30,9 +31,12 @@ export function PickerSearch({ value, onChange }: { value: string; onChange: (va
   )
 }
 
-export function PickerGrid({ loading, empty, children }: { loading: boolean; empty: boolean; children: ReactNode }) {
+function PickerGrid({ loading, empty, onNearEnd, children }: { loading: boolean; empty: boolean; onNearEnd: () => void; children: ReactNode }) {
   return (
-    <div className="flex-1 overflow-y-auto p-3">
+    <div
+      className="flex-1 overflow-y-auto p-3"
+      onScroll={({ currentTarget: { scrollHeight, scrollTop, clientHeight } }) => { if (scrollHeight - scrollTop < clientHeight * 3) onNearEnd() }}
+    >
       {loading && <p className="p-4 text-center text-xs text-gray-500">{t('common.loading')}</p>}
       {!loading && empty && <p className="p-4 text-center text-xs text-gray-500">{t('picker.empty')}</p>}
       <div className="grid grid-cols-3 gap-2">{children}</div>
@@ -40,21 +44,18 @@ export function PickerGrid({ loading, empty, children }: { loading: boolean; emp
   )
 }
 
-export function PickerCard({
-  wallpaper,
-  selected,
-  onClick,
-  label
-}: {
+interface PickerCardProps {
   wallpaper: WallpaperMeta
   selected: boolean
-  onClick: () => void
-  label: ReactNode
-}) {
+  onPick: (wallpaper: WallpaperMeta) => void
+  LeadingIcon?: ComponentType<{ wallpaper: WallpaperMeta }>
+}
+
+const PickerCard = memo(function PickerCard({ wallpaper, selected, onPick, LeadingIcon }: PickerCardProps) {
   const previewSrc = getPreviewSrc(wallpaper)
   return (
     <button
-      onClick={onClick}
+      onClick={() => { onPick(wallpaper) }}
       data-preview-hover=""
       className={`group relative overflow-hidden rounded-xl bg-card text-left transition-all ${
         selected ? 'ring-2 ring-accent-500' : 'hover:ring-1 hover:ring-accent-500/50'
@@ -68,12 +69,18 @@ export function PickerCard({
         )}
       </div>
       <div className="flex items-center justify-between gap-1 p-2">
-        {label}
+        <span className="flex min-w-0 items-center gap-1 text-xs text-gray-300" title={wallpaper.title}>
+          {LeadingIcon && <LeadingIcon wallpaper={wallpaper} />}
+          <span className="truncate">{wallpaper.title}</span>
+        </span>
         {selected && <Check size={12} className="shrink-0 text-accent-400" />}
       </div>
     </button>
   )
-}
+})
+
+// a library can have thousands, and every card is an image
+const PORTION = 150
 
 export function PickerWallpapers({
   wallpapers,
@@ -88,20 +95,18 @@ export function PickerWallpapers({
   onPick: (wallpaper: WallpaperMeta) => void
   LeadingIcon?: ComponentType<{ wallpaper: WallpaperMeta }>
 }) {
+  // the whole library is in here, a click must only draw the cards it changed
+  const pick = useStableCallback(onPick)
+  const [count, setCount] = useState(PORTION)
   return (
-    <PickerGrid loading={loading} empty={wallpapers.length === 0}>
-      {wallpapers.map((w) => (
+    <PickerGrid loading={loading} empty={wallpapers.length === 0} onNearEnd={() => { if (count < wallpapers.length) setCount(count + PORTION) }}>
+      {wallpapers.slice(0, count).map((w) => (
         <PickerCard
           key={w.id}
           wallpaper={w}
           selected={isSelected(w)}
-          onClick={() => { onPick(w) }}
-          label={
-            <span className="flex min-w-0 items-center gap-1 text-xs text-gray-300" title={w.title}>
-              {LeadingIcon && <LeadingIcon wallpaper={w} />}
-              <span className="truncate">{w.title}</span>
-            </span>
-          }
+          onPick={pick}
+          LeadingIcon={LeadingIcon}
         />
       ))}
     </PickerGrid>

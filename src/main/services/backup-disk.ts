@@ -2,6 +2,7 @@ import { spawn } from 'child_process'
 import * as crypto from 'crypto'
 import * as fs from 'fs'
 import * as path from 'path'
+import { OPTIMIZE_TEMP } from '@shared/video-tools'
 import { listFilesWithSizes, type FileWithSize } from '../utils/fsutil'
 
 export function hashFile(filePath: string): Promise<string> {
@@ -14,8 +15,9 @@ export function hashFile(filePath: string): Promise<string> {
   })
 }
 
-export function walkFiles(dirPath: string): Promise<FileWithSize[]> {
-  return listFilesWithSizes(dirPath, { skipShaderCache: true })
+export async function walkFiles(dirPath: string): Promise<FileWithSize[]> {
+  const files = await listFilesWithSizes(dirPath, { skipShaderCache: true })
+  return files.filter(({ relPath }) => !OPTIMIZE_TEMP.test(relPath))
 }
 
 export async function walkDirs(dirPath: string): Promise<string[]> {
@@ -24,6 +26,16 @@ export async function walkDirs(dirPath: string): Promise<string[]> {
     entries.filter((e) => e.isDirectory()).map((e) => walkDirs(path.join(dirPath, e.name)))
   )
   return [dirPath, ...nested.flat()]
+}
+
+export async function findLink(dirPath: string): Promise<string | null> {
+  for (const entry of await fs.promises.readdir(dirPath, { withFileTypes: true })) {
+    const full = path.join(dirPath, entry.name)
+    if (entry.isSymbolicLink()) return full
+    const inside = entry.isDirectory() ? await findLink(full) : null
+    if (inside) return inside
+  }
+  return null
 }
 
 const SYNC_TIMEOUT_MS = 120_000

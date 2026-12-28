@@ -4,6 +4,7 @@ import { Plus } from 'lucide-react'
 import { activeDayNight } from '@shared/dayNight'
 import type { PlaylistMode, WallpaperMeta, PlaylistItemPatch } from '@shared/types'
 import PlaylistItemRow from './PlaylistItemRow'
+import { Reorderable } from '../common/Reorderable'
 import { FiltersToggle, ResetFiltersButton, SearchInput } from '../common/GridControls'
 import LibraryFilterPanel from '../library/LibraryFilterPanel'
 import { useWallpaperFilters } from '../library/useWallpaperFilters'
@@ -18,10 +19,7 @@ interface Props {
   isPlaying: boolean
   currentItemIds: Set<ReturnType<typeof usePlaybackStates>[number]['currentItemId']>
   onOpenPicker: () => void
-  onDragStart: (index: number) => void
-  onDragEnd: () => void
-  onDragOver: (index: number) => void
-  onDrop: () => Promise<void>
+  onMoveItem: (fromId: string, toId: string, after: boolean) => Promise<void>
   onPlayItem: (wallpaperId: string) => Promise<void>
   onRemoveItem: (wallpaperId: string) => Promise<void>
   onUpdateItem: (wallpaperId: string, patch: PlaylistItemPatch) => Promise<void>
@@ -36,10 +34,7 @@ export default function PlaylistItemsList({
   isPlaying,
   currentItemIds,
   onOpenPicker,
-  onDragStart: handleDragStart,
-  onDragEnd: handleDragEnd,
-  onDragOver: handleDragOver,
-  onDrop: handleDrop,
+  onMoveItem: handleMoveItem,
   onPlayItem: handlePlayItem,
   onRemoveItem: handleRemoveItem,
   onUpdateItem: handleUpdateItem,
@@ -96,29 +91,26 @@ export default function PlaylistItemsList({
           </div>
         )}
         {rows.map(({ item, index, earlierEnd, wallpaper }) => (
-          <PlaylistItemRow
-            key={item.wallpaperId}
-            item={item}
-            earlierEnd={earlierEnd}
-            isLast={index === activePlaylist.items.length - 1}
-            wallpaper={wallpaper}
-            index={index}
-            isPlaying={isPlaying}
-            isCurrent={currentItemIds.has(item.wallpaperId)}
-            onDragStart={handleDragStart}
-            onDragEnd={handleDragEnd}
-            onDragOver={handleDragOver}
-            onDrop={() => void handleDrop()}
-            onPlay={() => void handlePlayItem(item.wallpaperId)}
-            onRemove={() => void handleRemoveItem(item.wallpaperId)}
-            onUpdate={(patch) => void handleUpdateItem(item.wallpaperId, patch)}
-            onContextMenu={(e) => { openItemCtxMenu(e, item.wallpaperId) }}
-            onOpenDetail={() => { onOpenDetail(item.wallpaperId) }}
-            defaultDurationSec={activePlaylist.settings.defaultDurationSec}
-            mode={mode}
-            dayNight={!!activeDayNight(activePlaylist.settings)}
-            defaultVolume={activePlaylist.settings.defaultVolume}
-          />
+          <Reorderable key={item.wallpaperId} group="playlist-items" id={item.wallpaperId} onMove={(fromId, toId, after) => void handleMoveItem(fromId, toId, after)}>
+            <PlaylistItemRow
+              item={item}
+              earlierEnd={earlierEnd}
+              isLast={index === activePlaylist.items.length - 1}
+              wallpaper={wallpaper}
+              index={index}
+              isPlaying={isPlaying}
+              isCurrent={currentItemIds.has(item.wallpaperId)}
+              onPlay={() => void handlePlayItem(item.wallpaperId)}
+              onRemove={() => void handleRemoveItem(item.wallpaperId)}
+              onUpdate={(patch) => handleUpdateItem(item.wallpaperId, patch)}
+              onContextMenu={(e) => { openItemCtxMenu(e, item.wallpaperId) }}
+              onOpenDetail={() => { onOpenDetail(item.wallpaperId) }}
+              defaultDurationSec={activePlaylist.settings.defaultDurationSec}
+              mode={mode}
+              dayNight={!!activeDayNight(activePlaylist.settings)}
+              defaultVolume={activePlaylist.settings.defaultVolume}
+            />
+          </Reorderable>
         ))}
       </div>
       </div>

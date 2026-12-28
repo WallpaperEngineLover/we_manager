@@ -46,7 +46,7 @@ describe('loading', () => {
   })
 
   it('keeps the status when the probe fails, so the download button can show', async () => {
-    arrange({ probe: () => Promise.reject(new Error('ffmpeg is missing')), status: { encoders: [], ffmpeg: 'none' } })
+    arrange({ probe: () => Promise.reject(new Error("Error invoking remote method 'video:probe': Error: ffmpeg is missing")), status: { encoders: [], ffmpeg: 'none' } })
     const view = renderHookWithProviders(() => useOptimizeSession('7', () => undefined))
     await waitFor(() => { expect(view.result.current.phase).toBe('error') })
     expect(view.result.current.error).toBe('ffmpeg is missing')
@@ -64,9 +64,17 @@ describe('loading', () => {
     expect(view.result.current.downloading).toBe(false)
   })
 
+  it('keeps what was entered when ffmpeg is downloaded afterwards', async () => {
+    const { result } = await ready()
+    act(() => { result.current.form.setCutOn(true); result.current.form.setCutParts([{ start: '0:30', end: '1:00' }]) })
+    await act(async () => { await result.current.download() })
+    expect(result.current.phase).toBe('ready')
+    expect(result.current.form.cutParts).toEqual([{ start: '0:30', end: '1:00' }])
+  })
+
   it('shows the error of a failing download', async () => {
     const { result } = await ready()
-    fake.api.videoTools.download.mockRejectedValueOnce(new Error('offline'))
+    fake.api.videoTools.download.mockRejectedValueOnce(new Error("Error invoking remote method 'video:download': Error: offline"))
     await act(async () => { await result.current.download() })
     expect(result.current.error).toBe('offline')
   })
@@ -93,7 +101,7 @@ describe('running the job', () => {
 
   it('goes back to ready with the error when the job fails', async () => {
     const { result } = await ready()
-    fake.api.videoTools.start.mockRejectedValueOnce(new Error('disk full'))
+    fake.api.videoTools.start.mockRejectedValueOnce(new Error("Error invoking remote method 'video:start': Error: disk full"))
     await act(async () => { await result.current.runJob() })
     expect(result.current.phase).toBe('ready')
     expect(result.current.error).toBe('disk full')
@@ -154,7 +162,7 @@ describe('deciding about the result', () => {
 
   it('shows an error and stays open when finishing fails', async () => {
     const { result, onClose } = await reviewed()
-    fake.api.videoTools.finish.mockRejectedValueOnce(new Error('in use'))
+    fake.api.videoTools.finish.mockRejectedValueOnce(new Error("Error invoking remote method 'video:finish': Error: in use"))
     await act(async () => { await result.current.finish(true) })
     expect(result.current.error).toBe('in use')
     expect(result.current.finishing).toBe(false)

@@ -1,7 +1,7 @@
 import * as fs from 'fs'
 import { openCacheStore } from './safeStore'
-import { findWallpaperVideoFileAsync, getVideoProbe, forgetVideoProbe, type VideoProbe } from './video'
-import { forEachLimit } from './concurrency'
+import { findWallpaperVideoFile, getVideoProbe, forgetVideoProbe, type VideoProbe } from './video'
+import { delayedSave, forEachLimit } from './concurrency'
 import type { WallpaperMeta } from '@shared/types'
 
 interface Entry {
@@ -20,8 +20,6 @@ const MAX_PROBES = 4
 const store = openCacheStore<{ entries: Record<string, Entry> }>({ name: 'video-duration-cache', defaults: { entries: {} } })
 
 let entries: Record<string, Entry> | null = null
-let saveTimer: ReturnType<typeof setTimeout> | undefined
-let dirty = false
 // a failed probe can be a missing ffprobe or a sleeping disk, so it is only trusted for a while
 const UNREADABLE_RETRY_MS = 10 * 60 * 1000
 const unreadable = new Map<string, { signature: string; at: number }>()
@@ -33,22 +31,14 @@ function load(): Record<string, Entry> {
   return entries
 }
 
-function scheduleSave(): void {
-  dirty = true
-  saveTimer ??= setTimeout(flushDurationCache, 2000)
-}
-
-export function flushDurationCache(): void {
-  clearTimeout(saveTimer)
-  saveTimer = undefined
-  if (!entries || !dirty) return
-  dirty = false
+const { soon: scheduleSave, flush: flushDurationCache } = delayedSave(() => {
   try {
-    store.set('entries', entries)
+    store.set('entries', load())
   } catch (err) {
     console.warn('[Duration] Could not save the video length cache:', err)
   }
-}
+}, 2000)
+export { flushDurationCache }
 
 export function cachedDuration(id: string): number | undefined {
   return load()[id]?.duration
@@ -123,7 +113,7 @@ export function revalidateDuration(w: Probed, onlyKnown = false): Promise<boolea
 async function revalidate(w: Probed, onlyKnown: boolean): Promise<boolean> {
   const all = load()
   if (w.downloading || (onlyKnown && !(w.id in all))) return false
-  const video = w.type === 'video' && w.localPath ? await findWallpaperVideoFileAsync(w.localPath, w.file) : undefined
+  const video = w.type === 'video' && w.localPath ? await findWallpaperVideoFile(w.localPath, w.file) : undefined
   const stat = video ? await fs.promises.stat(video).catch(() => null) : null
   if (!video || !stat) return dropEntry(w.id)
 

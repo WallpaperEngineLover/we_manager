@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { installElectronApi, type FakeElectronApi } from '../../test-utils/electronApi'
 import { renderWithProviders } from '../../test-utils/render'
 import { t } from '../../i18n'
@@ -11,13 +11,12 @@ let fake: FakeElectronApi
 
 function arrange(config: Record<string, unknown> = {}, environment: Record<string, unknown> = { desktopEnv: 'sway', displayServer: 'wayland' }) {
   fake = installElectronApi({
-    config: { get: { engineFlags: {}, engineFlagPresets: [], ...environment, ...config } },
+    config: { get: { defaultFps: 30, engineFlags: {}, engineFlagPresets: [], ...environment, ...config } },
     lwe: { inputFiles: [{ screen: 'DP-1', path: '/run/input-DP-1.json' }] }
   })
 }
 
-const render = (onFps = vi.fn<(fps: number | null) => void>(), fps: number | null = 30) =>
-  renderWithProviders(<PerformanceSettings defaultFps={fps} onDefaultFpsChanged={onFps} />)
+const render = () => renderWithProviders(<PerformanceSettings />)
 
 beforeEach(() => {
   setShowAdvanced(true)
@@ -121,13 +120,11 @@ describe('presets', () => {
 
   it('applies a preset: flags first, then the fps', async () => {
     arrange({ engineFlagPresets: [preset] })
-    const onFps = vi.fn<(fps: number | null) => void>()
-    render(onFps)
+    render()
     const row = (await screen.findByText('Mine')).closest('div.flex')!
     fireEvent.click(within(row as HTMLElement).getByRole('button', { name: t('common.apply') }))
     await waitFor(() => { expect(fake.api.config.setDefaultFps).toHaveBeenCalledWith(24) })
     expect(fake.api.config.setEngineFlags).toHaveBeenCalledWith({ disableParticles: true })
-    expect(onFps).toHaveBeenCalledWith(24)
   })
 
   it('turns off what was not on when a preset of its own was saved', async () => {
@@ -149,8 +146,8 @@ describe('presets', () => {
   })
 
   it('creates a preset from the current flags and fps', async () => {
-    arrange({ engineFlags: { disableMouse: true } })
-    render(undefined, 45)
+    arrange({ engineFlags: { disableMouse: true }, defaultFps: 45 })
+    render()
     await waitFor(() => { expect(switchFor(t('flags.disableMouse.label')).getAttribute('aria-checked')).toBe('true') })
     fireEvent.change(screen.getByPlaceholderText(t('perf.newPreset')), { target: { value: '  Gaming ' } })
     fireEvent.click(screen.getByRole('button', { name: t('common.save') }))

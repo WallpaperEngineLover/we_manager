@@ -14,14 +14,15 @@ import { ipcMessage } from '@shared/ipcError'
 
 interface SetupScreenProps {
   defaultPath: string
-  onComplete: (path: string) => void
+  onComplete: () => void
 }
 
 export default function SetupScreen({ defaultPath, onComplete }: SetupScreenProps) {
   const [step, setStep] = useState<1 | 2>(1)
   const [selectedPath, setSelectedPath] = useState(defaultPath)
+  const [pathError, setPathError] = useState<string | null>(null)
   const [saving, runSaving] = useBusy()
-  const [importing, setImporting] = useState(false)
+  const [importing, runImport] = useBusy()
   const [importResult, setImportResult] = useState<string | null>(null)
   const [updateChecks, setUpdateChecks] = useState({ app: true, engine: true })
   const updateStatus = useUpdateStatus()
@@ -29,43 +30,46 @@ export default function SetupScreen({ defaultPath, onComplete }: SetupScreenProp
   const queryClient = useQueryClient()
   const weImport = useWeConfigImport()
 
+  function changePath(path: string) {
+    setPathError(null)
+    setSelectedPath(path)
+  }
+
   async function handleBrowse() {
     const picked = await window.electronAPI.config.pickFolder()
-    if (picked) setSelectedPath(picked)
+    if (picked) changePath(picked)
   }
 
   async function handleConfirmPath() {
     await runSaving(async () => {
-      await window.electronAPI.config.setWorkshopPath(selectedPath)
-      setStep(2)
+      setPathError(null)
+      try {
+        await window.electronAPI.config.setWorkshopPath(selectedPath)
+        setStep(2)
+      } catch (err) {
+        setPathError(ipcMessage(err))
+      }
     })
   }
 
-  async function handleImportConfig() {
-    setImporting(true)
+  const handleImportConfig = () => runImport(async () => {
     setImportResult(null)
     try {
       const result = await weImport.pickAndImport()
-      if (!result) return
-      setImportResult(t('setup.imported', { folders: result.folders, playlists: result.playlists }))
+      if (result) setImportResult(t('setup.imported', { folders: result.folders, playlists: result.playlists }))
     } catch (err) {
       setImportResult(t('setup.importFailed', { error: ipcMessage(err) }))
-    } finally {
-      setImporting(false)
     }
-  }
+  })
 
-  async function handleCreateFresh() {
-    setImporting(true)
+  const handleCreateFresh = () => runImport(async () => {
     try {
       await window.electronAPI.config.createFresh()
       setImportResult(t('setup.created'))
     } catch (err) {
-      setImportResult(t('setup.failed', { error: (err as Error).message }))
-    } finally {
-      setImporting(false)
+      setImportResult(t('setup.failed', { error: ipcMessage(err) }))
     }
-  }
+  })
 
   async function handleFinish() {
     const status = await window.electronAPI.updates.setChecks({
@@ -73,7 +77,7 @@ export default function SetupScreen({ defaultPath, onComplete }: SetupScreenProp
       engine: showEngineCheck && updateChecks.engine
     })
     queryClient.setQueryData(UPDATE_STATUS_KEY, status)
-    onComplete(selectedPath)
+    onComplete()
   }
 
   const platformHint =
@@ -109,8 +113,9 @@ export default function SetupScreen({ defaultPath, onComplete }: SetupScreenProp
               <label className="block text-xs font-medium uppercase tracking-wide text-gray-500">
                 {t('setup.workshopFolder')}
               </label>
-              <FolderInput value={selectedPath} onChange={setSelectedPath} onBrowse={() => void handleBrowse()} />
-              <InstallFolderWarning folder={selectedPath} onUse={setSelectedPath} />
+              <FolderInput value={selectedPath} onChange={changePath} onBrowse={() => void handleBrowse()} />
+              <InstallFolderWarning folder={selectedPath} onUse={changePath} />
+              {pathError && <p className="mt-2 text-xs text-red-400">{pathError}</p>}
               <p className="mt-1 text-xs text-gray-600">
                 {tn('setup.typically', { path: <span className="font-mono">{platformHint}</span> })}
               </p>

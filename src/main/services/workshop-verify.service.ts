@@ -10,6 +10,7 @@ import { exists } from '../utils/fsutil'
 import { getWorkshopPath } from '../utils/paths'
 import { presetDependency } from '../utils/projectJson'
 import { removeWallpaperDir, replaceWallpaperDir } from '../utils/workshopLockState'
+import type { WallpaperPatch } from './library-records'
 
 // the workshop folder is often on a HDD
 const VERIFY_CONCURRENCY = 4
@@ -167,7 +168,7 @@ export async function verifyItems(
 ): Promise<VerifyResult> {
   if (!steam.isSteamRunning()) throw new Error('Steam is not running')
   const { items, stale } = await verifiableItems(ids)
-  const patches: { id: string; patch: Partial<WallpaperMeta> }[] = stale.map((id) => ({
+  const patches: WallpaperPatch[] = stale.map((id) => ({
     id,
     patch: { verifyProblem: undefined }
   }))

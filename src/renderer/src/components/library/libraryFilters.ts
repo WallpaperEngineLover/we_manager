@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react'
 import type { LibraryFilters } from '@shared/types'
-import { WE_TYPES, migrateResolutionSelection } from '../../constants/weFilters'
+import { ALL_RESOLUTION_TAGS, migrateResolutionSelection } from '../../constants/weFilters'
 import { usePersistentState, useSessionState } from '../../hooks/usePersistentState'
 
 export interface LibraryFilterState extends Record<FlagKey, boolean> {
@@ -40,26 +40,7 @@ function loadFilters(stored: unknown): LibraryFilterState {
   return { ...DEFAULT_STATE, ...parsed, playingOnly: false, resolutions: migrateResolutionSelection(parsed.resolutions) }
 }
 
-export const TYPE_MAP: Record<string, string> = {
-  Scene: 'scene',
-  Video: 'video',
-  Web: 'web',
-  Application: 'application',
-  Image: 'image'
-}
-export const RATING_MAP: Record<string, string> = {
-  Everyone: 'everyone',
-  Questionable: 'questionable',
-  Mature: 'mature',
-  Uncategorized: 'uncategorized'
-}
-export const SOURCE_MAP: Record<string, string> = {
-  Workshop: 'workshop',
-  Backup: 'backup',
-  Local: 'local'
-}
-
- interface SortState {
+interface SortState {
   sortBy: LibraryFilters['sortBy']
   sortDir: 'asc' | 'desc'
 }
@@ -67,14 +48,8 @@ export const SOURCE_MAP: Record<string, string> = {
 const DEFAULT_SORT: SortState = { sortBy: 'updatedAt', sortDir: 'desc' }
 
 // the Workshop has no picture type, only the library does
-export const LIBRARY_TYPES = [...WE_TYPES, 'Image'].filter((tag) => tag in TYPE_MAP)
-export const SOURCES = Object.keys(SOURCE_MAP)
-
-// Steam hands tags back in the case they were made in ("Audio Responsive" before, "Audio responsive" now)
-export function hasTag(tags: string[], tag: string): boolean {
-  const lower = tag.toLowerCase()
-  return tags.some((candidate) => candidate.toLowerCase() === lower)
-}
+export const LIBRARY_TYPES = ['Scene', 'Video', 'Web', 'Application', 'Image']
+export const SOURCES = ['Workshop', 'Backup', 'Local']
 
 const STATUS_FLAG_KEYS = [
   'playingOnly',
@@ -90,6 +65,11 @@ const STATUS_FLAG_KEYS = [
 const FEATURE_FLAG_KEYS = ['hdrOnly', 'hrtfOnly', 'h264Only', 'h265Only'] as const
 
 export type FlagKey = (typeof STATUS_FLAG_KEYS)[number] | (typeof FEATURE_FLAG_KEYS)[number]
+
+/** every size ticked is no filter: own wallpapers have no resolution tag */
+export function resolutionsPicked({ resolutions }: LibraryFilterState): string[] {
+  return resolutions.length < ALL_RESOLUTION_TAGS.length ? resolutions : []
+}
 
 export function filterControls(filterState: LibraryFilterState, setFilterState: Dispatch<SetStateAction<LibraryFilterState>>) {
   function setFilter<K extends keyof LibraryFilterState>(key: K, value: LibraryFilterState[K]) {
@@ -107,7 +87,7 @@ export function filterControls(filterState: LibraryFilterState, setFilterState: 
     filterState.ageRatings.length +
     filterState.genres.length +
     filterState.showOnly.length +
-    filterState.resolutions.length +
+    resolutionsPicked(filterState).length +
     filterState.sources.length +
     flagCount +
     featureCount
@@ -122,7 +102,7 @@ export function useLibraryFilters() {
   const [sort, setSort] = usePersistentState('we-library-sort', DEFAULT_SORT)
   const [filterState, setFilterState] = usePersistentState('we-library-filters', DEFAULT_STATE, loadFilters)
 
-  const videoOnly = filterState.types.length === 1 && TYPE_MAP[filterState.types[0]] === 'video'
+  const videoOnly = filterState.types.length === 1 && filterState.types[0] === 'Video'
   const sortBy = sort.sortBy === 'duration' && !videoOnly ? DEFAULT_SORT.sortBy : sort.sortBy
 
   const filters: LibraryFilters = {
@@ -131,11 +111,11 @@ export function useLibraryFilters() {
     searchText: search || undefined,
     type:
       filterState.types.length === 1
-        ? (TYPE_MAP[filterState.types[0]] as LibraryFilters['type'])
+        ? (filterState.types[0].toLowerCase() as LibraryFilters['type'])
         : undefined,
     contentRating:
       filterState.ageRatings.length === 1
-        ? (RATING_MAP[filterState.ageRatings[0]] as LibraryFilters['contentRating'])
+        ? (filterState.ageRatings[0].toLowerCase() as LibraryFilters['contentRating'])
         : undefined
   }
 

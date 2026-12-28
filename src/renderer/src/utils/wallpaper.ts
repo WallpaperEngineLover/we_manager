@@ -1,5 +1,4 @@
 import type { TransferFailure, VerifyProblem, WallpaperMeta } from '@shared/types'
-import type { MessageKey } from '@shared/i18n'
 import { getPreviewSrc } from './preview'
 import { isWorkshopId } from './steam'
 import { t } from '../i18n'
@@ -27,18 +26,8 @@ export function isBackupOutdated(w: WallpaperMeta): boolean {
   return w.source === 'workshop' && !!w.backedUp && !!w.backupOutdated && !w.unavailable
 }
 
-const VERIFY_PROBLEM_LABELS: Record<VerifyProblem, MessageKey> = {
-  notInstalled: 'verify.problem.notInstalled',
-  needsUpdate: 'verify.problem.needsUpdate',
-  missingFolder: 'verify.problem.missingFolder',
-  brokenProject: 'verify.problem.brokenProject',
-  missingMainFile: 'verify.problem.missingMainFile',
-  missingData: 'verify.problem.missingData',
-  missingDependency: 'verify.problem.missingDependency'
-}
-
 export function verifyProblemLabel(problem: VerifyProblem): string {
-  return t(VERIFY_PROBLEM_LABELS[problem])
+  return t(`verify.problem.${problem}`)
 }
 
 // a running or failed download shows its own state instead
@@ -71,11 +60,15 @@ export async function resolveCreatorSteamId(w: WallpaperMeta): Promise<string | 
   }
 }
 
-export function backupSummary(result: { backedUp: number; alreadyBackedUp: number; failed: number; unsubscribed: number }): string {
+export function failedCount({ failed, reason }: { failed: number; reason?: string }): string {
+  return reason ? t('transfer.manyFailed', { count: failed, reason }) : t('common.failedCount', { count: failed })
+}
+
+export function backupSummary(result: { backedUp: number; alreadyBackedUp: number; failed: number; unsubscribed: number; reason?: string }): string {
   let summary = t('backup.backedUpCount', { count: result.backedUp })
   if (result.alreadyBackedUp > 0) summary += ', ' + t('backup.alreadyUpToDate', { count: result.alreadyBackedUp })
   if (result.unsubscribed > 0) summary += ' ' + t('backup.unsubscribedCount', { count: result.unsubscribed })
-  if (result.failed > 0) summary += ', ' + t('common.failedCount', { count: result.failed })
+  if (result.failed > 0) summary += ', ' + failedCount(result)
   return summary
 }
 

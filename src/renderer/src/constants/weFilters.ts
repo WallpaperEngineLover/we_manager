@@ -4,7 +4,8 @@ export {
   canonicalResolutionTag,
   resolutionsFromTags,
   setGroupSelected,
-  migrateResolutionSelection
+  migrateResolutionSelection,
+  savedResolutions
 } from '@shared/resolutions'
 
 export const WE_SHOW_ONLY: string[] = [

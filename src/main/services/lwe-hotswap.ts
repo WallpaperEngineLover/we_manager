@@ -23,7 +23,7 @@ import { engineFlagArgs } from '@shared/engineFlags'
 import { imageAdjustmentLines } from '@shared/imageAdjustments'
 import { formatVideoSegments } from '@shared/videoTrim'
 import { setTimeout as sleep } from 'timers/promises'
-import { ALL_SCREENS, type LweLaunchOptions } from './lwe-args'
+import { ALL_SCREENS, supportedScaling, type LweLaunchOptions } from './lwe-args'
 import { flagsForEngine, supports, supportsPowerHotswap } from './lwe-features'
 import {
   type LweInstance,
@@ -39,6 +39,13 @@ import {
 } from './lwe-instances'
 import { serialQueue } from '../utils/concurrency'
 
+// an engine for all screens keeps the ones it was started with, unchecking one under Settings has to restart it
+function uncheckedScreens({ screen }: LweLaunchOptions): { unchecked: string[] } | null {
+  if (screen !== undefined && screen !== ALL_SCREENS) return null
+  const unchecked = getDisabledScreens()
+  return getDisplayMode() === 'span' || unchecked.length > 0 ? { unchecked } : null
+}
+
 // what a hotswap can't change, a differing engine is restarted
 export function launchKey(options: LweLaunchOptions): string {
   const flags = flagsForEngine(options.engineFlags ?? {})
@@ -46,7 +53,7 @@ export function launchKey(options: LweLaunchOptions): string {
     // a hotswap would put its wallpaper into every slot
     split: options.split ?? null,
     // the screens themselves come from the compositor, which a key evaluated on every switch must not ask
-    span: options.span ?? (getDisplayMode() === 'span' && (options.screen === undefined || options.screen === ALL_SCREENS) ? { unchecked: getDisabledScreens() } : null),
+    span: options.span ?? uncheckedScreens(options),
     customArgs: options.customArgs?.trim() ?? '',
     disabledEffects: supports('effectHotswap') ? [] : (options.disabledEffects ?? []),
     enabledEffects: supports('effectHotswap') ? [] : (options.enabledEffects ?? []),
@@ -137,7 +144,7 @@ const LINE_RULES: LineRule[] = [
   setting('fps', (v) => `fps=${v}`),
   // on/off keeps engines without the disabled mode working
   setting('xray', (v) => `xray=${v === 'full' ? 'on' : v === 'normal' ? 'off' : v}`),
-  setting('scaling', (v) => `scaling=${v}`),
+  setting('scaling', (v) => `scaling=${supportedScaling(v)}`),
   setting('zoom', (v) => `zoom=${v}`),
   (o) => (o.offsetX !== undefined || o.offsetY !== undefined ? `offset=${o.offsetX ?? 0},${o.offsetY ?? 0}` : undefined),
   (o) => (o.alignment !== undefined && supports('alignment') ? `alignment=${alignmentValue(o.alignment)}` : undefined),
@@ -323,8 +330,8 @@ export async function hotswapLweSettings(
   const delivered = await Promise.all(
     targets.map(async (inst) => {
       // a split screen's engine runs its first slot's wallpaper, settings for it go only there; the limit is shared by
-      // all slots and stays the default one
-      const own = inst.split ? lines.filter((line) => !line.startsWith('fps=')) : lines
+      // all slots and stays the default one, whatever that wallpaper's own is
+      const own = inst.split && !target.screens ? lines.filter((line) => !line.startsWith('fps=')) : lines
       if (own.length === 0) return false
       const request = forFirstSlot(inst, own)
       if (!(await signalInstance(inst, request.map(keyOf).join(), () => request))) return false

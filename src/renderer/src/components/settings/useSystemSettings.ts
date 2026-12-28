@@ -1,43 +1,37 @@
-import { useState } from 'react'
-import type { AppConfigSnapshot as AppConfig } from '@shared/types'
-import { useBoolSetting } from '../../hooks/useBoolSetting'
+import { useQueryClient } from '@tanstack/react-query'
+import type { AppConfigSnapshot } from '@shared/types'
+import { ipcMessage } from '@shared/ipcError'
+import { WARNING, useToast } from '../common/Toast'
+import { saveConfig, useConfig } from '../../hooks/queries'
+import { useConfigToggle } from '../../hooks/useConfigToggle'
+
+type Autostart = Pick<AppConfigSnapshot, 'autostartEnabled' | 'autostartMinimized' | 'autostartPlaylistId'>
+
+const NO_AUTOSTART: Autostart = { autostartEnabled: false, autostartMinimized: false, autostartPlaylistId: null }
 
 export function useSystemSettings() {
-  const tray = useBoolSetting((value) => window.electronAPI.config.setTrayEnabled(value))
-  const [autostartSupported, setAutostartSupported] = useState(false)
-  const [autostartCompositorLine, setAutostartCompositorLine] = useState<string | null>(null)
-  const [autostartEnabled, setAutostartEnabledState] = useState(false)
-  const [autostartMinimized, setAutostartMinimized] = useState(false)
-  const [autostartPlaylistId, setAutostartPlaylistId] = useState<string | null>(null)
+  const queryClient = useQueryClient()
+  const { showToast } = useToast()
+  const config = useConfig()
+  const tray = useConfigToggle('trayEnabled', (value) => window.electronAPI.config.setTrayEnabled(value))
+  const { autostartEnabled, autostartMinimized, autostartPlaylistId } = config ?? NO_AUTOSTART
 
-  function applyConfig(cfg: AppConfig) {
-    tray.set(cfg.trayEnabled)
-    setAutostartSupported(cfg.autostartSupported)
-    setAutostartCompositorLine(cfg.autostartCompositorLine)
-    setAutostartEnabledState(cfg.autostartEnabled)
-    setAutostartMinimized(cfg.autostartMinimized)
-    setAutostartPlaylistId(cfg.autostartPlaylistId)
-  }
-
-  async function saveAutostart(patch: {
-    enabled?: boolean
-    minimized?: boolean
-    playlistId?: string | null
-  }) {
-    const enabled = patch.enabled ?? autostartEnabled
-    const minimized = patch.minimized ?? autostartMinimized
-    const playlistId = 'playlistId' in patch ? patch.playlistId! : autostartPlaylistId
-    setAutostartEnabledState(enabled)
-    setAutostartMinimized(minimized)
-    setAutostartPlaylistId(playlistId)
-    await window.electronAPI.config.setAutostart(enabled, minimized, playlistId)
+  async function saveAutostart(patch: Partial<Autostart>) {
+    const { autostartEnabled: enabled, autostartMinimized: minimized, autostartPlaylistId: playlistId } = {
+      ...(queryClient.getQueryData<AppConfigSnapshot>(['config']) ?? NO_AUTOSTART),
+      ...patch
+    }
+    try {
+      await saveConfig(queryClient, patch, () => window.electronAPI.config.setAutostart(enabled, minimized, playlistId))
+    } catch (err) {
+      showToast(ipcMessage(err), WARNING)
+    }
   }
 
   return {
-    applyConfig,
     tray,
-    autostartSupported,
-    autostartCompositorLine,
+    autostartSupported: config?.autostartSupported ?? false,
+    autostartCompositorLine: config?.autostartCompositorLine ?? null,
     autostartEnabled,
     autostartMinimized,
     autostartPlaylistId,

@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useToast } from '../components/common/Toast'
+import { ipcMessage } from '@shared/ipcError'
+import { WARNING, useToast } from '../components/common/Toast'
 import { useSteamBatch, useSteamIds } from './useSteamIds'
 
 export const VOTED_IDS_KEY = ['steam-voted-ids']
@@ -34,7 +35,7 @@ export function useVoteAction(onError?: (message: string) => void) {
   const { showToast } = useToast()
   const recordVotes = useRecordVotes()
   const [pending, setPending] = useState<'like' | 'dislike' | null>(null)
-  const report = onError ?? showToast
+  const report = onError ?? ((message: string) => { showToast(message, WARNING) })
 
   async function vote(id: string, up: boolean): Promise<boolean> {
     if (pending) return false
@@ -44,7 +45,7 @@ export function useVoteAction(onError?: (message: string) => void) {
       recordVotes([id], up)
       return true
     } catch (err) {
-      report((err as Error).message)
+      report(ipcMessage(err))
       return false
     } finally {
       setPending(null)

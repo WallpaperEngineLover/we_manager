@@ -2,12 +2,12 @@ import * as fs from 'fs'
 import * as path from 'path'
 import type { WallpaperMeta } from '@shared/types'
 import { forEachLimit } from '../utils/concurrency'
-import { exists, isDir } from '../utils/fsutil'
-import { containedPath } from '../utils/contained'
+import { exists, findIgnoringCase, isDir, isGone, looksUnmounted, samePlace } from '../utils/fsutil'
 import { readProjectJson } from '../utils/projectJson'
 import { walkFiles } from './backup-disk'
 import {
   findBackupProblem,
+  hasBackupFiles,
   previewInBackup,
   recoverInterruptedCopies,
   resolveBackupDir,
@@ -15,20 +15,22 @@ import {
 } from './backup.service'
 import { getConfiguredBackupPath } from './config.service'
 import * as library from './library.service'
-import { normalizeRating, normalizeType } from './library.service'
+import { deriveRatingFromTags, normalizeRating, normalizeType, stricterRating } from './library.service'
+import type { WallpaperPatch } from './library-records'
 
 async function buildBackupMeta(id: string, localPath: string, existing?: WallpaperMeta): Promise<WallpaperMeta> {
   const [pj, files] = await Promise.all([readProjectJson(localPath), walkFiles(localPath)])
   const now = Date.now()
+  const fromProject = stricterRating(normalizeRating(pj?.contentrating), deriveRatingFromTags(pj?.tags ?? []))
   const { downloading: _d, downloadFailed: _df, ...kept } = existing ?? {}
   return {
     ...kept,
     id,
     title: pj?.title ?? existing?.title ?? `Wallpaper ${id}`,
     type: normalizeType(pj?.type, pj?.file),
-    contentRating: normalizeRating(pj?.contentrating),
+    contentRating: stricterRating(fromProject, existing?.contentRating),
     description: pj?.description ?? existing?.description,
-    previewLocal: containedPath(localPath, pj?.preview),
+    previewLocal: await findIgnoringCase(localPath, pj?.preview),
     localPath,
     file: pj?.file,
     fileSize: files.reduce((sum, f) => sum + f.size, 0),
@@ -73,8 +75,8 @@ async function previewRepair(w: WallpaperMeta): Promise<Partial<WallpaperMeta> |
   return Object.keys(patch).length > 0 ? patch : null
 }
 
-async function previewRepairs(wallpapers: WallpaperMeta[]): Promise<{ id: string; patch: Partial<WallpaperMeta> }[]> {
-  const patches: { id: string; patch: Partial<WallpaperMeta> }[] = []
+async function previewRepairs(wallpapers: WallpaperMeta[]): Promise<WallpaperPatch[]> {
+  const patches: WallpaperPatch[] = []
   await forEachLimit(
     wallpapers.filter((w) => !w.downloading),
     SCAN_CONCURRENCY,
@@ -98,7 +100,7 @@ interface ScanResult {
 
 interface ScanChanges {
   upserts: WallpaperMeta[]
-  patches: { id: string; patch: Partial<WallpaperMeta> }[]
+  patches: WallpaperPatch[]
   deletes: string[]
 }
 
@@ -113,14 +115,20 @@ function cachedProblems(): ProblemOf {
   }
 }
 
+// with the workshop or a library folder set as the backup folder
+const isOwnFolderOf = async (w: WallpaperMeta, dir: string): Promise<boolean> =>
+  w.source !== 'backup' && !!w.localPath && (await samePlace(w.localPath, dir).catch(() => true))
+
 async function dropBrokenBackups(wallpapers: Map<string, WallpaperMeta>, problemOf: ProblemOf, changes: ScanChanges, result: ScanResult) {
   const referenced = [...wallpapers.values()].filter((w) => (w.source === 'backup' || w.backedUp) && !w.downloading)
   await forEachLimit(referenced, SCAN_CONCURRENCY, async (w) => {
     const dir = resolveBackupDir(w)
     // the drive holding it is not mounted
-    if (dir && !(await isDir(path.dirname(dir)))) return
-    const reason = dir ? await problemOf(dir) : 'no backup folder'
+    if (dir && (await looksUnmounted(path.dirname(dir)))) return
+    const reason = !dir ? 'no backup folder' : (await isOwnFolderOf(w, dir)) ? 'it is the wallpaper itself' : await problemOf(dir)
     if (!reason) return
+    // a file that is damaged or cannot be read right now costs an entry its settings
+    if (w.source === 'backup' && dir && !(await isGone(dir)) && !(await readProjectJson(dir)) && !(await isGone(path.join(dir, 'project.json')))) return
     console.warn(`[Backup] Dropping broken backup of ${w.id} at ${dir}: ${reason}`)
     if (w.source === 'backup') {
       changes.deletes.push(w.id)
@@ -142,7 +150,9 @@ function isCurrentBackupEntry(existing: WallpaperMeta | undefined, dir: string):
 
 async function takeInBackupFolder(id: string, dir: string, existing: WallpaperMeta | undefined, dropped: Set<string>, changes: ScanChanges, result: ScanResult) {
   if (existing?.source === 'workshop' || existing?.source === 'local') {
-    if ((existing.backedUp && !dropped.has(id)) || existing.downloading) {
+    // without files at its own place the backups were moved here
+    const isLinked = existing.backedUp && !dropped.has(id) && (await hasBackupFiles(resolveBackupDir(existing)))
+    if (isLinked || existing.downloading || (await isOwnFolderOf(existing, dir))) {
       result.skipped++
     } else {
       // outdated is still a backup
@@ -227,7 +237,7 @@ export async function checkOutdatedBackups(): Promise<boolean> {
   const candidates = library
     .getAllWallpapers()
     .filter((w) => w.source === 'workshop' && w.backedUp && !w.downloading && w.localPath)
-  const patches: { id: string; patch: Partial<WallpaperMeta> }[] = []
+  const patches: WallpaperPatch[] = []
 
   await forEachLimit(candidates, SCAN_CONCURRENCY, async (w) => {
     const dir = resolveBackupDir(w)

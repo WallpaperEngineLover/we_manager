@@ -1,5 +1,6 @@
 import * as fs from 'fs'
 import * as path from 'path'
+import { isWorkshopId } from './localLibrary'
 
 export interface TreeResult {
   changed: number
@@ -111,7 +112,7 @@ export async function findForeignEntry(root: string): Promise<string | null> {
   if (path.basename(real) === 'content' && path.basename(path.dirname(real)) === 'workshop') {
     return entries.find((e) => e.isDirectory())?.name ?? null
   }
-  const foreign = entries.find((e) => !e.name.startsWith('.') && !(/^\d+$/.test(e.name) && (e.isDirectory() || e.isSymbolicLink())))
+  const foreign = entries.find((e) => !e.name.startsWith('.') && !(isWorkshopId(e.name) && (e.isDirectory() || e.isSymbolicLink())))
   return foreign?.name ?? null
 }
 

@@ -24,7 +24,7 @@ export default function WorkshopResultsFooter({ results }: { results: WorkshopRe
         <div className="mt-4 flex items-center justify-between border-t border-fg/5 pt-3">
           <div className="flex items-center gap-2 text-xs text-gray-400">
             <span>{t('pagination.perPage')}</span>
-            <PageSizeSelect value={pageSize} onChange={results.setPageSize} className="rounded bg-card px-2 py-1 text-gray-300 outline-none" />
+            <PageSizeSelect value={pageSize} onChange={results.setPageSize} className="rounded bg-card px-2 py-1 text-gray-300 outline-none focus:ring-1 focus:ring-accent-500" />
           </div>
           <Pagination
             page={safePage}

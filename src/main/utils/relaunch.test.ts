@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { app, unref, spawn, runningAppImage } = vi.hoisted(() => {
   const unref = vi.fn<() => void>()
+  const on = vi.fn<(event: string, cb: (err: Error) => void) => void>()
   return {
     app: {
       relaunch: vi.fn<(options: { args: string[] }) => void>(),
@@ -11,7 +12,7 @@ const { app, unref, spawn, runningAppImage } = vi.hoisted(() => {
       releaseSingleInstanceLock: vi.fn<() => void>()
     },
     unref,
-    spawn: vi.fn<(cmd: string, args: string[], opts: object) => { unref: () => void }>(() => ({ unref })),
+    spawn: vi.fn<(cmd: string, args: string[], opts: object) => { unref: () => void; on: typeof on }>(() => ({ unref, on })),
     runningAppImage: vi.fn<() => string | undefined>()
   }
 })
@@ -50,7 +51,7 @@ describe('relaunchApp', () => {
 
   it('starts an AppImage itself, detached, in the folder it was started from', () => {
     runningAppImage.mockReturnValue('/home/u/WE.AppImage')
-    vi.stubEnv('OWD', '/home/u/start')
+    vi.stubEnv('OWD', os.tmpdir())
     vi.stubEnv('APPDIR', '/tmp/.mount_a')
     relaunchApp(['--minimized'])
     expect(app.relaunch).not.toHaveBeenCalled()
@@ -59,7 +60,7 @@ describe('relaunchApp', () => {
     expect(cmd).toBe('bash')
     expect(args.slice(0, 2)).toEqual(['--norc', '-c'])
     expect(args.slice(3)).toEqual(['/home/u/WE.AppImage', '--minimized'])
-    expect(opts).toMatchObject({ detached: true, stdio: 'ignore', cwd: '/home/u/start' })
+    expect(opts).toMatchObject({ detached: true, stdio: 'ignore', cwd: os.tmpdir() })
     expect(opts.env.APPDIR).toBeUndefined()
     expect(opts.env.OWD).toBeUndefined()
     expect(unref).toHaveBeenCalledTimes(1)
@@ -68,9 +69,9 @@ describe('relaunchApp', () => {
     vi.unstubAllEnvs()
   })
 
-  it('falls back to the home folder without OWD', () => {
+  it.each(['', '/gone/since'])('falls back to the home folder without the folder it was started in (%s)', (owd) => {
     runningAppImage.mockReturnValue('/home/u/WE.AppImage')
-    vi.stubEnv('OWD', '')
+    vi.stubEnv('OWD', owd)
     relaunchApp([])
     expect((spawn.mock.calls[0] as unknown as [string, string[], { cwd: string }])[2].cwd).toBe(os.homedir())
     vi.unstubAllEnvs()

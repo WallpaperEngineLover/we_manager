@@ -8,14 +8,17 @@ import { showWallpaper } from './display.service'
 import { ALL_SCREENS } from './lwe-args'
 import { isAnimatedWallpaper, lweOptionsFor } from './wallpaper.service'
 import { prepareLweWallpaper } from './lwe-hotswap'
+import { EngineStartError } from './lwe-errors'
 import { playedMs } from './lwe-instances'
 import {
   anyPlayableIn,
+  available,
   buildOrder,
   clockIndex,
   clockIndexNow,
   clockMode,
   findItem,
+  fixedOrder,
   playlistNight,
   itemVolume,
   known,
@@ -45,6 +48,7 @@ function transitionOf({ settings }: Playlist): Pick<Playlist['settings'], 'trans
 }
 
 async function showItem(player: Player, playlist: Playlist, wallpaper: WallpaperMeta): Promise<boolean> {
+  player.engineBroken = false
   try {
     await showWallpaper(wallpaper, player.state.screen, {
       volume: itemVolume(playlist, findItem(playlist, wallpaper.id)),
@@ -54,6 +58,7 @@ async function showItem(player: Player, playlist: Playlist, wallpaper: Wallpaper
     return true
   } catch (err) {
     console.error('[PlaylistPlayer] Failed to apply wallpaper:', err)
+    player.engineBroken = err instanceof EngineStartError
     return false
   }
 }
@@ -64,14 +69,23 @@ function markShown(player: Player, wallpaper: WallpaperMeta): void {
   player.lastShown = wallpaper.id
 }
 
+// the order is drawn for a whole round, what was taken out of the playlist since is in there too
 function eligibleItems(playlist: Playlist, order: string[]): (id: string) => boolean {
-  const inRotation = rotationFilter(playlist, order)
-  const anyPlayable = anyPlayableIn(order, inRotation)
-  return (id) => inRotation(id) && (!anyPlayable || known(id))
+  const listed = new Set(playlist.items.map((item) => item.wallpaperId))
+  const left = order.filter((id) => listed.has(id))
+  const inRotation = rotationFilter(playlist, left)
+  const anyPlayable = anyPlayableIn(left, inRotation)
+  return (id) => listed.has(id) && inRotation(id) && (!anyPlayable || known(id))
+}
+
+export function showableItems(playlist: Playlist, order: string[]): (id: string) => boolean {
+  const eligible = eligibleItems(playlist, order)
+  return (id) => eligible(id) && available(id)
 }
 
 /**
- * Skips crashing items and non-favorites while something else is left. `picked` always plays.
+ * Skips crashing items and non-favorites while something else is left, and always what is on a missing drive. `picked`
+ * plays in spite of the first two.
  * `only` is an index to try on its own: when it fails nothing else is shown and the position stays
  */
 export async function applyCurrent(player: Player, playlist: Playlist, mine: number, { picked, only }: { picked?: string; only?: number } = {}): Promise<boolean> {
@@ -88,7 +102,7 @@ export async function applyCurrent(player: Player, playlist: Playlist, mine: num
     for (let tries = 0; tries < (only === undefined ? count : 1); tries++, state.currentIndex = (state.currentIndex + 1) % count) {
       if (stale()) return false
       const wallpaper = getWallpaper(state.order[state.currentIndex])
-      if (!wallpaper) continue
+      if (!wallpaper || !available(wallpaper.id)) continue
       if (wallpaper.id !== picked && !eligible(wallpaper.id)) continue
 
       player.showingId = wallpaper.id
@@ -96,6 +110,8 @@ export async function applyCurrent(player: Player, playlist: Playlist, mine: num
       const shown = await showItem(player, playlist, wallpaper)
       // stepping on after a failure would move the position of whatever overtook this apply
       if (stale()) return false
+      // the next item could not start it either
+      if (player.engineBroken) break
       if (!shown) continue
       // a launch that something newer overtook is not what the screen shows
       if (assignedId(state.screen) === wallpaper.id) {
@@ -141,6 +157,8 @@ function nextRound(player: Player, playlist: Playlist): string[] {
   const night = playlistNight(playlist)
   if (kept?.playlistId === playlist.id && kept.updatedAt === playlist.updatedAt && kept.night === night) return kept.order
   const order = buildOrder(playlist, night)
+  // what is up already would only start over
+  if (playlist.settings.randomize && !fixedOrder(playlist) && order[0] === player.lastShown) order.push(...order.splice(0, 1))
   player.nextOrder = { playlistId: playlist.id, updatedAt: playlist.updatedAt, night, order }
   return order
 }
@@ -150,13 +168,12 @@ function upcomingItemId(player: Player, playlist: Playlist): string | undefined 
   const { order, currentIndex } = player.state
   const last = currentIndex + 1 >= order.length
   const ahead = last ? nextRound(player, playlist) : order.slice(currentIndex + 1)
-  const eligible = eligibleItems(playlist, last ? ahead : order)
-  return ahead.find((id) => getWallpaper(id) !== null && eligible(id))
+  return ahead.find(showableItems(playlist, last ? ahead : order))
 }
 
 function prepareItem(wallpaperId: string, screens: ScreenTarget[], playlist: Playlist): void {
   const wallpaper = getWallpaper(wallpaperId)
-  if (!wallpaper?.localPath || !isAnimatedWallpaper(wallpaper)) return
+  if (!wallpaper?.localPath || !isAnimatedWallpaper(wallpaper) || !available(wallpaperId)) return
   prepareLweWallpaper(wallpaper.localPath, screens.includes(ALL_SCREENS) ? undefined : screens, () => lweOptionsFor(wallpaper, transitionOf(playlist)))
     .catch((error: unknown) => console.warn('[Playlist] could not prepare the next item:', error))
 }
@@ -237,15 +254,24 @@ async function followDayNight(player: Player, playlistId: string): Promise<void>
   watchDayNight(player, current)
 }
 
+function listUp(playlist: Playlist): string[] {
+  const night = playlistNight(playlist)
+  return (night === undefined ? playlist.items : dayNightItems(playlist.items, night)).map((item) => item.wallpaperId)
+}
+
 // Wallpaper Engine leaves a list of one item looping, loading it again would only restart it. The same goes for the only
 // one left to show, when the others crash or are no favorites
 function onlyItemUp(player: Player, playlist: Playlist, wallpaperId: string | undefined): boolean {
-  if (!owns(player) || player.lastShown !== wallpaperId) return false
-  const night = playlistNight(playlist)
-  const list = (night === undefined ? playlist.items : dayNightItems(playlist.items, night)).map((item) => item.wallpaperId)
+  if (!wallpaperId || !owns(player) || player.lastShown !== wallpaperId) return false
+  const list = listUp(playlist)
   const eligible = eligibleItems(playlist, list)
-  const left = list.filter((id) => getWallpaper(id) !== null && eligible(id))
-  return left.length === 1 && left[0] === wallpaperId
+  return eligible(wallpaperId) && !list.some((id) => id !== wallpaperId && eligible(id) && available(id))
+}
+
+/** False when going on after a crash could only launch the same wallpaper again, or others that are known to crash */
+export function otherItemLeft(playlist: Playlist, crashedId: string): boolean {
+  const list = listUp(playlist)
+  return anyPlayableIn(list.filter((id) => id !== crashedId), rotationFilter(playlist, list))
 }
 
 // an engine that ends without a crash (killed, or one of an earlier run) is reported to nobody, and no other item follows
@@ -287,8 +313,19 @@ function waitForVideoEnd(player: Player, wallpaperId: string, lengthMs: number):
   wait()
 }
 
-export function scheduleNext(player: Player, stale: Playlist): void {
+function durationOf(playlist: Playlist, wallpaperId: string | undefined): number {
+  return (wallpaperId ? findItem(playlist, wallpaperId)?.durationSec : undefined) ?? playlist.settings.defaultDurationSec
+}
+
+export function durationChanged({ armedSec, state }: Player, playlist: Playlist): boolean {
+  return armedSec !== null && armedSec !== durationOf(playlist, state.order[state.currentIndex])
+}
+
+const MISSING_RETRY_MS = 60_000
+
+export function scheduleNext(player: Player, stale: Playlist, atLeastSec = 1): void {
   clearTimer(player)
+  player.armedSec = null
   if (!player.state.isPlaying || isFollowingServer()) return
   const playlist = getPlaylist(stale.id) ?? stale
   player.scheduledMode = scheduleKind(playlist)
@@ -301,13 +338,18 @@ export function scheduleNext(player: Player, stale: Playlist): void {
     }, CLOCK_CHECK_MS)
     return
   }
+  // the drive they are all on may be mounted later than the login
+  if (player.engineBroken || (playlist.items.length > 0 && !playlist.items.some((item) => available(item.wallpaperId)))) {
+    player.timer = setTimeout(() => { void showCurrent(player, getPlaylist(playlist.id) ?? playlist) }, MISSING_RETRY_MS)
+    return
+  }
   // a logon playlist stays on its item until the next session
   if (playlist.settings.mode === 'logon' && playlist.items.length > 1) return
   if (playlist.items.length <= 1 && playlist.settings.mode && playlist.settings.mode !== 'timer') return
 
   const wallpaperId = player.state.order[player.state.currentIndex]
-  const item = wallpaperId ? findItem(playlist, wallpaperId) : undefined
-  const durationSec = Math.max(1, item?.durationSec ?? playlist.settings.defaultDurationSec)
+  const itemSec = durationOf(playlist, wallpaperId)
+  const durationSec = Math.max(atLeastSec, itemSec)
   if (onlyItemUp(player, playlist, wallpaperId)) {
     watchOnlyItem(player, playlist, durationSec)
     return
@@ -315,6 +357,7 @@ export function scheduleNext(player: Player, stale: Playlist): void {
   const token = player.scheduleToken
 
   const arm = (sec: number): void => {
+    player.armedSec = itemSec
     player.timer = setTimeout(() => {
       void advance(player)
     }, Math.min(sec * 1000, MAX_TIMER_MS))
@@ -419,7 +462,7 @@ export async function advance(player: Player): Promise<void> {
   }
 
   player.state.currentIndex++
-  if (player.state.currentIndex >= player.state.order.length) {
+  if (player.state.currentIndex >= player.state.order.length || !player.state.order.some((id) => findItem(playlist, id))) {
     player.state.order = nextRound(player, playlist)
     player.state.currentIndex = 0
     // this round is already the list that is up, the look at the clock must not start it again

@@ -29,7 +29,7 @@ vi.mock('../utils/safeStore', () => {
   return { openStore: open, openCacheStore: open }
 })
 vi.mock('../utils/paths', () => ({ getExtraLibraryRoots: () => [], getThumbnailsPath: () => '/tmp', getWorkshopPath: () => '/tmp' }))
-vi.mock('../utils/localLibrary', () => ({ findLocalWallpapers: () => [], localWallpaperId: () => '' }))
+vi.mock('../utils/localLibrary', () => ({ isWorkshopId: (id: string) => /^\d+$/.test(id), findLocalWallpapers: () => [], localWallpaperId: () => '' }))
 vi.mock('../utils/contained', () => ({ containedPath: () => null }))
 vi.mock('../utils/projectJson', () => ({ readProjectJsonSync: () => null }))
 vi.mock('../utils/shaderCache', () => ({ isShaderCache: () => false }))

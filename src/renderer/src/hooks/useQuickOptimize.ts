@@ -1,5 +1,6 @@
 import { createStore } from './externalStore'
 import type { QuickLine, QuickProgress, QuickTrim } from '@shared/video-tools'
+import { ipcMessage } from '@shared/ipcError'
 import { formatFileSize } from '../utils/format'
 import { t } from '../i18n'
 
@@ -53,7 +54,7 @@ export async function runQuickOptimize(ids: string[], onDone: () => void) {
       trim = answer === 'trim'
     }
   } catch (err) {
-    update({ lines: [], summary: null, error: (err as Error).message })
+    update({ lines: [], summary: null, error: ipcMessage(err) })
     return
   } finally {
     preparing = false
@@ -73,7 +74,7 @@ export async function runQuickOptimize(ids: string[], onDone: () => void) {
           : t('quick.done', { count: report.optimized, size: formatFileSize(report.savedBytes) ?? '' })
     update({ lines: report.lines, summary })
   } catch (err) {
-    update({ lines: [], summary: null, error: (err as Error).message })
+    update({ lines: [], summary: null, error: ipcMessage(err) })
   } finally {
     offQuick()
     offProgress()

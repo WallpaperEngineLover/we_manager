@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { ALL_RESOLUTION_TAGS } from '@shared/resolutions'
 import type { WallpaperMeta } from '@shared/types'
 import type { SteamSets } from './libraryMatch'
 
@@ -35,6 +36,16 @@ describe('filterWallpapers', () => {
     expect(ids({ hdrOnly: true, dislikedOnly: true })).toEqual([])
     expect(ids({ failedOnly: true })).toEqual(['3'])
     expect(ids({ playingOnly: true })).toEqual(['1'])
+  })
+
+  it('takes every resolution as no filter, for wallpapers without one', () => {
+    expect(ids({ resolutions: ALL_RESOLUTION_TAGS })).toEqual(['1', '2', '3'])
+    expect(ids({ resolutions: ['1920 x 1080'] })).toEqual([])
+  })
+
+  it('finds a tag in any spelling', () => {
+    const state = { ...DEFAULT_STATE, genres: ['Pixel art'] }
+    expect(filterWallpapers([wp('1', { tags: ['Pixel Art'] })], state, sets)).toHaveLength(1)
   })
 
   it('filters by codec', () => {

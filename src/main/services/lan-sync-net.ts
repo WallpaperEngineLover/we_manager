@@ -67,7 +67,8 @@ export function startLanServer(options: LanServerOptions): Promise<LanServer> {
     }
     if (message.type !== 'hello') return
     if (message.protocol !== LAN_SYNC_PROTOCOL) return refuse(peer, 'protocol')
-    if (message.secret !== options.secret) return refuse(peer, 'secret')
+    // one that asks for none takes a client that still sends another server's
+    if (options.secret && message.secret !== options.secret) return refuse(peer, 'secret')
     peer.authed = true
     clearTimeout(peer.helloTimer)
     write(peer.socket, {

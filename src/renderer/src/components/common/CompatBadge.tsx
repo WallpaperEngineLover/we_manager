@@ -11,10 +11,10 @@ const STATUS_ICONS: Record<Exclude<CompatStatus, 'ok'>, { icon: typeof OctagonX;
   unstable: { icon: TriangleAlert, className: 'text-orange-400' }
 }
 
-export function CompatStatusIcon({ status, size = 12 }: { status: CompatStatus; size?: number }) {
+export function CompatStatusIcon({ status }: { status: CompatStatus }) {
   if (status === 'ok') return null
   const { icon: Icon, className } = STATUS_ICONS[status]
-  return <Icon size={size} className={className} />
+  return <Icon size={12} className={className} />
 }
 
 export default function CompatBadge({ compat, className }: { compat?: WallpaperCompat; className?: string }) {

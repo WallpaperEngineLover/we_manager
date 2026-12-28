@@ -45,6 +45,13 @@ describe('featureTagsOf', () => {
     expect(featureTagsOf(project, plain, 'scene.json')).toEqual([])
   })
 
+  it('finds HDR behind user properties, by the value they start with', () => {
+    const project = (value: boolean) => ({ type: 'scene', general: { properties: { glow: { type: 'bool', value } } } })
+    const files = folder({ 'scene.json': scene({}, { bloom: { user: 'glow', value: true }, hdr: { user: 'gone', value: true } }) })
+    expect(featureTagsOf(project(true), files, 'scene.json')).toEqual(['Customizable', 'HDR'])
+    expect(featureTagsOf(project(false), files, 'scene.json')).toEqual(['Customizable'])
+  })
+
   it('adds User Shortcut for a used usershortcut property and a script that opens it', () => {
     const project = { type: 'scene', file: 'scene.json', general: { properties: { open: { type: 'usershortcut' } } } }
     const withScript = scene({

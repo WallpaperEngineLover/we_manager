@@ -1,7 +1,9 @@
-import { useCallback, useState } from 'react'
+import { useCallback } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { FavoriteFailure, FavoriteStatus } from '@shared/types'
-import { useToast } from '../components/common/Toast'
+import { ipcMessage } from '@shared/ipcError'
+import { WARNING, useToast } from '../components/common/Toast'
+import { useBusy } from './useBusy'
 import { useSteamBatch, useSteamIds } from './useSteamIds'
 
 export const FAVORITE_IDS_KEY = ['steam-favorite-ids']
@@ -44,20 +46,19 @@ function useRecordFavorites(): (ids: string[], add: boolean) => void {
 export function useFavoriteAction(onError?: (message: string) => void) {
   const { showToast } = useToast()
   const recordFavorites = useRecordFavorites()
-  const [pending, setPending] = useState(false)
-  const report = onError ?? ((message: string) => { showToast(message, { warning: true }) })
+  const [pending, run] = useBusy()
+  const report = onError ?? ((message: string) => { showToast(message, WARNING) })
 
   async function setFavorite(id: string, add: boolean): Promise<void> {
     if (pending) return
-    setPending(true)
-    try {
-      await window.electronAPI.steam.favorite(id, add)
-      recordFavorites([id], add)
-    } catch (err) {
-      report((err as Error).message)
-    } finally {
-      setPending(false)
-    }
+    await run(async () => {
+      try {
+        await window.electronAPI.steam.favorite(id, add)
+        recordFavorites([id], add)
+      } catch (err) {
+        report(ipcMessage(err))
+      }
+    })
   }
 
   return { setFavorite, isPending: pending }

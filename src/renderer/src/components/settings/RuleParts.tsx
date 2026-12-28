@@ -3,14 +3,13 @@ import { Pencil, Plus, Trash2 } from 'lucide-react'
 import clsx from 'clsx'
 import type { ScheduleAction } from '@shared/types'
 import ActionPicker, { actionProblem, useDescribeAction } from './ActionPicker'
+import { ToolbarButton } from '../common/GridControls'
 import PrimaryButton from '../common/PrimaryButton'
 import type { useToast } from '../common/Toast'
 import { inputClass } from '../common/inputClass'
 import { useDisplayTargets } from '../../hooks/useDisplayTargets'
 import { screenLabel } from '../../utils/screens'
 import { t } from '../../i18n'
-
-const iconButton = 'rounded p-1 text-gray-500'
 
 interface RuleRowProps {
   enabled: boolean
@@ -40,19 +39,19 @@ export function RuleRow({ enabled, onToggle, name, condition, action, screen, su
         </p>
       </div>
       {extraButtons}
-      <button onClick={onEdit} title={t('common.edit')} className={`${iconButton} hover:text-gray-200`}>
+      <RuleIconButton onClick={onEdit} title={t('common.edit')}>
         <Pencil size={13} />
-      </button>
-      <button onClick={onDelete} title={t('common.delete')} className={`${iconButton} hover:text-red-400`}>
+      </RuleIconButton>
+      <RuleIconButton onClick={onDelete} title={t('common.delete')} danger>
         <Trash2 size={13} />
-      </button>
+      </RuleIconButton>
     </div>
   )
 }
 
-export function RuleIconButton({ title, onClick, children }: { title: string; onClick: () => void; children: ReactNode }) {
+export function RuleIconButton({ title, danger = false, onClick, children }: { title: string; danger?: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <button onClick={onClick} title={title} className={`${iconButton} hover:text-gray-200`}>
+    <button onClick={onClick} title={title} className={clsx('rounded p-1 text-gray-500', danger ? 'hover:text-red-400' : 'hover:text-gray-200')}>
       {children}
     </button>
   )
@@ -60,13 +59,9 @@ export function RuleIconButton({ title, onClick, children }: { title: string; on
 
 export function AddRuleButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button
-      onClick={onClick}
-      className="mt-2 flex items-center gap-2 rounded-lg bg-fg/5 px-3 py-2 text-sm text-gray-300 hover:bg-fg/10"
-    >
-      <Plus size={14} />
+    <ToolbarButton onClick={onClick} icon={<Plus size={14} />} className="mt-2">
       {label}
-    </button>
+    </ToolbarButton>
   )
 }
 
@@ -149,6 +144,11 @@ export function RuleDraftArea<D extends RuleDraftBase>({
       {fields}
     </RuleEditor>
   )
+}
+
+/** The switch in the list works while the rule is being edited, the draft only knows how it was before */
+export function enabledNow(rules: { id: string; enabled: boolean }[], draft: { id?: string; enabled: boolean }): boolean {
+  return rules.find((rule) => rule.id === draft.id)?.enabled ?? draft.enabled
 }
 
 export function reportActionProblem(action: ScheduleAction, showToast: ReturnType<typeof useToast>['showToast']): boolean {

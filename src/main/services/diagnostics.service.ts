@@ -3,10 +3,12 @@ import * as os from 'os'
 import { app } from 'electron'
 import { getAllWallpapers, getWallpaper } from './library.service'
 import { compatStatus } from '@shared/compat'
+import { playsInEngine, type WallpaperMeta } from '@shared/types'
+import { t } from '../i18n'
 import { applyWallpaperMeta } from './wallpaper.service'
 import { getLweStatus, setDiagnosticStats } from './lwe-binary'
-import { getEngineHistory, getRunningInstances, onLweExit, type EngineHistory } from './lwe-instances'
-import { stopDisplay } from './display.service'
+import { getEngineHistory, getRunningInstances, onLweExit, type EngineHistory, type LweExitInfo, type RunningInstance } from './lwe-instances'
+import { showSpan, showSplitScreen, showWallpaper, stopDisplay } from './display.service'
 import { getPlaybackStates, restoreVolume, suspendPlaylist } from './playlist-player.service'
 import { keepPlaying } from './playlist-pause.service'
 import { detectDesktopEnv, detectDisplayServer, getConnectedScreens, runningAppImage } from '../utils/platform'
@@ -15,9 +17,9 @@ import { setTimeout as sleep } from 'timers/promises'
 import { execFileAsync } from '../utils/exec'
 import { instanceDrawingOn } from '../utils/instanceCover'
 import { ALL_SCREENS } from './lwe-args'
+import { SOFTWARE_RENDERER } from './graphics.service'
 
 const DEFAULT_SECONDS = 20
-const SOFTWARE_RENDERER = /llvmpipe|softpipe|swrast/i
 const ENV_PREFIXES = ['XDG_', 'WAYLAND', 'DISPLAY', 'LIBGL', '__EGL', '__GLX', 'MESA', 'GBM', 'LD_', 'FLATPAK_', 'QT_QPA', 'GDK_']
 const PROJECT_JSON_LIMIT = 8192
 const CRASHED_LIMIT = 8
@@ -115,9 +117,30 @@ async function restartPlaying(): Promise<string[]> {
       notes.push(`${inst.screen}: not restarted (${inst.split ? 'split screen' : 'not in the library'})`)
       continue
     }
-    await applyWallpaperMeta(wallpaper, { screen: inst.screen, span: inst.span ?? undefined, forceFresh: true, volume: restoreVolume(inst.screen, wallpaper.id) })
+    try {
+      await applyWallpaperMeta(wallpaper, { screen: inst.screen, span: inst.span ?? undefined, forceFresh: true, volume: restoreVolume(inst.screen, wallpaper.id) })
+    } catch (err) {
+      notes.push(`${inst.screen}: launch failed: ${(err as Error).message}`)
+    }
   }
   return notes
+}
+
+function exitNote(info: LweExitInfo): string {
+  return `${info.screen}: the engine exited (${info.phase}${info.crashed ? ', crashed' : ''}): ${info.description}`
+}
+
+function exitHistory(info: LweExitInfo): EngineHistory {
+  return { screen: info.screen, wallpaperPath: info.wallpaperPath, pid: 0, startedAt: 0, lines: info.log }
+}
+
+// a crash of the test launch took the screen's assignment, so this shows it again rather than only starting the engine
+async function bringBack(before: RunningInstance | undefined, previous: WallpaperMeta | undefined, volume: number | undefined, screen: string): Promise<void> {
+  if (before?.split) await showSplitScreen(before.screen)
+  else if (before && previous) {
+    if (before.span) await showSpan(previous, before.span, { forceFresh: true, volume })
+    else await showWallpaper(previous, before.screen, { forceFresh: true, volume })
+  } else await stopDisplay(screen)
 }
 
 function systemInfo(): string {
@@ -197,6 +220,9 @@ function crashedWallpapers(): string {
 async function runTarget(target: DiagnosticsTarget, seconds: number, notes: string[]): Promise<{ histories: EngineHistory[]; snapshot: string }> {
   const wallpaper = getWallpaper(target.wallpaperId)
   if (!wallpaper) throw new Error(`Wallpaper ${target.wallpaperId} is not in the library`)
+  if (!getLweStatus().installed) throw new Error(t('lwe.notInstalled'))
+  // it would become the desktop's own background, and nothing brings the old one back
+  if (!playsInEngine(wallpaper.type)) throw new Error(`Wallpaper ${target.wallpaperId} is not played by the engine`)
 
   const library = getAllWallpapers()
   const before = instanceDrawingOn(getRunningInstances(), target.screen)
@@ -212,8 +238,8 @@ async function runTarget(target: DiagnosticsTarget, seconds: number, notes: stri
   const stopListening = onLweExit((info) => {
     if (info.screen !== target.screen) return
     exit.at = Date.now()
-    notes.push(`${info.screen}: the engine exited (${info.phase}${info.crashed ? ', crashed' : ''}): ${info.description}`)
-    exits.push({ screen: info.screen, wallpaperPath: info.wallpaperPath, pid: 0, startedAt: 0, lines: info.log })
+    notes.push(exitNote(info))
+    exits.push(exitHistory(info))
   })
 
   let histories: EngineHistory[] = []
@@ -236,8 +262,8 @@ async function runTarget(target: DiagnosticsTarget, seconds: number, notes: stri
     setDiagnosticStats(false)
     stopListening()
     try {
-      if (previous) await applyWallpaperMeta(previous, { screen: before?.screen ?? target.screen, span: before?.span ?? undefined, forceFresh: true, volume })
-      else await stopDisplay(target.screen)
+      await bringBack(before, previous, volume, target.screen)
+      if (before && !before.split && !previous) notes.push(`${before.screen}: what was playing is not in the library, it was not restored`)
     } catch (err) {
       notes.push(`could not restore the previous wallpaper: ${(err as Error).message}`)
     }
@@ -247,13 +273,19 @@ async function runTarget(target: DiagnosticsTarget, seconds: number, notes: stri
 }
 
 async function runPlaying(seconds: number, notes: string[]): Promise<{ histories: EngineHistory[]; snapshot: string }> {
+  const exits: EngineHistory[] = []
+  const stopListening = onLweExit((info) => {
+    notes.push(exitNote(info))
+    exits.push(exitHistory(info))
+  })
   setDiagnosticStats(true)
   try {
     notes.push(...(await restartPlaying()))
     await sleep(seconds * 1000)
-    return { histories: getEngineHistory(), snapshot: await snapshotInstances() }
+    return { histories: [...getEngineHistory(), ...exits], snapshot: await snapshotInstances() }
   } finally {
     setDiagnosticStats(false)
+    stopListening()
     notes.push(...(await restartPlaying().catch(() => ['could not restart the wallpapers after the run'])))
   }
 }

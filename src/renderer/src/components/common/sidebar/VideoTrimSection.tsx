@@ -4,22 +4,22 @@ import { SEAM_LEAD } from '@shared/videoTrimEdit'
 import { t } from '../../../i18n'
 import RangeInput from '../RangeInput'
 import SidebarSection, { LiveBadge } from './SidebarSection'
-import { useTrimEdit } from './useTrimEdit'
+import { SLIDER_STEP, useTrimEdit } from './useTrimEdit'
 import { TrimTimeInput, TrimTimeline } from './VideoTrimParts'
 
 interface Props {
+  id: string
   segments: VideoSegment[]
-
   duration: number | null
   live: boolean
   onCommit: (segments: VideoSegment[]) => Promise<void>
   onPreview: (segments: VideoSegment[], seek?: number) => void
 }
 
-export default function VideoTrimSection({ segments, duration, live, onCommit, onPreview }: Props) {
-  const edit = useTrimEdit(segments, duration, onCommit, onPreview)
+export default function VideoTrimSection({ id, segments, duration, live, onCommit, onPreview }: Props) {
+  const edit = useTrimEdit(id, segments, duration, onCommit, onPreview)
   const { rows, index, part, busy, texts, endOf, seamSeek } = edit
-  const trimmed = segments.length > 0
+  const trimmed = edit.committed.length > 0
 
   function timeInput(i: number, side: 'start' | 'end') {
     const key = `${i}-${side}`
@@ -28,7 +28,6 @@ export default function VideoTrimSection({ segments, duration, live, onCommit, o
         text={texts[key]}
         value={side === 'start' ? rows[i].start : endOf(rows[i])}
         placeholder={side === 'start' ? '0:00' : t('trim.endPlaceholder')}
-        disabled={busy}
         onFocus={() => { edit.setSelected(i) }}
         onType={(text) => { edit.typeText(key, text) }}
         onCommit={(text) => { edit.commitText(i, side, text) }}
@@ -45,9 +44,8 @@ export default function VideoTrimSection({ segments, duration, live, onCommit, o
         <RangeInput
           min={0}
           max={duration}
-          step={0.1}
+          step={SLIDER_STEP}
           value={side === 'start' ? part.start : (part.end ?? duration)}
-          disabled={busy}
           onLive={(next) => { edit.slide(side, next) }}
           onCommit={(value) => { edit.commitSlide(side, value) }}
           title={side === 'start' ? t('trim.startHint') : t('trim.endHint')}
@@ -62,16 +60,15 @@ export default function VideoTrimSection({ segments, duration, live, onCommit, o
       title={t('trim.title')}
       busy={busy}
       defaultOpen={trimmed}
-      badge={live && <LiveBadge label={t('image.live')} />}
+      badge={live && <LiveBadge />}
     >
       <div className="mb-1.5 mt-1.5 flex items-start gap-1.5 text-[11px] text-gray-600">
         <p className="flex-1">{t('trim.description')}</p>
         {trimmed && (
           <button
-            disabled={busy}
-            onClick={() => void edit.commit([])}
+            onClick={() => { edit.commit([]) }}
             title={t('trim.reset')}
-            className="mt-0.5 text-gray-500 hover:text-gray-300 disabled:opacity-50"
+            className="mt-0.5 text-gray-500 hover:text-gray-300"
           >
             <RotateCcw size={11} />
           </button>
@@ -94,10 +91,9 @@ export default function VideoTrimSection({ segments, duration, live, onCommit, o
             <span className="text-gray-600">-</span>
             {timeInput(i, 'end')}
             <button
-              disabled={busy}
               onClick={() => { edit.removePart(i) }}
               title={t('trim.removePart')}
-              className="text-gray-500 hover:text-red-300 disabled:opacity-50"
+              className="text-gray-500 hover:text-red-300"
             >
               <X size={11} />
             </button>
@@ -114,7 +110,7 @@ export default function VideoTrimSection({ segments, duration, live, onCommit, o
               t('trim.plays', { length: formatVideoTime(trimmedVideoLength(duration, rows)), total: formatVideoTime(duration) })}
           </span>
           <button
-            disabled={busy || edit.newPart() === null}
+            disabled={edit.newPart() === null}
             onClick={edit.addPart}
             title={t('trim.addPartHint')}
             className="flex items-center gap-1 rounded bg-fg/10 px-1.5 py-0.5 text-[10px] text-gray-300 hover:bg-fg/15 disabled:opacity-40"
@@ -124,10 +120,9 @@ export default function VideoTrimSection({ segments, duration, live, onCommit, o
           </button>
           {live && trimmed && part && seamSeek(part) !== undefined && (
             <button
-              disabled={busy}
-              onClick={() => { onPreview(segments, seamSeek(part)) }}
+              onClick={() => { onPreview(edit.committed, seamSeek(part)) }}
               title={t('trim.cutHint', { seconds: SEAM_LEAD, n: index + 1 })}
-              className="flex items-center gap-1 rounded bg-fg/10 px-1.5 py-0.5 text-[10px] text-gray-300 hover:bg-fg/15 disabled:opacity-40"
+              className="flex items-center gap-1 rounded bg-fg/10 px-1.5 py-0.5 text-[10px] text-gray-300 hover:bg-fg/15"
             >
               <Play size={9} />
               {t('trim.cut')}

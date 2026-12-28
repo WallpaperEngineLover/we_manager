@@ -1,5 +1,6 @@
 import { createStore } from './externalStore'
 import type { OptimizeResult } from '@shared/video-tools'
+import { ipcMessage } from '@shared/ipcError'
 
 interface BackgroundState {
   id: string | null
@@ -23,7 +24,7 @@ export function detachOptimize(id: string, job: Promise<OptimizeResult>) {
   })
   job.then(
     (result) => { store.update({ phase: 'review', result }) },
-    (err: Error) => { store.update(cancelRequested ? idle : { ...idle, error: err.message }) }
+    (err: unknown) => { store.update(cancelRequested ? idle : { ...idle, error: ipcMessage(err) }) }
   ).finally(off)
 }
 
@@ -41,7 +42,7 @@ export async function finishBackgroundOptimize(keep: boolean, onDone: () => void
     store.update(idle)
     if (keep) onDone()
   } catch (err) {
-    store.update({ finishing: false, error: (err as Error).message })
+    store.update({ finishing: false, error: ipcMessage(err) })
   }
 }
 

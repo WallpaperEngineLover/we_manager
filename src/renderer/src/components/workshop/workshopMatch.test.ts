@@ -34,6 +34,17 @@ describe('filterWorkshopItems', () => {
     expect(ids({ sizeFilterMode: 'gt', sizeFilterMb: 500 })).toEqual(['2'])
   })
 
+  it('needs one of the plain words where Steam does not search', () => {
+    const found = filterWorkshopItems(items, { filters: DEFAULT_STATE, effective, searchQuery: none as never, sets, anyTerms: ['item 1', 'item 3'] })
+    expect(found.map((i) => i.publishedFileId)).toEqual(['1', '3'])
+  })
+
+  it('takes a tag in any spelling', () => {
+    const tagged = [item('1', { tags: ['Other Resolution'] }), item('2', { tags: ['1920 x 1080'] })]
+    const found = filterWorkshopItems(tagged, { filters: DEFAULT_STATE, effective: { ...effective, resolutions: ['Other resolution', 'Dynamic resolution'] }, searchQuery: none as never, sets })
+    expect(found.map((i) => i.publishedFileId)).toEqual(['1'])
+  })
+
   it('matches search terms against title, description and tags', () => {
     expect(ids({}, { requiredTerms: ['item 2'], excludeTerms: [] })).toEqual(['2'])
     expect(ids({}, { requiredTerms: [], excludeTerms: ['item 2'] })).toEqual(['1', '3'])

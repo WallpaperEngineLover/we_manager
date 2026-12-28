@@ -202,6 +202,10 @@ describe('sweepOptimizeLeftovers', () => {
     const other = fs.mkdtempSync(path.join(os.tmpdir(), 'vs-'))
     const leftover = path.join(other, '.clip.mp4.optimizing.zzz')
     fs.writeFileSync(leftover, 'x')
+    const daysAgo = Date.now() / 1000 - 2 * 24 * 60 * 60
+    fs.utimesSync(leftover, daysAgo, daysAgo)
+    const ofTheEditor = path.join(other, '.clip.optimizing.mp4')
+    fs.writeFileSync(ofTheEditor, 'x')
     fs.writeFileSync(path.join(other, 'clip.mp4'), 'v')
     const workshop = fs.mkdtempSync(path.join(os.tmpdir(), 'vs-'))
     const workshopLeft = path.join(workshop, '.c.mp4.optimizing.q')
@@ -215,6 +219,7 @@ describe('sweepOptimizeLeftovers', () => {
     state.job = { id: '1', helpers: new Set(), temp, cancelled: false }
     await staged.sweepOptimizeLeftovers()
     expect(fs.existsSync(leftover)).toBe(false)
+    expect(fs.existsSync(ofTheEditor)).toBe(true)
     expect(fs.existsSync(path.join(other, 'clip.mp4'))).toBe(true)
     expect(fs.existsSync(workshopLeft)).toBe(true)
     expect(fs.existsSync(temp)).toBe(true)

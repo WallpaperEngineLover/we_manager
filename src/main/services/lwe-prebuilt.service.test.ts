@@ -11,6 +11,7 @@ const m = vi.hoisted(() => ({
   commands: new Set<string>(),
   installDir: '',
   installed: null as null | { tag: string; asset: string },
+  engine: undefined as string | undefined,
   release: null as unknown,
   exec: vi.fn<(file: string, args: string[], opts?: unknown) => Promise<{ stdout: string }>>(),
   download: vi.fn<(asset: unknown, dest: string, cb: (f: number) => void) => Promise<void>>(),
@@ -41,7 +42,7 @@ vi.mock('../utils/github', () => ({
   isVersionTag: (t: string) => /^v\d/.test(t)
 }))
 vi.mock('./lwe-install', () => ({ buildCleanBuildEnv: () => ({}) }))
-vi.mock('./lwe-binary', () => ({ readPrebuiltRelease: () => m.installed }))
+vi.mock('./lwe-binary', () => ({ findLweBinary: () => m.engine, readPrebuiltRelease: () => m.installed }))
 vi.mock('./lwe-features', () => ({ resetLweDetection: m.reset }))
 vi.mock('./lwe-deps', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./lwe-deps')>()),
@@ -72,6 +73,7 @@ beforeEach(() => {
   m.ostree = false
   m.commands = new Set(['pkexec'])
   m.installed = null
+  m.engine = undefined
   m.sent = []
   m.installDir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pb-')), 'lwe')
   m.exec.mockResolvedValue({ stdout: '' })
@@ -215,7 +217,7 @@ describe('installLwePrebuilt', () => {
       return { stdout: '' }
     })
     await svc.installLwePrebuilt(win)
-    expect(m.exec.mock.calls.some((c) => c[0] === 'pkexec' && c[1][0] === 'apt-get')).toBe(true)
+    expect(m.exec.mock.calls.find((c) => c[0] === 'pkexec' && c[1][0] === 'apt-get')?.[2]).toMatchObject({ timeout: 60 * 60_000 })
     expect(last().stage).toBe('done')
   })
 
@@ -229,7 +231,7 @@ describe('installLwePrebuilt', () => {
       return { stdout: file === 'ldd' || args.includes('--check-libraries') ? 'libx.so => not found\n' : '' }
     })
     await svc.installLwePrebuilt(win)
-    expect(m.exec.mock.calls.some((c) => c[0] === 'rpm-ostree')).toBe(true)
+    expect(m.exec.mock.calls.find((c) => c[0] === 'rpm-ostree')?.[2]).toMatchObject({ timeout: 60 * 60_000 })
     expect(String(last().message)).toContain('lwe.installedRebootNeeded')
   })
 
@@ -245,6 +247,28 @@ describe('installLwePrebuilt', () => {
     await svc.installLwePrebuilt(win)
     expect(m.exec.mock.calls.some((c) => c[0] === 'pkexec' && c[1][0] === 'dnf')).toBe(true)
     expect(last().stage).toBe('error')
+  })
+
+  it.each([
+    ['the release that was there', true],
+    ['an engine from somewhere else', false]
+  ])('leaves %s in charge when the new one lacks libraries', async (_what, prebuilt) => {
+    arrangeRelease()
+    m.engine = prebuilt ? path.join(m.installDir, 'linux-wallpaperengine') : '/usr/local/bin/linux-wallpaperengine'
+    if (prebuilt) {
+      fs.mkdirSync(m.installDir, { recursive: true })
+      fs.writeFileSync(m.engine, 'old')
+    }
+    m.exec.mockImplementation(async (file, args) => {
+      if (file === 'tar') fs.writeFileSync(path.join(args[args.indexOf('-C') + 1], 'linux-wallpaperengine'), 'new')
+      if (file === 'pkexec') throw new Error('dismissed')
+      return { stdout: file === 'ldd' ? 'libx.so => not found\n' : '' }
+    })
+    await svc.installLwePrebuilt(win)
+    expect(last().stage).toBe('error')
+    const left = fs.existsSync(m.installDir) ? fs.readFileSync(path.join(m.installDir, 'linux-wallpaperengine'), 'utf8') : null
+    expect(left).toBe(prebuilt ? 'old' : null)
+    expect(fs.existsSync(`${m.installDir}.old`)).toBe(false)
   })
 
   it('tells the user to install by hand on an unknown distribution', async () => {

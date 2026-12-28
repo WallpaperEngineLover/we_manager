@@ -3,10 +3,9 @@ import * as fs from 'fs'
 import type { BrowserWindow } from 'electron'
 import { sendInstallProgress } from '../utils/notifyWindow'
 import type { LweInstallProgress, LinuxDistro } from '@shared/types'
-import { elevateCommand } from '../utils/elevate'
+import { runElevated } from '../utils/elevate'
 import { hostCommand, isFlatpak } from '../utils/flatpak'
 import { t } from '../i18n'
-import { execFileAsync } from '../utils/exec'
 import { PACKAGE_MANAGERS, type KnownDistro } from '../utils/packageManager'
 
 interface OsRelease {
@@ -224,9 +223,7 @@ export async function installLweDeps(win: BrowserWindow): Promise<boolean> {
   const options = { lenient: true, syncDatabase: needsSyncDatabase(distro) }
   let packages = depPackages(distro)
 
-  const elevate = elevateCommand()
-  const install = (names: string[]) =>
-    execFileAsync(elevate, [manager.bin, ...manager.installArgs(names, options)], { timeout: 600_000 })
+  const install = (names: string[]) => runElevated([manager.bin, ...manager.installArgs(names, options)])
 
   if (distro === 'suse') {
     try {

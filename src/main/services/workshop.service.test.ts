@@ -60,6 +60,29 @@ function page(updated = 100) {
   }
 }
 
+describe('an item Steam does not return', () => {
+  beforeEach(() => workshopCall.mockReset())
+
+  it('is gone only when Steam answers without it, an outage throws', async () => {
+    const { findSteamItem, getWorkshopItem } = await import('./workshop.service')
+    workshopCall.mockImplementation(async (method) => {
+      if (method === 'getItem') throw new Error('requested service is unavailable')
+      return { items: [null] }
+    })
+    await expect(getWorkshopItem('5')).resolves.toBeNull()
+
+    workshopCall.mockRejectedValue(new Error('requested service is unavailable'))
+    await expect(getWorkshopItem('5')).rejects.toThrow('unavailable')
+    await expect(findSteamItem('5')).rejects.toThrow('unavailable')
+
+    workshopCall.mockImplementation(async (method) => {
+      if (method === 'getItem') throw new Error('operation timed out')
+      return { items: [{ publishedFileId: 5n, owner: { steamId64: 1n } }] }
+    })
+    await expect(findSteamItem('5')).rejects.toThrow('timed out')
+  })
+})
+
 describe('queryWorkshop source', () => {
   beforeEach(() => workshopCall.mockReset())
 

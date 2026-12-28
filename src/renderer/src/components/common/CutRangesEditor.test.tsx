@@ -53,6 +53,7 @@ describe('CutRangesEditor', () => {
     const full = setup([part('0:00', '0:59.9')])
     fireEvent.click(screen.getByText(t('optimize.cutAddPart')))
     expect(full.onChange).not.toHaveBeenCalled()
+    expect(screen.getByTitle(t('optimize.cutNoRoom'))).toBeTruthy()
   })
 
   it('removes a part only when there is more than one', () => {

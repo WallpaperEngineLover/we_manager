@@ -323,8 +323,16 @@ export function toWePlaylist(name: string, settings: PlaylistSettings, items: Ex
   }
 }
 
-// every user profile gets it, Wallpaper Engine may run as any of them
-export function addToWeConfig(data: JsonRecord, playlist: JsonRecord): string {
+export function sunPlace(settings: PlaylistSettings): Place | null {
+  const dayNight = activeDayNight(settings)
+  return dayNight?.source === 'location' ? readPlace({ ...dayNight }) : null
+}
+
+/**
+ * Every user profile gets it, Wallpaper Engine may run as any of them. Playlists there follow the sun at the place of the
+ * profile, one that has none yet takes `place`
+ */
+export function addToWeConfig(data: JsonRecord, playlist: JsonRecord, place: Place | null = null): string {
   const generals = weGenerals(data)
   let targets = generals.filter((g) => 'browser' in g || 'playlists' in g)
   if (targets.length === 0) targets = generals
@@ -335,6 +343,9 @@ export function addToWeConfig(data: JsonRecord, playlist: JsonRecord): string {
   }
   const taken = new Set(targets.flatMap((g) => asRecords(g.playlists)).map((p) => String(p.name)))
   const name = uniqueTitle(String(playlist.name), taken)
-  for (const general of targets) general.playlists = [...asList(general.playlists), { ...playlist, name }]
+  for (const general of targets) {
+    general.playlists = [...asList(general.playlists), { ...playlist, name }]
+    if (place && !weGeolocation(general)) general.user = { ...asRecord(general.user), geolocation: { ...place } }
+  }
   return name
 }

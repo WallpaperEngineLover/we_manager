@@ -1,7 +1,9 @@
 import fs from 'fs'
 import path from 'path'
 import type { DesktopApplication } from '@shared/types'
-import { applicationDirs } from '../utils/xdg'
+import { isFlatpak } from '../utils/flatpak'
+import { isDirSync } from '../utils/fsutil'
+import { applicationDirs, defaultDataHome } from '../utils/xdg'
 
 function readDesktopEntry(file: string): Record<string, string> {
   const entry: Record<string, string> = {}
@@ -20,6 +22,23 @@ function readDesktopEntry(file: string): Record<string, string> {
   return entry
 }
 
+// the sandbox's own folders hold the runtime's entries, and the host's /usr is not in there; the engine reads the file too
+const flatpakDirs = (): string[] => ['', 'flatpak/exports/share'].map((dir) => path.join(defaultDataHome(), dir, 'applications'))
+
+function desktopFiles(dir: string, inside = ''): string[] {
+  let names: string[]
+  try {
+    names = fs.readdirSync(path.join(dir, inside))
+  } catch {
+    return []
+  }
+  return names.flatMap((name) => {
+    const relative = path.join(inside, name)
+    if (name.endsWith('.desktop')) return [relative]
+    return isDirSync(path.join(dir, relative)) ? desktopFiles(dir, relative) : []
+  })
+}
+
 /**
  * Apps the user could pick as a wallpaper shortcut, the way a launcher menu lists them: an id earlier in the
  * XDG data dirs hides the same id further down, hidden and NoDisplay entries are left out.
@@ -28,16 +47,8 @@ export function listDesktopApplications(): DesktopApplication[] {
   const seen = new Set<string>()
   const result: DesktopApplication[] = []
 
-  for (const dir of applicationDirs()) {
-    let files: string[]
-    try {
-      files = fs.readdirSync(dir, { recursive: true }) as string[]
-    } catch {
-      continue
-    }
-
-    for (const relative of files) {
-      if (!relative.endsWith('.desktop')) continue
+  for (const dir of isFlatpak() ? flatpakDirs() : applicationDirs()) {
+    for (const relative of desktopFiles(dir)) {
       const id = relative.split(path.sep).join('-')
       if (seen.has(id)) continue
       seen.add(id)

@@ -1,17 +1,11 @@
 import { useToast } from '../common/Toast'
 import { t } from '../../i18n'
-import type { AppConfigSnapshot as AppConfig } from '@shared/types'
-import { useBoolSetting } from '../../hooks/useBoolSetting'
+import { useConfigToggle } from '../../hooks/useConfigToggle'
 
 export function useTroubleshootingSettings(onReset: () => void) {
   const { showToast } = useToast()
-  const disablePuppetAnimation = useBoolSetting((value) => window.electronAPI.config.setDisablePuppetAnimation(value))
-  const scriptLimits = useBoolSetting((value) => window.electronAPI.config.setScriptLimits(value))
-
-  function applyConfig(cfg: AppConfig) {
-    disablePuppetAnimation.set(cfg.disablePuppetAnimation)
-    scriptLimits.set(cfg.scriptLimits)
-  }
+  const disablePuppetAnimation = useConfigToggle('disablePuppetAnimation', (value) => window.electronAPI.config.setDisablePuppetAnimation(value))
+  const scriptLimits = useConfigToggle('scriptLimits', (value) => window.electronAPI.config.setScriptLimits(value))
 
   async function handleResetEngineSettings() {
     if (!confirm(t('settings.resetConfirm'))) return
@@ -26,7 +20,6 @@ export function useTroubleshootingSettings(onReset: () => void) {
   }
 
   return {
-    applyConfig,
     disablePuppetAnimation,
     scriptLimits,
     handleResetEngineSettings

@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { ChevronDown, ChevronUp, Loader2, Search, SlidersHorizontal, X, type LucideIcon } from 'lucide-react'
 import clsx from 'clsx'
-import type { MarqueeRect } from '../../utils/gridSelection'
+import type { MarqueeStore } from '../../hooks/useMarquee'
+import { marqueeRectOf } from '../../utils/gridSelection'
 import { PAGE_SIZES } from '../../hooks/usePersistentState'
 import { t, inSentence } from '../../i18n'
 
@@ -94,15 +95,19 @@ export function SearchInput({
 export function ToolbarButton({
   icon,
   busy = false,
+  small = false,
   disabled,
   title,
+  className,
   onClick,
   children
 }: {
   icon: ReactNode
   busy?: boolean
+  small?: boolean
   disabled?: boolean
   title?: string
+  className?: string
   onClick: () => void
   children: ReactNode
 }) {
@@ -111,7 +116,7 @@ export function ToolbarButton({
       onClick={onClick}
       disabled={disabled}
       title={title}
-      className="flex items-center gap-2 rounded-lg bg-fg/5 px-3 py-2 text-sm text-gray-300 hover:bg-fg/10 disabled:opacity-50"
+      className={clsx('flex items-center gap-2 rounded-lg bg-fg/5 px-3 text-sm text-gray-300 hover:bg-fg/10 disabled:opacity-50', small ? 'py-1.5' : 'py-2', className)}
     >
       {busy ? <Loader2 size={14} className="animate-spin" /> : icon}
       {children}
@@ -140,7 +145,9 @@ export function LoadingSpinner() {
   )
 }
 
-export function MarqueeOverlay({ rect }: { rect: MarqueeRect | null }) {
+export function MarqueeOverlay({ marquee }: { marquee: MarqueeStore }) {
+  const { drawn } = marquee.use()
+  const rect = drawn && marqueeRectOf(drawn)
   if (!rect || rect.width <= 3 || rect.height <= 3) return null
   return (
     <div

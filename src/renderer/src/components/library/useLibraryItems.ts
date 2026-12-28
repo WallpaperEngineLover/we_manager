@@ -65,13 +65,14 @@ export function useLibraryItems({ filters, filterState, sortBy, folders, activeF
   }, [sortBy, allWallpapersForView])
 
   const { data: availableTags = [] } = useQuery({
-    queryKey: ['library-tags'],
+    queryKey: ['library', 'tags'],
     queryFn: () => window.electronAPI.library.distinctTags()
   })
 
   return {
     allWallpapers,
     isLoading,
+    isLibraryEmpty: wholeLibrary.length === 0,
     filtered,
     statusCounts,
     unavailableNotBackedUp,

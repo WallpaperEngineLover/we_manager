@@ -107,6 +107,19 @@ describe('checkForUpdates', () => {
     expect(status.checked).toEqual({ app: true, engine: true })
   })
 
+  it('checks again for what was asked for while a check ran', async () => {
+    checks = { app: true, engine: false }
+    const first = checkForUpdates()
+    checks = { app: true, engine: true }
+    void checkForUpdates()
+    expect((await first).checked).toEqual({ app: true, engine: true })
+
+    checks = { app: true, engine: false }
+    const second = checkForUpdates()
+    void checkNow()
+    expect((await second).checked).toEqual({ app: true, engine: true })
+  })
+
   it('only snoozes a version closed with the X', async () => {
     releases['WallpaperEngineLover/we_manager'] = release('v0.9.0')
     await checkForUpdates()

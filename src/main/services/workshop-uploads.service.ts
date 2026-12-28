@@ -5,8 +5,8 @@ import type { BrowserWindow } from 'electron'
 import { t } from '../i18n'
 import type { EditUploadResult } from '@shared/editorCommand'
 import type { WorkshopItem } from '@shared/types'
-import { deleteWorkshopItemRaw, getLocalAccountId, workshopCall } from './steam.service'
-import { queryPublishedBy } from './workshop.service'
+import { deleteWorkshopItemRaw, getLocalAccountId } from './steam.service'
+import { findSteamItem, queryPublishedBy } from './workshop.service'
 import { deleteUpload, editUpload, listUploads, type DeleteResult, type UploadsDeps } from './workshop-uploads'
 import { launchEditor } from './editor.service'
 import { subscribeAndDownload } from './steam-download'
@@ -16,15 +16,7 @@ const deps: UploadsDeps = {
   accountId: getLocalAccountId,
   published: queryPublishedBy,
   deleteRaw: deleteWorkshopItemRaw,
-  exists: async (id) => {
-    try {
-      return !!(await workshopCall<unknown>('getItem', BigInt(id), {}))
-    } catch (err) {
-      // an id Steam can no longer resolve throws, a broken connection does not mean the item is gone
-      if (/not running|timed out|host exited|window is open|not initialized/i.test((err as Error).message)) throw err
-      return false
-    }
-  },
+  exists: async (id) => !!(await findSteamItem(id)),
   sleep,
   text: t
 }

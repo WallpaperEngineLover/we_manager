@@ -1,4 +1,3 @@
-import { execFileSync } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -9,7 +8,7 @@ import type { DownloadProgressEvent, SubscriptionChange } from '@shared/types'
 import { getSteamBlocked, getSteamIdentity } from './config.service'
 import { t } from '../i18n'
 import { encodeBigInts, decodeBigInts, type SteamHostResponse } from '../steam-host-protocol'
-import { hostCommand, isFlatpak } from '../utils/flatpak'
+import { isFlatpak, isHostProcessRunning } from '../utils/flatpak'
 import { serialQueue } from '../utils/concurrency'
 import { sendToRenderer } from '../utils/notifyWindow'
 import { workshopPageUrl } from '../utils/urlPolicy'
@@ -34,6 +33,8 @@ let hostReady: Promise<void> | null = null
 let nextRequestId = 1
 const pendingRequests = new Map<number, PendingRequest>()
 let inFlight = 0
+// a call of it never answered, but an upload was still running
+let hungHost: UtilityProcess | null = null
 
 const STEAM_PID_FILES = [
   path.join(os.homedir(), '.steam', 'steam.pid'),
@@ -61,11 +62,7 @@ function pidFromFile(file: string): number {
 // Flatpak Steam's pid is from its own namespace, hence the /proc scan
 function findSteamProcess(): boolean {
   try {
-    if (isFlatpak()) {
-      const [file, args] = hostCommand('pgrep', ['-x', 'steam'])
-      execFileSync(file, args, { stdio: 'ignore', timeout: 5000 })
-      return true
-    }
+    if (isFlatpak()) return isHostProcessRunning('steam')
     if (STEAM_PID_FILES.map(pidFromFile).some((pid) => pid > 0 && isSteamPid(pid))) return true
     return fs.readdirSync('/proc').some((entry) => /^\d+$/.test(entry) && isSteamPid(entry))
   } catch {
@@ -84,6 +81,7 @@ function stopHost(): void {
   host?.kill()
   host = null
   hostReady = null
+  hungHost = null
 }
 
 app.on('will-quit', stopHost)
@@ -123,6 +121,10 @@ const REQUEST_TIMEOUT_MS = 60 * 1000
 // a call that reports progress (an upload) is only dead when it stops reporting
 const PROGRESS_IDLE_TIMEOUT_MS = 2 * 60 * 1000
 
+function uploadRunning(proc: UtilityProcess): boolean {
+  return [...pendingRequests.values()].some((pending) => pending.proc === proc && pending.progress)
+}
+
 function send(proc: UtilityProcess, method: string, args: unknown[], onProgress?: (value: unknown) => void): Promise<unknown> {
   const id = nextRequestId++
   return new Promise((resolve, reject) => {
@@ -130,7 +132,9 @@ function send(proc: UtilityProcess, method: string, args: unknown[], onProgress?
     const expire = (): void => {
       pendingRequests.delete(id)
       reject(new Error(`Steam ${method} timed out`))
-      if (host === proc) stopHost()
+      if (host !== proc) return
+      if (uploadRunning(proc)) hungHost = proc
+      else stopHost()
     }
     let timer = setTimeout(expire, limit)
     pendingRequests.set(id, {
@@ -229,6 +233,7 @@ export async function steamRequest<T>(method: string, args: unknown[], onProgres
     return (await send(host!, method, args, onProgress)) as T
   } finally {
     inFlight--
+    if (host && host === hungHost && !uploadRunning(host)) stopHost()
     if (inFlight === 0 && host && !windowActive) {
       console.log('[Steam] Window hidden, disconnecting')
       stopHost()

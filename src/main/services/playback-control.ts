@@ -48,9 +48,18 @@ export async function runCommand(command: LanCommand, screens?: readonly ScreenT
   for (const screen of screens ?? [undefined]) await COMMANDS[command](screen)
 }
 
+// the server sends nothing back when it already does what is asked, only this PC may still have to
+function serverAlready(command: LanCommand): boolean {
+  const playback = serverPlayback()
+  if (!playback) return false
+  if (command === 'pause' || command === 'resume') return playback.isPlaying === (command === 'resume')
+  if (command === 'next' || command === 'previous') return false
+  return !!playback.wallpapersPaused === (command === 'pauseWallpapers')
+}
+
 export async function userCommand(command: LanCommand, screens?: readonly ScreenTarget[]): Promise<PlaylistPlaybackState[]> {
-  if (!toServer) await runCommand(command, screens)
-  else if (screens?.length !== 0) toServer(command)
+  if (toServer && screens?.length !== 0) toServer(command)
+  if (!toServer || serverAlready(command)) await runCommand(command, screens)
   return getPlaybackStates()
 }
 

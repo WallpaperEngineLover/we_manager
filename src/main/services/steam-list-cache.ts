@@ -1,6 +1,7 @@
 import type Store from 'electron-store'
 import { openStore } from '../utils/safeStore'
 import { app } from 'electron'
+import { delayedSave } from '../utils/concurrency'
 
 interface ListCacheStore {
   accountId: number | null
@@ -41,8 +42,10 @@ export class SteamListCache {
   // dropped only after two full crawls miss it, pagination drifts
   private missingLastCycle: Set<string>
   private pending: Map<string, { up: boolean; at: number }>
-  private persistTimer: ReturnType<typeof setTimeout> | null = null
-  private persistDirty = false
+  // batched, a 100k-id list is a few MB
+  private saving = delayedSave(() => {
+    this.store.set({ up: [...this.ids], missing: [...this.missingLastCycle], pending: Object.fromEntries(this.pending) })
+  }, PERSIST_DELAY_MS)
   private syncInFlight = false
   private lastSyncFailure = 0
   private listener: ((ids: string[]) => void) | null = null
@@ -65,7 +68,7 @@ export class SteamListCache {
     this.pending = new Map(
       Object.entries(pending).filter(([, v]) => Date.now() - v.at <= PENDING_TTL_MS)
     )
-    app.on('will-quit', () => { this.flush() })
+    app.on('will-quit', () => { this.saving.flush() })
   }
 
   has(id: string): boolean {
@@ -98,7 +101,7 @@ export class SteamListCache {
     if (on) this.ids.add(id)
     else this.ids.delete(id)
     this.missingLastCycle.delete(id)
-    this.persist()
+    this.saving.soon()
     this.scheduleVerify()
   }
 
@@ -110,43 +113,27 @@ export class SteamListCache {
     if (this.ids.has(id) !== on) {
       if (on) this.ids.add(id)
       else this.ids.delete(id)
-      this.persist()
+      this.saving.soon()
       this.notify()
     }
     return on
   }
 
-  private applyPending(fresh: Set<string>): Set<string> {
+  private applyPending(fresh: Set<string>): { merged: Set<string>; settled: { id: string; up: boolean; confirmed: boolean }[] } {
     const now = Date.now()
     const merged = new Set(fresh)
+    const settled: { id: string; up: boolean; confirmed: boolean }[] = []
     for (const [id, change] of this.pending) {
       const agrees = fresh.has(id) === change.up
       if (agrees || now - change.at > PENDING_TTL_MS) {
         this.pending.delete(id)
-        this.verifyListener?.(id, change.up, agrees)
+        settled.push({ id, up: change.up, confirmed: agrees })
         continue
       }
       if (change.up) merged.add(id)
       else merged.delete(id)
     }
-    return merged
-  }
-
-  // batched, a 100k-id list is a few MB
-  private persist(): void {
-    this.persistDirty = true
-    if (this.persistTimer) return
-    this.persistTimer = setTimeout(() => { this.flush() }, PERSIST_DELAY_MS)
-  }
-
-  private flush(): void {
-    if (this.persistTimer) {
-      clearTimeout(this.persistTimer)
-      this.persistTimer = null
-    }
-    if (!this.persistDirty) return
-    this.persistDirty = false
-    this.store.set({ up: [...this.ids], missing: [...this.missingLastCycle], pending: Object.fromEntries(this.pending) })
+    return { merged, settled }
   }
 
   private async runFullSync(): Promise<void> {
@@ -157,6 +144,8 @@ export class SteamListCache {
       this.missingLastCycle = new Set()
       this.pending.clear()
       this.notify()
+      // the last sync was the other account's: a crawl that fails now has to be tried again soon
+      this.store.set({ lastFullSync: 0, up: [], missing: [], pending: {} })
     }
     this.store.set('accountId', accountId)
 
@@ -171,18 +160,19 @@ export class SteamListCache {
         }
       }
       if (!added) return
-      this.persist()
+      this.saving.soon()
       if (Date.now() - lastNotify >= PROGRESS_NOTIFY_INTERVAL_MS) {
         lastNotify = Date.now()
         this.notify()
       }
     })
 
-    const fresh = this.applyPending(seen)
+    const { merged: fresh, settled } = this.applyPending(seen)
+    const refused = new Set(this.verifyListener ? settled.filter((change) => change.up && !change.confirmed).map((change) => change.id) : [])
     const merged = new Set(fresh)
     const missingThisCycle = new Set<string>()
     for (const id of this.ids) {
-      if (fresh.has(id) || this.missingLastCycle.has(id)) continue
+      if (fresh.has(id) || this.missingLastCycle.has(id) || refused.has(id)) continue
       merged.add(id)
       missingThisCycle.add(id)
     }
@@ -190,7 +180,9 @@ export class SteamListCache {
     this.missingLastCycle = missingThisCycle
     this.ids = merged
     this.store.set('lastFullSync', Date.now())
-    this.persist()
+    this.saving.soon()
+    // looks at the list, so only once that is the new one
+    for (const change of settled) this.verifyListener?.(change.id, change.up, change.confirmed)
     if (changed) this.notify()
     console.log(`[Steam] ${this.label} synced: ${this.ids.size} items`)
   }

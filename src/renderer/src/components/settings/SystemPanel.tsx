@@ -38,7 +38,7 @@ export default function SystemPanel({ system }: Props) {
         </ToggleRow>
 
         <div className="mt-4 space-y-3">
-          <ToggleRow on={autostartEnabled} onToggle={() => void (autostartSupported && saveAutostart({ enabled: !autostartEnabled }))} disabled={!autostartSupported} margin="">
+          <ToggleRow on={autostartEnabled} onToggle={() => void (autostartSupported && saveAutostart({ autostartEnabled: !autostartEnabled }))} disabled={!autostartSupported} margin="">
             <span className="flex items-center gap-2 text-sm text-gray-300">
               <Power size={16} />
               {t('settings.autostart')}
@@ -60,7 +60,7 @@ export default function SystemPanel({ system }: Props) {
 
           <ToggleRow
             on={autostartMinimized}
-            onToggle={() => void saveAutostart({ minimized: !autostartMinimized })}
+            onToggle={() => void saveAutostart({ autostartMinimized: !autostartMinimized })}
             disabled={!tray.on || !autostartEnabled}
             margin="pl-12"
           >
@@ -74,7 +74,7 @@ export default function SystemPanel({ system }: Props) {
             <label className="block text-xs text-gray-400 mb-1">{t('settings.autoplay')}</label>
             <select
               value={autostartPlaylistId ?? ''}
-              onChange={(e) => void saveAutostart({ playlistId: e.target.value || null })}
+              onChange={(e) => void saveAutostart({ autostartPlaylistId: e.target.value || null })}
               className={`w-56 ${textInputClass}`}
             >
               <option value="">{t('settings.none')}</option>

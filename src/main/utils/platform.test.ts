@@ -345,6 +345,16 @@ describe('screen list parsers', () => {
     expect(parseMutterConnectors(tuple)).toEqual(['DP-1'])
   })
 
+  it('leaves out outputs that are switched off', () => {
+    expect(parseWlrRandr('eDP-1 "Panel"\n  Enabled: no\nDP-1 "Dell"\n  Enabled: yes\n')).toEqual(['DP-1'])
+    const plasma6 = 'Output: 1 eDP-1 6f3c-11\n\t\x1b[01;31mdisabled\x1b[0m\n\tconnected\nOutput: 2 DP-1 6f3c-12\n\tenabled\n\tconnected\n\tHDR: disabled\nOutput: 3 DP-2 6f3c-13\n\tdisable unsupported\n\tHDR: disabled\n'
+    expect(parseKscreenOutputs(plasma6)).toEqual(['DP-1', 'DP-2'])
+    expect(parseKscreenOutputs('Output: 1 eDP-1 disabled connected priority 0 Panel Modes:\nOutput: 2 DP-1 enabled connected\n')).toEqual(['DP-1'])
+    const monitors = "[(('eDP-1', 'AUO', 'x', '1'), [('1920x1080@60', 1920, 1080)], {}), (('DP-1', 'DEL', 'y', '2'), [], {})]"
+    expect(parseMutterConnectors(`(uint32 4, ${monitors}, [(0, 0, 1.0, uint32 0, true, [('DP-1', 'DEL', 'y', '2')], {})], {})`)).toEqual(['DP-1'])
+    expect(parseXrandrConnected('eDP-1 connected (normal left inverted right x axis y axis)\nDP-1 connected primary 1920x1080+0+0\n')).toEqual(['DP-1'])
+  })
+
   it('reads connected xrandr outputs only', () => {
     expect(parseXrandrConnected('Screen 0: minimum\nDP-1 connected primary 1920x1080+0+0\nHDMI-1 disconnected\n')).toEqual(['DP-1'])
   })

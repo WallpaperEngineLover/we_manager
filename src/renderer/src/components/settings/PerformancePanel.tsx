@@ -7,14 +7,8 @@ import ScheduleSettings from './ScheduleSettings'
 import AppRuleSettings from './AppRuleSettings'
 import ProfileSettings from './ProfileSettings'
 import AudioInputSettings from './AudioInputSettings'
-import type { FpsSettings } from './useFpsSettings'
 
-interface Props {
-  fpsSettings: FpsSettings
-}
-
-export default function PerformancePanel({ fpsSettings }: Props) {
-  const { defaultFps } = fpsSettings
+export default function PerformancePanel() {
   const flags = useConfig()?.engineFlags
   const automuteIgnored = useAutomuteIgnored().length > 0
   const hasProfiles = useProfiles().length > 0
@@ -24,10 +18,7 @@ export default function PerformancePanel({ fpsSettings }: Props) {
 
   return (
     <div className="settings-sections max-w-lg">
-      <PerformanceSettings
-        defaultFps={defaultFps.text ? Number(defaultFps.text) : null}
-        onDefaultFpsChanged={(fps) => { defaultFps.load(fps != null ? String(fps) : '') }}
-      />
+      <PerformanceSettings />
 
       <Advanced inUse={automuteIgnored}>
         <AutomuteIgnoreSettings />

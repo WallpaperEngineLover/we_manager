@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EngineFlags } from '@shared/types'
 
 const h = vi.hoisted(() => ({
   help: '',
+  helpFails: false,
   mode: 'per-screen',
   screens: ['DP-1', 'HDMI-A-1'],
   disabled: [] as string[],
@@ -27,7 +28,10 @@ const h = vi.hoisted(() => ({
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp' } }))
 vi.mock('child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('child_process')>()),
-  execFileSync: () => h.help
+  execFileSync: () => {
+    if (h.helpFails) throw new Error('spawnSync env ETIMEDOUT')
+    return h.help
+  }
 }))
 vi.mock('../utils/platform', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../utils/platform')>()),
@@ -54,7 +58,7 @@ vi.mock('./config.service', () => ({
 }))
 
 const { buildLweArgs } = await import('./lwe-args')
-const { resetLweDetection } = await import('./lwe-features')
+const { resetLweDetection, supports } = await import('./lwe-features')
 
 const ALL_FLAGS = [
   '--image-filter', '--window-background', '--window-normal', '--screen-slot', '--screen-span', '--leds-server',
@@ -115,6 +119,7 @@ const busyOptions = {
 
 beforeEach(() => {
   h.help = ALL_FLAGS
+  h.helpFails = false
   h.mode = 'per-screen'
   h.screens = ['DP-1', 'HDMI-A-1']
   h.disabled = []
@@ -125,6 +130,23 @@ beforeEach(() => {
   h.puppet = false
   h.leds = { ...h.leds, enabled: false, sourceMonitor: '', boost: true, reduceFps: false, scene: true, video: true, devices: {} }
   resetLweDetection()
+})
+
+describe('what the engine supports', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('is asked again a while after a --help that failed, an answer is kept', () => {
+    vi.useFakeTimers()
+    h.helpFails = true
+    expect(supports('imageFilter')).toBe(false)
+    h.helpFails = false
+    expect(supports('imageFilter')).toBe(false)
+    vi.advanceTimersByTime(60_000)
+    expect(supports('imageFilter')).toBe(true)
+    h.helpFails = true
+    vi.advanceTimersByTime(600_000)
+    expect(supports('imageFilter')).toBe(true)
+  })
 })
 
 describe('buildLweArgs golden output', () => {
@@ -516,6 +538,23 @@ describe('buildLweArgs golden output', () => {
     expect(buildLweArgs('/w/a', {})).toEqual(expect.arrayContaining(['127.0.0.1:6742']))
     h.leds = { ...h.leds, server: ' led.local:6743 ' }
     expect(buildLweArgs('/w/a', {})).toEqual(expect.arrayContaining(['led.local:6743']))
+  })
+
+  it('centers a freely placed wallpaper where the engine has no alignment values', () => {
+    const scaling = () => buildLweArgs('/w/a', { scalingMode: 'free' }).join(' ')
+    expect(scaling()).toContain('--scaling free')
+    h.help = '--scaling'
+    resetLweDetection()
+    expect(scaling()).toContain('--scaling center')
+  })
+
+  it('gives a split slot the alignment of its wallpaper, but only to an engine that knows it', () => {
+    const slots = [{ path: '/w/a', scalingMode: 'free', alignment: { position: 50, x: 0, y: 50, zoom: 150 } }, { path: '/w/b' }]
+    const args = () => buildLweArgs('/w/a', { screen: 'DP-1', split: { layout: 'aspect', slots } }).join(' ')
+    expect(args()).toContain('--bg /w/a --scaling free --alignment-position 50 --alignment-x 0 --alignment-y 50 --alignment-zoom 150 --screen-slot DP-1 --bg /w/b')
+    h.help = '--scaling'
+    resetLweDetection()
+    expect(args()).not.toContain('--alignment')
   })
 
   it('swaps an unsupported transition for fade', () => {

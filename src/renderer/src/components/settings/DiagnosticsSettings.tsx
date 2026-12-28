@@ -1,28 +1,34 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Loader2, FileText, Undo2 } from 'lucide-react'
+import { ipcMessage } from '@shared/ipcError'
 import SettingsCard from './SettingsCard'
 import DiagnosticsTargetModal, { type DiagnosticsChoice } from './DiagnosticsTargetModal'
-import { useBusy } from '../../hooks/useBusy'
+import { createStore } from '../../hooks/externalStore'
 import { t } from '../../i18n'
 
+// a run goes on, and says how it ended, while another page is open
+const store = createStore<{ busy: boolean; message: { text: string; error: boolean } | null }>({ busy: false, message: null })
+const setMessage = (text: string, error: boolean) => { store.update({ message: { text, error } }) }
+
 export default function DiagnosticsSettings() {
-  const [busy, runBusy] = useBusy()
+  const { busy, message } = store.use()
   const [picking, setPicking] = useState(false)
-  const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null)
   const [resetMessage, setResetMessage] = useState<string | null>(null)
+
+  useEffect(() => () => { if (!store.get().busy) store.update({ message: null }) }, [])
 
   async function collect(choice: DiagnosticsChoice | null) {
     setPicking(false)
-    setMessage(null)
-    await runBusy(async () => {
-      try {
-        const result = await window.electronAPI.diagnostics.collect(choice ?? undefined)
-        if (result.status === 'saved') setMessage({ text: t('diagnostics.saved', { path: result.path }), error: false })
-        else if (result.status === 'no-engine') setMessage({ text: t('diagnostics.noEngine'), error: true })
-      } catch (err) {
-        setMessage({ text: t('diagnostics.failed', { error: (err as Error).message }), error: true })
-      }
-    })
+    store.update({ busy: true, message: null })
+    try {
+      const result = await window.electronAPI.diagnostics.collect(choice ?? undefined)
+      if (result.status === 'saved') setMessage(t('diagnostics.saved', { path: result.path }), false)
+      else if (result.status === 'no-engine') setMessage(t('diagnostics.noEngine'), true)
+    } catch (err) {
+      setMessage(t('diagnostics.failed', { error: ipcMessage(err) }), true)
+    } finally {
+      store.update({ busy: false })
+    }
   }
 
   async function resetCrashes() {

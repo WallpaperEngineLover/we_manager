@@ -1,8 +1,9 @@
 import { WE_APP_ID } from '@shared/constants'
 import { getSteamIdentity } from './config.service'
 import { t } from '../i18n'
-import { stageOfStatus, type PublishInspection, type PublishProgress, type PublishRequest as Request, type PublishResult as Result } from '@shared/workshop-publish'
+import { VISIBILITY_VALUE, stageOfStatus, type PublishVisibility, type PublishInspection, type PublishProgress, type PublishRequest as Request, type PublishResult as Result } from '@shared/workshop-publish'
 import { getLocalAccountId, steamRequest, workshopCall } from './steam.service'
+import { findSteamItem } from './workshop.service'
 import { probeFile } from './video-tools.service'
 import {
   inspectPublishFolder,
@@ -24,17 +25,13 @@ const deps: PublishDeps = {
         onProgress({ stage: stageOfStatus(Number(value.status ?? 0)), done: Number(value.progress ?? 0), total: Number(value.total ?? 0) })
       })
   },
-  itemOwner: async (itemId) => {
-    let item: { owner?: { accountId?: number } } | null
-    try {
-      item = await workshopCall<{ owner?: { accountId?: number } } | null>('getItem', itemId, {})
-    } catch (err) {
-      // Steam refuses an id it no longer knows, a broken connection looks different
-      return /not found|no match|unavailable|invalid/i.test((err as Error).message) ? 'gone' : null
-    }
-    if (!item) return 'gone'
-    if (typeof item.owner?.accountId !== 'number') return null
-    return item.owner.accountId === (await getLocalAccountId()) ? 'own' : 'other'
+  earlierItem: async (itemId) => {
+    const item = await findSteamItem(String(itemId))
+    if (!item) return { owner: 'gone' }
+    if (typeof item.owner?.accountId !== 'number') return { owner: null }
+    if (item.owner.accountId !== (await getLocalAccountId())) return { owner: 'other' }
+    const visibility = (Object.keys(VISIBILITY_VALUE) as PublishVisibility[]).find((name) => VISIBILITY_VALUE[name] === Number(item.visibility))
+    return { owner: 'own', visibility }
   },
   probeVideo: async (file) => {
     const info = await probeFile(file)

@@ -54,6 +54,7 @@ async function fresh(): Promise<{
   const watcher = await import('./watcher.service')
   const { setMainWindow } = await import('../utils/notifyWindow')
   setMainWindow(win)
+  vi.spyOn(globalThis, 'setInterval').mockReturnValue({ unref: () => {} } as never)
   return { lockService, watcher }
 }
 
@@ -183,6 +184,21 @@ describe.skipIf(process.getuid?.() === 0)('changing the workshop folder', () => 
     expect(await isTreeLocked(oldDir)).toBe(false)
     fs.mkdirSync(path.join(oldDir, '333'))
     expect(() => fs.mkdirSync(path.join(newDir, '333'))).toThrow(/EACCES/)
+  })
+
+  it('unlocks a folder locked before the settings were reset once it is chosen again', async () => {
+    const dir = path.join(root, 'games')
+    addItem(dir, '111')
+    workshopPath = dir
+    await (await fresh()).lockService.initWorkshopLock()
+    enabled = false
+    workshopPath = path.join(root, 'default')
+    const { lockService } = await fresh()
+    await lockService.initWorkshopLock()
+    expect(await isTreeLocked(dir)).toBe(true)
+    workshopPath = dir
+    await lockService.onWorkshopPathChanged()
+    expect(await isTreeLocked(dir)).toBe(false)
   })
 
   it('unlocks the old folder when the lock option is off by then', async () => {

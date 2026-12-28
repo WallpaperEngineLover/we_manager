@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   stored: {} as Record<string, unknown>,
   notified: [] as { name: string; state: string }[],
   playlists: [] as unknown[],
+  playing: [] as unknown[],
   profiles: [] as unknown[],
   wallpapers: {} as Record<string, unknown>
 }))
@@ -34,8 +35,15 @@ vi.mock('../utils/flatpak', () => ({ isFlatpak: () => false, hostPidOf: async ()
 vi.mock('../utils/instanceCover', () => ({ instanceDrawingOn: (list: { screen: string }[], screen: string) => list.find((i) => i.screen === screen) }))
 vi.mock('../utils/notifyWindow', () => ({ sendToRenderer: (_c: string, p: { name: string; state: string }) => h.notified.push(p) }))
 vi.mock('./lwe-instances', () => ({ getRunningInstances: () => h.instances, isLweRunning: (s: string) => h.running.has(s) }))
-vi.mock('./profile.service', () => ({ captureScreens: () => h.captured, getProfiles: () => h.profiles }))
-vi.mock('./playlist.service', () => ({ getAllPlaylists: () => h.playlists }))
+vi.mock('./profile.service', () => ({
+  captureScreens: (screens: string[]) => Object.fromEntries(screens.map((screen) => [screen, h.captured[screen] ?? { type: 'stop' }])),
+  getProfiles: () => h.profiles
+}))
+vi.mock('./playlist.service', () => ({
+  getAllPlaylists: () => h.playlists,
+  getPlaylist: (id: string) => (h.playlists as { id: string }[]).find((playlist) => playlist.id === id) ?? null
+}))
+vi.mock('./playlist-player.service', () => ({ getPlaybackStates: () => h.playing }))
 vi.mock('./library.service', () => ({ getWallpaper: (id: string) => h.wallpapers[id] }))
 vi.mock('./rule-actions.service', () => ({ actionScreens: () => h.screens, runAction: h.runAction, runScreenAction: h.runScreenAction }))
 
@@ -63,11 +71,12 @@ beforeEach(() => {
   h.running.clear()
   h.instances = []
   h.playlists = []
+  h.playing = []
   h.profiles = []
   h.wallpapers = {}
   h.screens = ['DP-1']
   h.captured = { 'DP-1': { type: 'wallpaper', wallpaperId: 'old' } }
-  h.runAction.mockResolvedValue(undefined)
+  h.runAction.mockImplementation(async (action: unknown) => { for (const screen of h.screens) h.captured[screen] = action })
   h.runScreenAction.mockResolvedValue(undefined)
   vi.spyOn(console, 'log').mockImplementation(() => undefined)
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
@@ -178,6 +187,124 @@ describe('running rules', () => {
     await vi.advanceTimersByTimeAsync(10_000)
     expect(h.runAction).not.toHaveBeenCalled()
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('a screen that changed while a rule held it', () => {
+  const wallpaper = (wallpaperId: string) => ({ type: 'wallpaper', wallpaperId })
+
+  async function active(screens = ['DP-1']) {
+    h.screens = screens
+    await start([rule({ revert: true, action: wallpaper('of the rule') })])
+    h.processes = new Set(['game'])
+    await vi.advanceTimersByTimeAsync(2000)
+  }
+  async function end() {
+    h.processes = new Set()
+    await vi.advanceTimersByTimeAsync(10_000)
+  }
+
+  it('keeps what was picked or scheduled, the others go back', async () => {
+    h.captured = { 'DP-1': wallpaper('old'), 'DP-2': wallpaper('old 2') }
+    await active(['DP-1', 'DP-2'])
+    h.captured['DP-1'] = { type: 'playlist', playlistId: 'evening' }
+    await end()
+    expect(h.runScreenAction.mock.calls).toEqual([[wallpaper('old 2'), 'DP-2']])
+    expect(h.stored.layers).toEqual({})
+  })
+
+  it('says nothing about going back when there is nothing to go back to', async () => {
+    await active()
+    h.captured['DP-1'] = wallpaper('picked')
+    await end()
+    expect(h.runScreenAction).not.toHaveBeenCalled()
+    expect(h.notified.map(({ state }) => state)).toEqual(['started'])
+  })
+
+  it('keeps a pick that came in while the rule was starting', async () => {
+    h.runAction.mockImplementation(async () => { h.captured['DP-1'] = wallpaper('picked') })
+    await active()
+    await end()
+    expect(h.runScreenAction).not.toHaveBeenCalled()
+  })
+
+  it('goes back on every screen a profile changed', async () => {
+    h.captured = { 'DP-1': wallpaper('old'), 'DP-2': wallpaper('old 2') }
+    h.screens = ['DP-1', 'DP-2']
+    h.runAction.mockImplementation(async () => { h.captured = { 'DP-1': wallpaper('one'), 'DP-2': { type: 'stop' } } })
+    await start([rule({ revert: true, action: { type: 'profile', profileId: 'x' } })])
+    h.processes = new Set(['game'])
+    await vi.advanceTimersByTimeAsync(2000)
+    await end()
+    expect(h.runScreenAction.mock.calls).toEqual([[wallpaper('old'), 'DP-1'], [wallpaper('old 2'), 'DP-2']])
+  })
+
+  it('goes back when the wallpaper of the rule crashed', async () => {
+    await active()
+    delete h.captured['DP-1']
+    await end()
+    expect(h.runScreenAction.mock.calls).toEqual([[wallpaper('old'), 'DP-1']])
+  })
+
+  it('goes back from a playlist of the rule wherever that is by now', async () => {
+    await start([rule({ revert: true, action: { type: 'playlist', playlistId: 'p' } })])
+    h.processes = new Set(['game'])
+    await vi.advanceTimersByTimeAsync(2000)
+    h.captured['DP-1'] = { type: 'playlist', playlistId: 'p', itemId: '2', paused: true }
+    await end()
+    expect(h.runScreenAction.mock.calls).toEqual([[wallpaper('old'), 'DP-1']])
+  })
+
+  it('goes back from the last item of a playlist of the rule that was not resumed after a restart', async () => {
+    h.playlists = [{ id: 'p', title: 'P', items: [{ wallpaperId: 'item' }] }]
+    const ended = async (left: string, playing: unknown[] = []) => {
+      h.runScreenAction.mockClear()
+      h.stored = {}
+      h.captured = { 'DP-1': wallpaper('old') }
+      await start([rule({ revert: true, action: { type: 'playlist', playlistId: 'p' } })])
+      h.processes = new Set(['game'])
+      await vi.advanceTimersByTimeAsync(2000)
+      h.captured['DP-1'] = wallpaper(left)
+      h.playing = playing
+      await end()
+      return h.runScreenAction.mock.calls
+    }
+    expect(await ended('item')).toEqual([[wallpaper('old'), 'DP-1']])
+    expect(await ended('picked')).toEqual([])
+    expect(await ended('item', [{ screen: 'DP-1', playlistId: 'p' }])).toEqual([])
+  })
+
+  it('hands the original on when the wallpaper of the lower of two rules crashed', async () => {
+    h.captured = { 'DP-1': wallpaper('old') }
+    const upper = rule({ id: 'r2', condition: { type: 'process', names: ['tool'] }, revert: true, action: wallpaper('of the upper') })
+    await start([rule({ revert: true, action: wallpaper('of the rule') }), upper])
+    h.processes = new Set(['game'])
+    await vi.advanceTimersByTimeAsync(2000)
+    delete h.captured['DP-1']
+    h.processes = new Set(['game', 'tool'])
+    await vi.advanceTimersByTimeAsync(2000)
+    h.processes = new Set(['tool'])
+    await vi.advanceTimersByTimeAsync(10_000)
+    await end()
+    expect(h.runScreenAction.mock.calls).toEqual([[wallpaper('old'), 'DP-1']])
+  })
+
+  it('does not put a group of screens over it', async () => {
+    const span = { type: 'span', wallpaperId: 'wide', screens: ['DP-1', 'DP-2'] }
+    h.captured = { 'DP-1': span, 'DP-2': span }
+    await active(['DP-1', 'DP-2'])
+    h.captured['DP-2'] = wallpaper('picked')
+    await end()
+    expect(h.runScreenAction.mock.calls).toEqual([[wallpaper('wide'), 'DP-1']])
+  })
+
+  it('brings a group of screens back when only one of them had the rule', async () => {
+    const span = { type: 'span', wallpaperId: 'wide', screens: ['DP-1', 'DP-2'] }
+    h.captured = { 'DP-1': span, 'DP-2': span }
+    await active(['DP-1'])
+    delete h.captured['DP-2']
+    await end()
+    expect(h.runScreenAction.mock.calls).toEqual([[span, 'DP-1']])
   })
 })
 

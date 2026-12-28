@@ -3,6 +3,7 @@ import {
   AUDIO_GRACE_MS,
   PROCESS_GRACE_MS,
   normalizeProcessName,
+  noteShown,
   parseProcessNames,
   popLayers,
   pushLayer,
@@ -126,6 +127,16 @@ describe('layers', () => {
     const lower = popLayers(layers, 'a')
     expect(lower.restore).toEqual({})
     expect(popLayers(lower.layers, 'b').restore).toEqual({ 'DP-1': 'original' })
+  })
+
+  it('keeps what was put on the screen between two rules when the lower one ends first', () => {
+    const same = (a: string, b: string): boolean => a === b
+    let layers = noteShown(pushLayer({}, 'DP-1', 'a', 'original'), 'a', { 'DP-1': 'from a' })
+    const direct = popLayers(pushLayer(layers, 'DP-1', 'b', 'from a'), 'a', same)
+    expect(popLayers(direct.layers, 'b', same).restore).toEqual({ 'DP-1': 'original' })
+
+    layers = pushLayer(layers, 'DP-1', 'b', 'picked')
+    expect(popLayers(popLayers(layers, 'a', same).layers, 'b', same).restore).toEqual({ 'DP-1': 'picked' })
   })
 
   it('leaves screens the rule never touched alone', () => {

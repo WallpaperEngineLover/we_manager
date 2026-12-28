@@ -52,11 +52,11 @@ interface Calls {
   updated: { id: bigint; details: Record<string, unknown> }[]
 }
 
-function fakeSteam(over: { failUpdate?: boolean; agreement?: boolean; owner?: 'own' | 'other' | 'gone' | null } = {}): { deps: PublishDeps; calls: Calls } {
+function fakeSteam(over: { failUpdate?: boolean; agreement?: boolean; owner?: 'own' | 'other' | 'gone' | null; visibility?: PublishRequest['visibility'] } = {}): { deps: PublishDeps; calls: Calls } {
   const calls: Calls = { created: 0, updated: [] }
   const deps: PublishDeps = {
     probeVideo: async () => ({ width: 1920, height: 1080 }),
-    itemOwner: async () => (over.owner === undefined ? 'own' : over.owner),
+    earlierItem: async () => ({ owner: over.owner === undefined ? 'own' : over.owner, visibility: over.visibility }),
     uploader: {
       createItem: async () => {
         calls.created++
@@ -200,6 +200,32 @@ describe('workshop publish service', () => {
     expect(calls.updated[1].details.changeNote).toBe('second')
   })
 
+  it('updates the item of an id that is written as a number', async () => {
+    const { deps, calls } = fakeSteam()
+    const folder = videoFolder({ workshopid: 2813458732 })
+    expect((await inspectPublishFolder(folder, deps)).idOwner).toBe('own')
+    await publishFolder(request(folder), deps)
+    expect(calls.created).toBe(0)
+    expect(calls.updated[0].id).toBe(2813458732n)
+  })
+
+  it('publishes files that project.json spells in another case', async () => {
+    const { deps, calls } = fakeSteam()
+    const folder = videoFolder({ file: 'Clip.mp4', preview: 'Preview.JPG' })
+    const probed: string[] = []
+    deps.probeVideo = async (file) => {
+      probed.push(path.basename(file))
+      return { width: 1920, height: 1080 }
+    }
+    expect((await publishFolder(request(folder), deps)).ok).toBe(true)
+    expect(calls.updated[0].details.previewPath).toBe(path.join(fs.realpathSync(folder), 'preview.jpg'))
+    expect(probed).toEqual(['clip.mp4'])
+
+    const scene = videoFolder({ type: 'scene', file: 'Scene.json' })
+    fs.writeFileSync(path.join(scene, 'scene.pkg'), makePkg({ 'scene.json': '{"general":{"bloom":true,"hdr":true,"orthogonalprojection":{"width":2560,"height":1440}}}' }))
+    expect((await inspectPublishFolder(scene, deps)).tags).toEqual(['Scene', 'Everyone', '2560 x 1440', 'HDR', 'Anime'])
+  })
+
   it('makes a new item when the id in project.json is somebody else\'s', async () => {
     const { deps, calls } = fakeSteam({ owner: 'other' })
     const folder = videoFolder({ workshopid: '555', workshopurl: 'steam://url/CommunityFilePage/555' })
@@ -240,6 +266,35 @@ describe('workshop publish service', () => {
     const retry = fakeSteam()
     expect((await publishFolder(request(folder), retry.deps)).ok).toBe(true)
     expect(retry.calls.created).toBe(0)
+  })
+
+  it('tells who may see the earlier item, and leaves that alone in an update that does not say', async () => {
+    const { deps, calls } = fakeSteam({ visibility: 'public' })
+    const folder = videoFolder({ workshopid: '555' })
+    expect((await inspectPublishFolder(folder, deps)).visibility).toBe('public')
+    await publishFolder(request(folder, { visibility: undefined }), deps)
+    expect(calls.updated[0].details.visibility).toBeUndefined()
+    await publishFolder(request(folder, { visibility: 'public' }), deps)
+    expect(calls.updated[1].details.visibility).toBe(0)
+    await publishFolder(request(videoFolder(), { visibility: undefined }), deps)
+    expect(calls.updated[2].details.visibility).toBe(2)
+  })
+
+  it('cuts a change note by bytes and never inside a character', async () => {
+    const { deps, calls } = fakeSteam()
+    await publishFolder(request(videoFolder(), { changeNote: `a${'ж'.repeat(5000)}` }), deps)
+    expect(calls.updated[0].details.changeNote).toBe(`a${'ж'.repeat(3999)}`)
+  })
+
+  it('finds a scene in a package named after its file, or gifscene.pkg', async () => {
+    const scene = JSON.stringify({ general: { orthogonalprojection: { width: 1920, height: 1080 } } })
+    for (const [pkg, file] of [['gifscene.pkg', 'gifscene.json'], ['audiophile.pkg', 'audiophile.json'], ['gifscene.pkg', 'scene.json']]) {
+      const folder = videoFolder({ type: 'scene', file })
+      fs.writeFileSync(path.join(folder, pkg), makePkg({ [file]: scene }))
+      const found = await inspectPublishFolder(folder, fakeSteam().deps)
+      expect(found.canPublish).toBe(true)
+      expect(found.draft.resolution).toBe('1920 x 1080')
+    }
   })
 
   it('never calls Steam for a folder with an error', async () => {

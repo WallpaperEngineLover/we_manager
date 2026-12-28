@@ -25,8 +25,7 @@ export default function LibraryMenus({ tree, ctxMenu, onCloseCtxMenu, ctxWallpap
     setFolderMenu,
     blankMenu,
     setBlankMenu,
-    setRenamingId,
-    setRenameValue,
+    startRenaming,
     startCreatingFolder,
     handleDeleteFolder
   } = tree
@@ -43,8 +42,7 @@ export default function LibraryMenus({ tree, ctxMenu, onCloseCtxMenu, ctxWallpap
           <MenuItem
             icon={Pencil}
             onClick={() => {
-              setRenamingId(folderMenu.folder.id)
-              setRenameValue(folderMenu.folder.title)
+              startRenaming(folderMenu.folder)
               setFolderMenu(null)
             }}
           >

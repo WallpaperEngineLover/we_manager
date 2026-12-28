@@ -75,7 +75,6 @@ export default function PlaylistListPanel({
     await window.electronAPI.playlist.delete(id)
     if (activePlaylistId === id) setActivePlaylistId(null)
     invalidatePlaylists()
-    void queryClient.invalidateQueries({ queryKey: ['playlist-playback-state'] })
   }
 
   function startCreating() {

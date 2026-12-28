@@ -9,7 +9,8 @@ import {
   WE_AGE_RATINGS,
   WE_GENRES,
   ALL_RESOLUTION_TAGS,
-  migrateResolutionSelection
+  migrateResolutionSelection,
+  savedResolutions
 } from '../../constants/weFilters'
 
 export const STORAGE_KEY = 'we-workshop-filters'
@@ -27,11 +28,17 @@ export type TrendDays = (typeof TREND_DAYS)[number]
 export type TrendWindow = TrendDays | string
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
 const DAY_MS = 86_400_000
+// the most ISteamUGC::SetRankedByTrendDays takes
+export const MAX_TREND_DAYS = 365
 
 export function loadTrendWindow(stored: unknown): TrendWindow {
   if (TREND_DAYS.includes(stored as TrendDays)) return stored as TrendDays
-  if (typeof stored === 'string' && ISO_DATE.test(stored)) return stored
+  if (typeof stored === 'string' && isRealDate(stored)) return stored < earliestTrendDate() ? MAX_TREND_DAYS : stored
   return 7
+}
+
+export function earliestTrendDate(now = new Date()): string {
+  return isoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (MAX_TREND_DAYS - 1)))
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -45,13 +52,18 @@ export function parseIsoDate(value: string): Date | null {
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null
 }
 
+/** a date field reports 0002-05-01 after the first digit of the year */
+export function isRealDate(value: string): boolean {
+  return ISO_DATE.test(value) && Number(value.slice(0, 4)) >= 2000
+}
+
 // a start date counts itself and today, so picking today means one day
 export function trendWindowDays(window: TrendWindow, now = new Date()): number {
   if (typeof window === 'number') return window
   const since = parseIsoDate(window)
   if (!since) return 7
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  return Math.max(1, Math.round((today.getTime() - since.getTime()) / DAY_MS) + 1)
+  return Math.min(MAX_TREND_DAYS, Math.max(1, Math.round((today.getTime() - since.getTime()) / DAY_MS) + 1))
 }
 /** 'any', a preset of the last N days, or a custom 'YYYY-MM-DD' range where either end may be empty */
 export type PublishedRange = 'any' | TrendDays | { from: string; to: string }
@@ -60,7 +72,7 @@ export function loadPublishedRange(stored: unknown): PublishedRange {
   if (TREND_DAYS.includes(stored as TrendDays)) return stored as TrendDays
   if (stored && typeof stored === 'object') {
     const { from, to } = stored as Record<string, unknown>
-    const valid = (v: unknown) => v === '' || (typeof v === 'string' && ISO_DATE.test(v))
+    const valid = (v: unknown) => v === '' || (typeof v === 'string' && isRealDate(v))
     if (valid(from) && valid(to) && (from || to)) return { from: from as string, to: to as string }
   }
   return 'any'
@@ -101,6 +113,7 @@ export const ALL_TAGS = {
 }
 export type TagCategory = keyof typeof ALL_TAGS
 export const TAG_CATEGORIES = Object.keys(ALL_TAGS) as TagCategory[]
+const ASSET_CATEGORIES: TagCategory[] = ['assetTypes', 'assetGenres', 'scriptTypes']
 export const OR_CATEGORIES: TagCategory[] = ['types', 'ageRatings', 'resolutions', 'genres']
 
 export interface WorkshopFilterState extends Record<TagCategory, string[]> {
@@ -150,14 +163,19 @@ export function loadFilters(stored: unknown): WorkshopFilterState {
   }
   if (parsed['_v'] !== STORAGE_VERSION) return DEFAULT_STATE
   const state = { ...DEFAULT_STATE, ...parsed }
-  if ('resolutions' in parsed) state.resolutions = migrateResolutionSelection(parsed.resolutions)
+  if ('resolutions' in parsed) state.resolutions = savedResolutions(parsed.resolutions)
   return state
+}
+
+export function assetsShown({ types }: WorkshopFilterState): boolean {
+  return types.includes('Asset') || types.length === 0
 }
 
 export function effectiveTags(filters: WorkshopFilterState): Record<TagCategory, string[]> {
   const result = {} as Record<TagCategory, string[]>
   for (const key of TAG_CATEGORIES) {
-    result[key] = filters[key].length === ALL_TAGS[key].length ? [] : filters[key]
+    const hidden = ASSET_CATEGORIES.includes(key) && !assetsShown(filters)
+    result[key] = hidden || filters[key].length === ALL_TAGS[key].length ? [] : filters[key]
   }
   return result
 }

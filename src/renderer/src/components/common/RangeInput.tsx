@@ -8,14 +8,13 @@ interface Props {
   max: number
   step?: number
   value: number
-  disabled?: boolean
   title?: string
   className?: string
   onLive?: (value: number) => void
   onCommit: (value: number) => void
 }
 
-export default function RangeInput({ min, max, step, value, disabled, title, className, onLive, onCommit }: Props) {
+export default function RangeInput({ min, max, step, value, title, className, onLive, onCommit }: Props) {
   const [machine] = useState(createRangeCommit)
 
   function end() {
@@ -39,9 +38,8 @@ export default function RangeInput({ min, max, step, value, disabled, title, cla
       max={max}
       step={step}
       value={value}
-      disabled={disabled}
       title={title}
-      className={`w-full touch-none accent-accent-500 disabled:opacity-50 ${className ?? ''}`}
+      className={`w-full touch-none accent-accent-500 ${className ?? ''}`}
       onPointerDown={pointerDown}
       onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => { machine.keyDown(e.key) }}
       onChange={(e: ChangeEvent<HTMLInputElement>) => {

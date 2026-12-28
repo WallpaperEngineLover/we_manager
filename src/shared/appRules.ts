@@ -79,6 +79,8 @@ export function stepAppRules(previous: RuleStates, rules: AppRule[], observation
 export interface LayerEntry<A> {
   ruleId: string
   previous: A
+  /** what the rule put on the screen, unset until it did */
+  shown?: A
 }
 
 export type ScreenLayers<A> = Record<string, LayerEntry<A>[]>
@@ -87,9 +89,19 @@ export function pushLayer<A>(layers: ScreenLayers<A>, screen: string, ruleId: st
   return { ...layers, [screen]: [...(layers[screen] ?? []).filter((entry) => entry.ruleId !== ruleId), { ruleId, previous }] }
 }
 
+export function noteShown<A>(layers: ScreenLayers<A>, ruleId: string, shown: Record<string, A>): ScreenLayers<A> {
+  return Object.fromEntries(
+    Object.entries(layers).map(([screen, stack]) => [
+      screen,
+      stack.map((entry) => (entry.ruleId === ruleId ? { ...entry, shown: shown[screen] } : entry))
+    ])
+  )
+}
+
 export function popLayers<A>(
   layers: ScreenLayers<A>,
-  ruleId: string
+  ruleId: string,
+  same: (a: A, b: A) => boolean = () => true
 ): { layers: ScreenLayers<A>; restore: Record<string, A> } {
   const next: ScreenLayers<A> = {}
   const restore: Record<string, A> = {}
@@ -104,7 +116,8 @@ export function popLayers<A>(
     const rest = [...stack]
     const [removed] = rest.splice(index, 1)
     if (index === stack.length - 1) restore[screen] = removed.previous
-    else rest[index] = { ...rest[index], previous: removed.previous }
+    // unless something else took the screen from this rule before the next one came
+    else if (!removed.shown || same(rest[index].previous, removed.shown)) rest[index] = { ...rest[index], previous: removed.previous }
     if (rest.length > 0) next[screen] = rest
   }
 

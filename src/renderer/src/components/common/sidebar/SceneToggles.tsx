@@ -26,7 +26,7 @@ function ToggleRow({ icon: Icon, label, title, on, busy, live, onClick, first }:
     >
       <Icon size={12} />
       <span className="flex-1 text-left">{label}</span>
-      {live && <LiveBadge label={t('image.live')} />}
+      {live && <LiveBadge />}
       {busy ? (
         <Loader2 size={14} className="animate-spin text-gray-500" />
       ) : on ? (

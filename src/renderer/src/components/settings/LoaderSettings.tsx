@@ -1,26 +1,18 @@
-import { useState } from 'react'
 import { Gauge } from 'lucide-react'
 import { MAX_LOADER_THREADS, clampLoaderThreads } from '@shared/loader'
+import DraftInput from '../common/DraftInput'
 import ToggleRow from '../common/ToggleRow'
 import { useConfigSection } from '../../hooks/queries'
 import { t } from '../../i18n'
 import { SectionTitle, textInputClass } from './SettingsCard'
-import { blurOnEnter } from '../../utils/dom'
 
 export default function LoaderSettings() {
   const [loader, change] = useConfigSection(
     (cfg) => cfg.loader,
     (next) => window.electronAPI.config.setLoader(next)
   )
-  const [threadsText, setThreadsText] = useState<string | null>(null)
 
   if (!loader) return null
-
-  function commitThreads() {
-    if (threadsText === null) return
-    change({ threads: clampLoaderThreads(parseInt(threadsText, 10)) })
-    setThreadsText(null)
-  }
 
   const workersOff = !loader.textures
 
@@ -46,15 +38,13 @@ export default function LoaderSettings() {
       </ToggleRow>
       <div className="mt-3" title={workersOff ? t('settings.loaderNeedsTextures') : undefined}>
         <label className="block text-xs text-gray-400 mb-1">{t('settings.loaderThreads')}</label>
-        <input
+        <DraftInput
           type="number"
           min={0}
           max={MAX_LOADER_THREADS}
-          value={threadsText ?? loader.threads}
+          saved={String(loader.threads)}
+          commit={(text) => { change({ threads: clampLoaderThreads(parseInt(text, 10)) }) }}
           disabled={workersOff}
-          onChange={(e) => { setThreadsText(e.target.value) }}
-          onBlur={commitThreads}
-          onKeyDown={blurOnEnter}
           className={`w-28 ${textInputClass} disabled:opacity-50`}
         />
       </div>

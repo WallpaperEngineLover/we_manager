@@ -11,6 +11,8 @@ const m = vi.hoisted(() => ({
   lweInstalled: true,
   exec: vi.fn<(...args: unknown[]) => Promise<unknown>>(() => Promise.resolve({ stdout: '' })),
   launch: vi.fn<(path: string, opts: unknown) => Promise<void>>(() => Promise.resolve()),
+  stop: vi.fn<(screen?: string) => Promise<void>>(() => Promise.resolve()),
+  forget: vi.fn<(cmd: string) => void>(),
   ensureDependency: vi.fn<(w: unknown, mode?: string) => Promise<void>>(() => Promise.resolve()),
   cfg: { volume: 15, defaultFps: null as number | null, recommended: false, recommendedWeb: false, flags: {} as Record<string, unknown> },
   videoFps: vi.fn<(file: string) => Promise<number | undefined>>(),
@@ -22,11 +24,13 @@ vi.mock('os', async (orig) => ({ ...(await orig<typeof import('os')>()), platfor
 vi.mock('../utils/platform', () => ({ detectDisplayServer: () => m.displayServer, detectDesktopEnv: () => m.desktop }))
 vi.mock('../utils/flatpak', () => ({
   hostCommand: (file: string, args: string[]) => [file, args],
-  isHostCommandAvailable: (c: string) => m.commands.has(c)
+  isHostCommandAvailable: (c: string) => m.commands.has(c),
+  invalidateHostCommandCache: m.forget
 }))
 vi.mock('../utils/exec', () => ({ execFileAsync: m.exec }))
 vi.mock('./lwe-binary', () => ({ getLweStatus: () => ({ installed: m.lweInstalled }) }))
 vi.mock('./lwe-launch', () => ({ launchLweAsync: m.launch }))
+vi.mock('./lwe-instances', () => ({ stopLwe: m.stop }))
 vi.mock('./dependency.service', () => ({ ensureDependencyInstalled: m.ensureDependency }))
 vi.mock('./config.service', () => ({
   getDefaultFps: () => m.cfg.defaultFps,
@@ -127,9 +131,10 @@ describe('applyWallpaper', () => {
     expect(statics.applySwaybg).toHaveBeenCalledWith('/i.png')
   })
 
-  it('explains when no tool is installed', async () => {
+  it('explains when no tool is installed, and looks again the next time', async () => {
     m.displayServer = 'x11'
     await expect(svc.applyWallpaper('/i.png')).rejects.toThrow(/No supported wallpaper backend/)
+    expect(m.forget.mock.calls.map(([cmd]) => cmd)).toEqual(expect.arrayContaining(['feh', 'swaybg', 'awww', 'hyprpaper']))
   })
 
   it('works on macOS and Windows and refuses unknown systems', async () => {
@@ -148,6 +153,7 @@ describe('lweOptionsFor', () => {
   it('takes the fps from the options, then the wallpaper, then the default', async () => {
     expect((await svc.lweOptionsFor(wp(), { fps: 20 })).fps).toBe(20)
     expect((await svc.lweOptionsFor(wp({ fpsOverride: 24 }))).fps).toBe(24)
+    expect((await svc.lweOptionsFor(wp({ fpsOverride: 29.5 }))).fps).toBe(29)
     m.cfg.defaultFps = 45
     expect((await svc.lweOptionsFor(wp())).fps).toBe(45)
   })
@@ -239,7 +245,20 @@ describe('applyWallpaperMeta', () => {
     fs.writeFileSync(path.join(dir, 'preview.jpg'), '')
     m.commands.add('feh')
     m.displayServer = 'x11'
-    await expect(svc.applyWallpaperMeta(wp({ type: 'application', localPath: dir }))).resolves.toBe(path.join(dir, 'preview.jpg'))
+    await expect(svc.applyWallpaperMeta(wp({ type: 'application', localPath: dir }), { screen: 'DP-1' })).resolves.toBe(path.join(dir, 'preview.jpg'))
+    expect(m.stop).toHaveBeenCalledWith('DP-1')
+  })
+
+  it('launches nothing when something newer took the screen while it was worked out', async () => {
+    let probed: (fps: number) => void = () => {}
+    m.cfg.recommended = true
+    m.videoFps.mockReturnValueOnce(new Promise((resolve) => { probed = resolve }))
+    let newer = false
+    const applied = svc.applyWallpaperMeta(wp({ type: 'video' }), { screen: 'DP-1', overtaken: () => newer })
+    newer = true
+    probed(30)
+    await expect(applied).resolves.toBeNull()
+    expect(m.launch).not.toHaveBeenCalled()
   })
 
   it('takes any image, or a file as it is, and complains about empty or missing folders', async () => {

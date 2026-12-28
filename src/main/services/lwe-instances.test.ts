@@ -142,6 +142,19 @@ describe('adopting engines of an earlier run', () => {
     expect(svc.instances.size).toBe(0)
   })
 
+  it('reports it also when somebody else looked first', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout'] })
+    writeEntries([entry()])
+    const exits: unknown[] = []
+    svc.onLweExit((info) => exits.push(info))
+    svc.getRunningInstances()
+    svc.instances.get('DP-1')!.pid = DEAD_PID
+    expect(svc.isLweRunning()).toBe(false)
+    await vi.advanceTimersByTimeAsync(3100)
+    expect(exits).toHaveLength(1)
+    expect(svc.instances.size).toBe(0)
+  })
+
   it('does not report an engine that was stopped on purpose', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout'] })
     writeEntries([entry()])

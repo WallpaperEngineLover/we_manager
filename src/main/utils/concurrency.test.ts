@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { forEachLimit, serialQueue } from './concurrency'
+import { describe, expect, it, vi } from 'vitest'
+import { delayedSave, forEachLimit, serialQueue } from './concurrency'
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -35,6 +35,29 @@ describe('serialQueue', () => {
     await first.catch(() => undefined)
     await second
     expect(starts[1] - starts[0]).toBeGreaterThanOrEqual(35)
+  })
+})
+
+describe('delayedSave', () => {
+  it('saves once for several changes, at once on a flush, and not without a change', () => {
+    vi.useFakeTimers()
+    try {
+      const save = vi.fn<() => void>()
+      const saving = delayedSave(save, 1000)
+      saving.flush()
+      saving.soon()
+      vi.advanceTimersByTime(600)
+      saving.soon()
+      expect(save).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(400)
+      expect(save).toHaveBeenCalledTimes(1)
+      saving.soon()
+      saving.flush()
+      vi.advanceTimersByTime(5000)
+      expect(save).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

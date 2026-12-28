@@ -1,21 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Mic, RefreshCw } from 'lucide-react'
 import type { EngineFlags } from '@shared/types'
-import { useConfig } from '../../hooks/queries'
+import { useConfig, useEngineFlags } from '../../hooks/queries'
 import { inputClass } from '../common/inputClass'
-import CommitRange from '../common/sidebar/CommitRange'
+import RangeInput from '../common/RangeInput'
 import { t } from '../../i18n'
 import { SectionTitle } from './SettingsCard'
 
 export default function AudioInputSettings() {
-  const queryClient = useQueryClient()
   const config = useConfig()
-  const flags: EngineFlags = config?.engineFlags ?? {}
-  const latestFlags = useRef(flags)
-  useEffect(() => {
-    latestFlags.current = flags
-  })
+  const { flags, update } = useEngineFlags()
   const { data: devices = [], refetch } = useQuery({
     queryKey: ['audio-inputs'],
     queryFn: () => window.electronAPI.lwe.listAudioInputs()
@@ -25,18 +20,9 @@ export default function AudioInputSettings() {
 
   if (!config || devices.length === 0) return null
 
-  async function save(patch: EngineFlags) {
-    const next = { ...latestFlags.current, ...patch }
-    latestFlags.current = next
-    queryClient.setQueryData(['config'], { ...config!, engineFlags: next })
-    await window.electronAPI.config.setEngineFlags(next)
-    void queryClient.invalidateQueries({ queryKey: ['config'] })
-  }
-
-  function commit() {
-    const pending = sliding
-    if (Object.keys(pending).length === 0) return
-    void save(pending).then(() => { setSliding((cur) => (cur === pending ? {} : cur)) }).catch(console.error)
+  function commit(patch: EngineFlags) {
+    setSliding(patch)
+    void update(patch).catch(console.error).finally(() => { setSliding((cur) => (cur === patch ? {} : cur)) })
   }
 
   const device = flags.audioInput ?? 'default'
@@ -52,7 +38,7 @@ export default function AudioInputSettings() {
         <Mic size={14} className="text-gray-400" />
         <select
           value={device}
-          onChange={(e) => void save({ audioInput: e.target.value === 'default' ? undefined : e.target.value })}
+          onChange={(e) => void update({ audioInput: e.target.value === 'default' ? undefined : e.target.value })}
           className={`${inputClass} min-w-0 flex-1`}
         >
           <option value="default">{t('audioInput.default')}</option>
@@ -76,13 +62,12 @@ export default function AudioInputSettings() {
       <div className="mt-3">
         <label className="block text-xs text-gray-400 mb-1">{t('audioInput.volume', { value: volume })}</label>
         <div className="w-56">
-          <CommitRange
+          <RangeInput
             min={0}
             max={100}
             value={volume}
-            disabled={false}
-            onSlide={(v) => { setSliding((cur) => ({ ...cur, audioInputVolume: v })) }}
-            onCommit={commit}
+            onLive={(v) => { setSliding({ audioInputVolume: v }) }}
+            onCommit={(v) => { commit({ audioInputVolume: v }) }}
           />
         </div>
       </div>
@@ -90,13 +75,12 @@ export default function AudioInputSettings() {
       <div className="mt-3">
         <label className="block text-xs text-gray-400 mb-1">{t('audioInput.threshold', { value: threshold })}</label>
         <div className="w-56">
-          <CommitRange
+          <RangeInput
             min={0}
             max={500}
             value={threshold}
-            disabled={false}
-            onSlide={(v) => { setSliding((cur) => ({ ...cur, audioInputThreshold: v })) }}
-            onCommit={commit}
+            onLive={(v) => { setSliding({ audioInputThreshold: v }) }}
+            onCommit={(v) => { commit({ audioInputThreshold: v }) }}
           />
         </div>
         <p className="mt-1 text-xs text-gray-600">{t('audioInput.thresholdHint')}</p>

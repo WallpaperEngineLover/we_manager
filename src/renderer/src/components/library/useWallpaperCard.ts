@@ -1,7 +1,10 @@
 import { useState, useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { WallpaperMeta } from '@shared/types'
+import { ipcMessage } from '@shared/ipcError'
 import { useToast } from '../common/Toast'
+import { MAX_FPS } from '../common/sidebar/BasicsRows'
+import { useSidebarPersist } from '../common/sidebar/sidebarPersist'
 import { useBusy } from '../../hooks/useBusy'
 import { t } from '../../i18n'
 import { useApplyWallpaper } from '../../hooks/useWallpaperActions'
@@ -41,6 +44,7 @@ export function useWallpaperCard({ wallpaper, currentPlaylistId, isInCurrentPlay
   const { showToast } = useToast()
   const applyWallpaper = useApplyWallpaper()
   const queryClient = useQueryClient()
+  const { persistAndMaybeRelaunch } = useSidebarPersist({ id: wallpaper.id, localPath: wallpaper.localPath, isActive: false })
   const [isApplying, runApply] = useBusy()
   const [unsubState, setUnsubState] = useState<'idle' | 'confirm' | 'pending'>('idle')
   const [error, setError] = useState<string | null>(null)
@@ -69,7 +73,7 @@ export function useWallpaperCard({ wallpaper, currentPlaylistId, isInCurrentPlay
     try {
       await window.electronAPI.steam.redownload(wallpaper.id)
     } catch (err) {
-      setError((err as Error).message)
+      setError(ipcMessage(err))
     } finally {
       void refreshLibrary()
       setIsRedownloading(false)
@@ -81,12 +85,17 @@ export function useWallpaperCard({ wallpaper, currentPlaylistId, isInCurrentPlay
     await runApply(() => applyWallpaper(wallpaper.id, undefined, setError))
   }
 
-  function handleFpsBlur() {
+  // what the number field can't read arrives as empty, which would take the limit away
+  function handleFpsBlur(unreadable = false) {
+    if (unreadable) {
+      setFpsInput(String(wallpaper.fpsOverride ?? ''))
+      return
+    }
     const trimmed = fpsInput.trim()
-    const parsed = trimmed === '' ? undefined : parseInt(trimmed, 10)
+    const parsed = trimmed === '' ? undefined : Math.min(parseInt(trimmed, 10), MAX_FPS)
     if (parsed !== undefined && (isNaN(parsed) || parsed < 1)) return
-    if (parsed === wallpaper.fpsOverride) return
-    window.electronAPI.library.update(wallpaper.id, { fpsOverride: parsed }).then(refreshLibrary).catch(console.error)
+    setFpsInput(parsed === undefined ? '' : String(parsed))
+    if (parsed !== wallpaper.fpsOverride) void persistAndMaybeRelaunch({ fpsOverride: parsed })
   }
 
   async function handleAddToPlaylist() {
@@ -98,7 +107,7 @@ export function useWallpaperCard({ wallpaper, currentPlaylistId, isInCurrentPlay
         showToast(t('playlist.addedToCurrent'))
         void queryClient.invalidateQueries({ queryKey: ['playlists'] })
       } catch (err) {
-        setError((err as Error).message)
+        setError(ipcMessage(err))
       }
     })
   }
@@ -118,7 +127,7 @@ export function useWallpaperCard({ wallpaper, currentPlaylistId, isInCurrentPlay
       void queryClient.invalidateQueries({ queryKey: ['folders'] })
       await refreshLibrary()
     } catch (err) {
-      setError((err as Error).message)
+      setError(ipcMessage(err))
     } finally {
       // one with a backup keeps its card
       setUnsubState('idle')

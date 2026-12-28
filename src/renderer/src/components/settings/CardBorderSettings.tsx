@@ -4,6 +4,7 @@ import { AlertTriangle, Heart, RotateCcw, ThumbsDown, ThumbsUp, type LucideIcon 
 import { CARD_BORDER_KINDS, DEFAULT_CARD_BORDERS, type CardBorderKind, type CardBorders } from '@shared/cardBorders'
 import Toggle from '../common/Toggle'
 import SettingsCard from './SettingsCard'
+import { patchConfig, saveConfig } from '../../hooks/queries'
 import { useCardBorders } from '../../hooks/useCardBorders'
 import { t } from '../../i18n'
 import type { MessageKey } from '@shared/i18n'
@@ -33,14 +34,14 @@ export default function CardBorderSettings() {
   function change(kind: CardBorderKind, patch: Partial<CardBorders[CardBorderKind]>) {
     const next = { ...borders, [kind]: { ...borders[kind], ...patch } }
     setDraft(next)
-    queryClient.setQueryData(['config'], (old: object | undefined) => (old ? { ...old, cardBorders: next } : old))
+    patchConfig(queryClient, { cardBorders: next })
     if (saveTimer.current) clearTimeout(saveTimer.current)
     unsaved.current = next
     saveTimer.current = setTimeout(() => {
       unsaved.current = null
-      void window.electronAPI.config.setCardBorders(next).then(() => {
-        setDraft(null)
-        void queryClient.invalidateQueries({ queryKey: ['config'] })
+      void saveConfig(queryClient, { cardBorders: next }, () => window.electronAPI.config.setCardBorders(next)).then(() => {
+        // a newer change is still waiting
+        if (!unsaved.current) setDraft(null)
       }).catch(console.error)
     }, SAVE_DELAY_MS)
   }

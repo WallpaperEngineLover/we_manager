@@ -1,4 +1,5 @@
 import { Lightbulb } from 'lucide-react'
+import { validLedServer } from '@shared/leds'
 import ToggleRow from '../common/ToggleRow'
 import { useConfigSection } from '../../hooks/queries'
 import { t } from '../../i18n'
@@ -15,6 +16,7 @@ export default function LedSettings() {
 
   if (!leds) return null
   const fromWallpaper = leds.source === 'wallpaper'
+  const usedServer = validLedServer(leds.server)
 
   return (
     <div>
@@ -46,6 +48,7 @@ export default function LedSettings() {
               onChange={(e) => { change({ server: e.target.value }); }}
               className={`w-56 ${textInputClass}`}
             />
+            {usedServer !== leds.server.trim() && <p className="mt-1 text-xs text-amber-400">{t('settings.ledsBadServer', { server: usedServer })}</p>}
           </SettingField>
           <SettingField label={t('settings.ledsBrightness', { value: leds.brightness })}>
             <input

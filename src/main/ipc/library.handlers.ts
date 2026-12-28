@@ -2,6 +2,7 @@ import { ipcMain, BrowserWindow } from 'electron'
 import { IpcChannels } from '@shared/ipc-channels'
 import * as library from '../services/library.service'
 import { checkOutdatedBackups } from '../services/backup.service'
+import { pushToEngines } from '../services/display.service'
 import { restoreRepairStashes } from '../services/workshop-verify.service'
 import { deleteLocalWallpapers, transferWallpapers, type TransferMode } from '../services/library-transfer.service'
 import { editOwnTags } from '../services/own-tags.service'
@@ -46,8 +47,10 @@ export function registerLibraryHandlers(win: BrowserWindow): void {
     return library.getDistinctTags()
   })
 
-  ipcMain.handle(IpcChannels.LIBRARY_RESET_FPS_OVERRIDES, () => {
-    return library.resetAllFpsOverrides()
+  ipcMain.handle(IpcChannels.LIBRARY_RESET_FPS_OVERRIDES, async () => {
+    const result = library.resetAllFpsOverrides()
+    await pushToEngines({ fps: true })
+    return result
   })
 
   ipcMain.handle(IpcChannels.LIBRARY_CHECK_UNAVAILABLE, () => {

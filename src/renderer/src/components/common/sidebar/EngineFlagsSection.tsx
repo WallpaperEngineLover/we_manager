@@ -1,63 +1,62 @@
 import { Gauge, TriangleAlert } from 'lucide-react'
 import type { EngineFlags, FullscreenPauseMode, WallpaperEngineFlags, WallpaperMeta } from '@shared/types'
-import { hasEngineFlags, normalizeWallpaperFlags } from '@shared/engineFlags'
-import { BOOLEAN_FLAGS, CHOICE_FLAGS, FULLSCREEN_PAUSE_OPTIONS, isChanged, optionLabel, presetName } from '../../../constants/engineFlags'
+import { ENGINE_CHOICE_DEFAULTS, hasEngineFlags, isChosen, normalizeWallpaperFlags } from '@shared/engineFlags'
+import { BOOLEAN_FLAGS, CHOICE_FLAGS, FULLSCREEN_PAUSE_OPTIONS, optionLabel, presetName } from '../../../constants/engineFlags'
 import { useConfig } from '../../../hooks/queries'
 import { setShowAdvanced, useShowAdvanced } from '../../../hooks/useAdvancedSettings'
-import { useBusy } from '../../../hooks/useBusy'
+import { useDraftCommit } from './useDraftCommit'
 import { t } from '../../../i18n'
 import Advanced from '../Advanced'
 import { Options } from '../FormFields'
 import SidebarSection, { CustomBadge } from './SidebarSection'
 
+type Patch = Pick<WallpaperMeta, 'engineFlags' | 'fpsOverride'>
+
 interface Props {
+  id: string
   flags?: WallpaperEngineFlags
-  onChange: (patch: Pick<WallpaperMeta, 'engineFlags' | 'fpsOverride'>) => Promise<void>
+  onChange: (patch: Patch) => Promise<void>
 }
 
-const selectClass = 'rounded bg-fg/5 px-1.5 py-1 text-xs text-gray-200 outline-none disabled:opacity-50'
+const selectClass = 'rounded bg-fg/5 px-1.5 py-1 text-xs text-gray-200 outline-none focus:ring-1 focus:ring-accent-500'
 
 const onOff = (value: boolean | undefined) => (value ? 'on' : 'off')
 const onOffLabel = (value: boolean | undefined) => (value ? t('common.on') : t('common.off'))
 
-export default function EngineFlagsSection({ flags = {}, onChange }: Props) {
-  const [busy, runBusy] = useBusy()
+export default function EngineFlagsSection({ id, flags: saved, onChange }: Props) {
+  // a preset's FPS goes along with its flags, so that a playing wallpaper is applied again only once
+  const edit = useDraftCommit<Patch>(id, { engineFlags: saved }, onChange)
+  const flags = edit.value.engineFlags ?? {}
   const showAdvanced = useShowAdvanced()
 
   const config = useConfig()
   const global = config?.engineFlags ?? {}
   const presets = config?.engineFlagPresets ?? []
 
-  function commit(patch: Pick<WallpaperMeta, 'engineFlags' | 'fpsOverride'>) {
-    return runBusy(() => onChange(patch))
-  }
-
   function setFlag<K extends keyof WallpaperEngineFlags>(key: K, value: WallpaperEngineFlags[K] | undefined) {
     const next = { ...flags, [key]: value }
     if (value === undefined) delete next[key]
-    void commit({ engineFlags: normalizeWallpaperFlags(next) })
+    edit.commit({ ...edit.value, engineFlags: normalizeWallpaperFlags(next) })
   }
 
-  function applyPreset(id: string) {
-    const preset = presets.find((p) => p.id === id)
+  function applyPreset(presetId: string) {
+    const preset = presets.find((p) => p.id === presetId)
     if (!preset) return
     const presetFlags = normalizeWallpaperFlags(preset.flags)
+    const fps: Patch = preset.fps === undefined ? {} : { fpsOverride: preset.fps ?? undefined }
     // engine flags in a patch apply a playing wallpaper again, so they only go in when the preset has some for a wallpaper
-    const patch: Pick<WallpaperMeta, 'engineFlags' | 'fpsOverride'> = {}
-    if (presetFlags) patch.engineFlags = { ...flags, ...presetFlags }
-    if (preset.fps !== undefined) patch.fpsOverride = preset.fps ?? undefined
-    if (Object.keys(patch).length > 0) void commit(patch)
+    if (presetFlags) edit.commit({ ...edit.value, ...fps, engineFlags: { ...flags, ...presetFlags } })
+    else if (preset.fps !== undefined) void onChange(fps)
   }
 
   return (
-    <SidebarSection icon={Gauge} title={t('perf.title')} busy={busy} badge={hasEngineFlags(flags) && <CustomBadge label={t('thumb.customBadge')} />}>
+    <SidebarSection icon={Gauge} title={t('perf.title')} busy={edit.committing} badge={hasEngineFlags(flags) && <CustomBadge />}>
       <div className="mt-2 flex flex-col gap-2">
         <p className="text-[11px] text-gray-600">{t('perf.overrideHint')}</p>
 
         <div className="flex items-center gap-2">
           <select
             value=""
-            disabled={busy}
             onChange={(e) => { applyPreset(e.target.value) }}
             className={`${selectClass} flex-1`}
           >
@@ -72,9 +71,8 @@ export default function EngineFlagsSection({ flags = {}, onChange }: Props) {
           </select>
           {hasEngineFlags(flags) && (
             <button
-              onClick={() => void commit({ engineFlags: undefined })}
-              disabled={busy}
-              className="rounded bg-fg/5 px-2 py-1 text-xs text-gray-400 hover:bg-fg/10 disabled:opacity-50"
+              onClick={() => { edit.commit({ ...edit.value, engineFlags: undefined }) }}
+              className="rounded bg-fg/5 px-2 py-1 text-xs text-gray-400 hover:bg-fg/10"
             >
               {t('common.reset')}
             </button>
@@ -90,7 +88,6 @@ export default function EngineFlagsSection({ flags = {}, onChange }: Props) {
               </span>
               <select
                 value={flags[key] === undefined ? 'inherit' : onOff(flags[key])}
-                disabled={busy}
                 onChange={(e) => { setFlag(key, e.target.value === 'inherit' ? undefined : e.target.value === 'on') }}
                 className={selectClass}
               >
@@ -102,27 +99,26 @@ export default function EngineFlagsSection({ flags = {}, onChange }: Props) {
           </Advanced>
         ))}
 
-        {CHOICE_FLAGS.map(({ key, label, hint, wallpaperNote, fallback, options, advanced }) => (
+        {CHOICE_FLAGS.map(({ key, label, hint, wallpaperNote, options, advanced }) => (
           <Advanced key={key} inUse={!advanced || flags[key] !== undefined}>
             <div>
               <label className="flex items-center justify-between gap-2 text-xs text-gray-300" title={t(hint)}>
                 <span>{t(label)}</span>
                 <select
                   value={flags[key] ?? 'inherit'}
-                  disabled={busy}
                   onChange={(e) => { setFlag(key, e.target.value === 'inherit' ? undefined : (e.target.value as EngineFlags[typeof key])) }
                   }
                   className={selectClass}
                 >
                   <option value="inherit">
                     {t('common.defaultValue', {
-                      value: optionLabel(options.find((o) => o.value === (global[key] ?? fallback))?.label ?? '')
+                      value: optionLabel(options.find((o) => o.value === (global[key] ?? ENGINE_CHOICE_DEFAULTS[key]))?.label ?? '')
                     })}
                   </option>
                   <Options options={options} text={optionLabel} />
                 </select>
               </label>
-              {wallpaperNote && isChanged(flags[key], fallback) && (
+              {wallpaperNote && isChosen(key, flags[key]) && (
                 <p className="mt-1 flex gap-1.5 text-[11px] leading-snug text-amber-300">
                   <TriangleAlert size={12} className="mt-px shrink-0" />
                   {t(wallpaperNote)}
@@ -136,7 +132,6 @@ export default function EngineFlagsSection({ flags = {}, onChange }: Props) {
           <span>{t('perf.fullscreenApps')}</span>
           <select
             value={flags.fullscreenPause ?? 'inherit'}
-            disabled={busy}
             onChange={(e) => { setFlag('fullscreenPause', e.target.value === 'inherit' ? undefined : (e.target.value as FullscreenPauseMode)) }
             }
             className={selectClass}

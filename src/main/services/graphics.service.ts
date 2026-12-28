@@ -5,7 +5,7 @@ import { getEngineRenderer } from './lwe-instances'
 import { hostAppPath, hostCommand, isFlatpak } from '../utils/flatpak'
 import { execFileAsync } from '../utils/exec'
 
-const SOFTWARE_RENDERER = /llvmpipe|softpipe|swrast/i
+export const SOFTWARE_RENDERER = /llvmpipe|softpipe|swrast/i
 const GLVND_DIR = '/usr/share/glvnd/egl_vendor.d'
 const FLATPAK_GL_DIR = '/usr/lib/x86_64-linux-gnu/GL'
 const NVIDIA_VERSION_FILE = process.env['WEM_NVIDIA_VERSION_FILE'] || '/proc/driver/nvidia/version'

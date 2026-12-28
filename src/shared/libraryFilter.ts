@@ -2,8 +2,8 @@ import type { LibraryFilters, WallpaperMeta } from './types'
 
 export function matchingWallpapers(all: WallpaperMeta[], filters: LibraryFilters = {}): WallpaperMeta[] {
   const { type, contentRating, searchText } = filters
-  const q = searchText?.toLowerCase()
   const id = searchText?.trim()
+  const q = id?.toLowerCase()
   return all.filter((w) => {
     if (type && w.type !== type) return false
     if (contentRating && w.contentRating !== contentRating) return false

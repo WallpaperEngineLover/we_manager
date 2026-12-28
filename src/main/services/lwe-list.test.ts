@@ -87,6 +87,19 @@ describe('other lists', () => {
     expect(props[2].type).toBe('scene-texture')
   })
 
+  it('keeps names with spaces apart and options without a value', async () => {
+    m.exec.mockResolvedValue({
+      stdout: [
+        'glare - combo', '\tText: Glare', '\tValue: ', 'Values: ', '\t\t = Off', '\t\tSun = Glare for the sun',
+        'Clock Settings - text', '\tText: <h4>Time Settings:</h4>', '\tValue: <h4>Time Settings:</h4>'
+      ].join('\n')
+    })
+    await expect(list.listLweProperties('/w')).resolves.toEqual([
+      { name: 'glare', type: 'combo', text: 'Glare', value: '', options: [{ value: '', label: 'Off' }, { value: 'Sun', label: 'Glare for the sun' }] },
+      { name: 'Clock Settings', type: 'text', text: '<h4>Time Settings:</h4>', value: '<h4>Time Settings:</h4>' }
+    ])
+  })
+
   it('lists the fonts a wallpaper needs, or nothing without support', async () => {
     m.supports = false
     await expect(list.listLweFonts('/w')).resolves.toEqual([])

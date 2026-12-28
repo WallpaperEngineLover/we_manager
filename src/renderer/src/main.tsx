@@ -5,12 +5,14 @@ import App from './App'
 import { ToastProvider } from './components/common/Toast'
 import './assets/index.css'
 import { applyCachedAppearance } from './utils/appearance'
+import { queryDefaults } from './utils/queryDefaults'
 
 applyCachedAppearance()
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
+      ...queryDefaults,
       retry: 1,
       staleTime: 1000 * 60 * 5
     }

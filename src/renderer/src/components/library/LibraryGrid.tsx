@@ -6,7 +6,7 @@ import { previewGridStyle, type PreviewSize } from '../../hooks/usePreviewSize'
 import type { LibraryJobs } from './useLibraryJobs'
 import { t } from '../../i18n'
 import WallpaperCard from './WallpaperCard'
-import { NewFolderInput, dropWallpaperId } from './FolderPanel'
+import { NewFolderInput, RenameFolderInput, dropWallpaperId } from './FolderPanel'
 import type { FolderTree } from './useFolderTree'
 import type { useSelectableGrid } from '../../hooks/useSelectableGrid'
 import { useStableCallback } from '../../hooks/useStableCallback'
@@ -19,7 +19,8 @@ interface Props {
   selection: Selection
   wallpapers: WallpaperMeta[]
   isLoading: boolean
-  activeCount: number
+  isLibraryEmpty: boolean
+  narrowed: boolean
   showFolders: boolean
   folderCounts: Map<string, number>
   previewSize: PreviewSize
@@ -41,7 +42,8 @@ export default function LibraryGrid({
   selection,
   wallpapers,
   isLoading,
-  activeCount,
+  isLibraryEmpty,
+  narrowed,
   showFolders,
   folderCounts,
   previewSize,
@@ -57,8 +59,8 @@ export default function LibraryGrid({
   onDrop: handleDrop,
   onWallpaperMenu: openWallpaperCtxMenu
 }: Props) {
-  const { activeFolder, activeFolderTitle, activeParent, activeParentTitle, gridFolders, creatingIn, selectFolder, openFolderMenu, openBlankMenu } = tree
-  const { selectedIds, handleCardSelect, containerProps, marqueeRect } = selection
+  const { activeFolder, activeFolderTitle, activeParent, activeParentTitle, gridFolders, creatingIn, renamingId, selectFolder, openFolderMenu, openBlankMenu } = tree
+  const { selectedIds, handleCardSelect, containerProps, marquee } = selection
   const selectCard = useStableCallback(handleCardSelect)
   const openCardMenu = useStableCallback((id: string, e: React.MouseEvent) => { openWallpaperCtxMenu(e, id) })
 
@@ -84,16 +86,16 @@ export default function LibraryGrid({
         <div className="mb-3 max-w-xs rounded bg-fg/5"><NewFolderInput tree={tree} depth={0} /></div>
       )}
       {isLoading && <LoadingSpinner />}
-      {!isLoading && wallpapers.length === 0 && !(activeFolder && gridFolders.length > 0) && (
+      {!isLoading && wallpapers.length === 0 && (isLibraryEmpty || narrowed || gridFolders.length === 0) && (
         <div className="flex h-40 flex-col items-center justify-center gap-2 text-gray-500">
           <p>
-            {activeFolder
-              ? t('library.folderEmpty')
-              : activeCount > 0
+            {isLibraryEmpty
+              ? t('library.empty')
+              : narrowed
                 ? t('library.noMatches')
-                : t('library.empty')}
+                : t('library.folderEmpty')}
           </p>
-          {activeCount === 0 && !activeFolder && (
+          {isLibraryEmpty && (
             <p className="text-xs">
               {t('library.emptyHint')}
             </p>
@@ -122,9 +124,13 @@ export default function LibraryGrid({
             >
               <Folder size={28} className="shrink-0 text-accent-400" />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-gray-200">
-                  {folder.title}
-                </p>
+                {!showFolders && renamingId === folder.id ? (
+                  <RenameFolderInput tree={tree} id={folder.id} className="w-full bg-transparent text-sm font-medium text-gray-200 outline-none" />
+                ) : (
+                  <p className="truncate text-sm font-medium text-gray-200">
+                    {folder.title}
+                  </p>
+                )}
                 <p className="text-xs text-gray-500">
                   {t('library.folderItems', { count: folderCounts.get(folder.id) ?? 0 })}
                 </p>
@@ -163,7 +169,7 @@ export default function LibraryGrid({
         </div>
       )}
 
-      <MarqueeOverlay rect={marqueeRect} />
+      <MarqueeOverlay marquee={marquee} />
     </div>
   )
 }

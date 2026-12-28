@@ -2,7 +2,8 @@ import * as fs from 'fs'
 import * as path from 'path'
 import type { WallpaperMeta, WallpaperType, ContentRating } from '@shared/types'
 import { resolutionsFromTags } from '@shared/resolutions'
-import { containedPath } from '../utils/contained'
+import { findIgnoringCaseSync } from '../utils/fsutil'
+import { isWorkshopId } from '../utils/localLibrary'
 import { readProjectJsonSync, type ProjectJson } from '../utils/projectJson'
 import { getDirSizeAsync } from './library-disk'
 import { getWorkshopDetails, type WorkshopDetails } from './workshop.service'
@@ -64,10 +65,20 @@ export function stricterRating(a: ContentRating, b?: ContentRating): ContentRati
 
 export async function safeGetWorkshopDetails(ids: string[]): Promise<Map<string, WorkshopDetails>> {
   try {
-    return await getWorkshopDetails(ids)
+    return await getWorkshopDetails(ids.filter(isWorkshopId))
   } catch {
     return new Map()
   }
+}
+
+/** Without a time when that of the Workshop is not the one of the files here */
+export type ItemDetails = Omit<WorkshopDetails, 'timeUpdated'> & { timeUpdated?: number }
+
+// while Steam still holds an update back the files are the old ones, its time would hide it from the next scan
+export async function detailsOfFiles(id: string, details: WorkshopDetails | undefined): Promise<ItemDetails | undefined> {
+  if (!details || !isSteamRunning()) return details
+  const { downloading, failed } = await getItemDownloadStatus(BigInt(id))
+  return downloading || failed ? { ...details, timeUpdated: undefined } : details
 }
 
 export function buildMeta(
@@ -76,15 +87,17 @@ export function buildMeta(
   pj: ProjectJson,
   fileSize: number,
   existing?: WallpaperMeta,
-  details?: WorkshopDetails
+  details?: ItemDetails
 ): WallpaperMeta {
   const now = Date.now()
   const { downloading: _d, downloadFailed: _df, ...existingRest } = existing ?? { appliedCount: 0, categories: [] }
   // the preview can still be downloading, the next scan picks it up
-  const previewPath = containedPath(localPath, pj.preview)
+  const previewPath = findIgnoringCaseSync(localPath, pj.preview)
   // Steam can flag an item Mature later, only the live tags show that
   const fromProject = stricterRating(normalizeRating(pj.contentrating), deriveRatingFromTags(pj.tags ?? []))
-  const contentRating = stricterRating(fromProject, deriveRatingFromTags(details?.tags ?? []))
+  // without them the rating they led to before stays
+  const live = details ? deriveRatingFromTags(details.tags) : isWorkshopId(workshopId) ? existing?.contentRating : undefined
+  const contentRating = stricterRating(fromProject, live)
   return {
     ...existingRest,
     id: workshopId,
@@ -116,7 +129,7 @@ export async function buildIncompleteMeta(
   workshopId: string,
   localPath: string,
   existing?: WallpaperMeta,
-  details?: WorkshopDetails
+  details?: ItemDetails
 ): Promise<WallpaperMeta> {
   const now = Date.now()
   const workshopTags = details?.tags
@@ -157,8 +170,17 @@ export async function buildLocalMeta(
   details?: WorkshopDetails
 ): Promise<WallpaperMeta | null> {
   const pj = readProjectJson(localPath)
-  if (!pj) return null
-  const fileSize = await getDirSizeAsync(localPath, true)
+  return pj && localMeta(id, localPath, pj, await getDirSizeAsync(localPath, true), existing, details)
+}
+
+export function localMeta(
+  id: string,
+  localPath: string,
+  pj: ProjectJson,
+  fileSize: number,
+  existing?: WallpaperMeta,
+  details?: WorkshopDetails
+): WallpaperMeta {
   return {
     ...buildMeta(id, localPath, pj, fileSize, existing, details),
     subscribed: false,

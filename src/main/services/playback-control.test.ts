@@ -38,6 +38,23 @@ describe('playback buttons', () => {
     expect(player.pausePlaylist).not.toHaveBeenCalled()
   })
 
+  it('act on this PC too when the server already does what is asked', async () => {
+    const sent: string[] = []
+    setCommandForwarder((command) => sent.push(command), () => ({ playlistId: 'p', isPlaying: true, currentItemId: '1', wallpapersPaused: false }))
+    await userCommand('resume', ['DP-1'])
+    await userCommand('resumeWallpapers')
+    expect(player.resumePlaylist.mock.calls).toEqual([['DP-1']])
+    expect(setWallpapersPaused).toHaveBeenCalledExactlyOnceWith(false)
+
+    await userCommand('pause')
+    await userCommand('pauseWallpapers')
+    await userCommand('next')
+    expect(player.pausePlaylist).not.toHaveBeenCalled()
+    expect(player.nextItem).not.toHaveBeenCalled()
+    expect(setWallpapersPaused).toHaveBeenCalledOnce()
+    expect(sent).toEqual(['resume', 'resumeWallpapers', 'pause', 'pauseWallpapers', 'next'])
+  })
+
   it('do nothing for an empty list of screens', async () => {
     await userCommand('next', [])
     const sent: string[] = []

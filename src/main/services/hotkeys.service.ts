@@ -198,8 +198,12 @@ export function resetHotkeys(): HotkeyState {
 }
 
 export function setSystemWideHotkeys(systemWide: boolean): HotkeyState {
-  if (systemWide && !getHotkeys().systemWide) askAgain = true
-  return save({ systemWide })
+  const before = getHotkeys().systemWide
+  if (systemWide && !before) askAgain = true
+  const state = save({ systemWide })
+  // KDE goes on grabbing the keys for nobody, and switching them on again drops them there anyway
+  if (before && !systemWide && usesPortal() && detectDesktopEnv() === 'kde') forgetPortalShortcuts(true)
+  return state
 }
 
 /** While the user records a new key, registered ones would swallow it */

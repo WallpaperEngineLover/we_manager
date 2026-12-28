@@ -1,16 +1,17 @@
 import * as fs from 'fs'
 import * as path from 'path'
-import * as os from 'os'
+import { spawnSync } from 'child_process'
 import { app } from 'electron'
 import { compositorAutostartLine } from '@shared/desktop'
-import { detectDesktopEnv } from '../utils/platform'
+import { detectDesktopEnv, runningAppImage } from '../utils/platform'
 import { isFlatpak } from '../utils/flatpak'
-import { execWord } from '../utils/xdg'
+import { configHome, execWord } from '../utils/xdg'
 
 const DESKTOP_FILE_NAME = 'we-manager.desktop'
 
 function getAutostartDir(): string {
-  return path.join(os.homedir(), '.config', 'autostart')
+  // the Flatpak's XDG_CONFIG_HOME is under ~/.var/app, the desktop reads the host's
+  return path.join(isFlatpak() ? configHome({}) : configHome(), 'autostart')
 }
 
 function getAutostartDesktopPath(): string {
@@ -25,19 +26,32 @@ export function isAutostartSupported(): boolean {
 /** The AppImage rather than its mount, `flatpak run` for a Flatpak */
 function launchCommand(): string[] {
   if (isFlatpak() && process.env.FLATPAK_ID) return ['flatpak', 'run', process.env.FLATPAK_ID]
-  const exe = process.env.APPIMAGE ?? app.getPath('exe')
+  const exe = runningAppImage() ?? app.getPath('exe')
   return needsNoSandbox(exe) ? [exe, '--no-sandbox'] : [exe]
 }
 
-/** Only the .deb's chrome-sandbox is setuid root; the AppImage's AppRun adds the flag itself where user namespaces are refused */
-function needsNoSandbox(exe: string): boolean {
-  if (process.env.APPIMAGE) return false
+function hasSetuidHelper(exe: string): boolean {
   try {
     const st = fs.statSync(path.join(path.dirname(exe), 'chrome-sandbox'))
-    return !(st.uid === 0 && (st.mode & 0o4000) !== 0)
+    return st.uid === 0 && (st.mode & 0o4000) !== 0
   } catch {
-    return true
+    return false
   }
+}
+
+let userNamespaces: boolean | undefined
+
+/** The test of the AppImage's AppRun */
+function userNamespacesWork(): boolean {
+  userNamespaces ??= spawnSync('unshare', ['-Ur', 'true'], { stdio: 'ignore', timeout: 3000 }).status === 0
+  return userNamespaces
+}
+
+/** As the running app was started, but an entry of an older version can have passed the flag without need. An AppImage's
+ *  AppRun adds it itself where user namespaces are refused */
+function needsNoSandbox(exe: string): boolean {
+  if (runningAppImage() || !app.commandLine.hasSwitch('no-sandbox')) return false
+  return process.getuid?.() === 0 || (!hasSetuidHelper(exe) && !userNamespacesWork())
 }
 
 function execLineFor(minimized: boolean): string {

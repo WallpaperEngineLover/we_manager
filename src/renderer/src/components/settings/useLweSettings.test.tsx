@@ -10,10 +10,18 @@ let fake: FakeElectronApi
 const config = {
   lweRepoUrl: 'https://repo', lweRepoBranch: 'dev', lweCmakeArgs: '-DX=1', defaultLweRepoUrl: 'https://default',
   killLweOnQuit: true, skipPlaylistResume: false, pauseWallpaperWithPlaylist: false, freshProcessOnPathChange: true, stopPlaylistsOnKillAll: false, forgetOnKillAll: true
-} as never
+}
 
 beforeEach(() => {
+  const saved: Record<string, unknown> = { ...config }
+  const store = (key: string) => (value: unknown) => { saved[key] = value }
   fake = installElectronApi({
+    config: {
+      get: () => ({ ...saved }),
+      setLweRepo: (url: unknown, branch: unknown) => { Object.assign(saved, { lweRepoUrl: url, lweRepoBranch: branch }) }, setLweCmakeArgs: store('lweCmakeArgs'),
+      setKillLweOnQuit: store('killLweOnQuit'), setSkipPlaylistResume: store('skipPlaylistResume'), setPauseWallpaperWithPlaylist: store('pauseWallpaperWithPlaylist'),
+      setFreshProcessOnPathChange: store('freshProcessOnPathChange'), setStopPlaylistsOnKillAll: store('stopPlaylistsOnKillAll'), setForgetOnKillAll: store('forgetOnKillAll')
+    },
     lwe: { status: { installed: false }, detectDistro: 'fedora', prebuiltTarget: { supported: true, asset: 'x' }, libnodeNeeded: false, killAll: { message: 'killed 2' }, uninstall: { message: 'removed' } },
     editor: { status: { installed: true }, launch: { ok: true } }
   })
@@ -24,6 +32,8 @@ async function setup() {
   const view = renderHookWithProviders(() => useLweSettings())
   await waitFor(() => { expect(view.result.current.distro).toBe('fedora') })
   await waitFor(() => { expect(view.result.current.prebuiltTarget).not.toBeNull() })
+  await waitFor(() => { expect(fake.api.config.get).toHaveBeenCalled() })
+  await act(async () => { await new Promise((r) => setTimeout(r, 5)) })
   return view
 }
 
@@ -36,10 +46,9 @@ describe('useLweSettings', () => {
     expect(result.current.sourceBuildVisible).toBe(false)
   })
 
-  it('takes over the saved config', async () => {
+  it('shows the saved config', async () => {
     const { result } = await setup()
-    act(() => { result.current.applyConfig(config) })
-    expect(result.current).toMatchObject({ lweRepoUrl: 'https://repo', lweRepoBranch: 'dev', lweCmakeArgs: '-DX=1', defaultLweRepo: 'https://default' })
+    expect(result.current).toMatchObject({ repoUrl: { text: 'https://repo' }, repoBranch: { text: 'dev' }, cmakeArgs: { text: '-DX=1' }, defaultLweRepo: 'https://default' })
     expect(result.current.killLweOnQuit.on).toBe(true)
     expect(result.current.forgetOnKillAll.on).toBe(true)
     expect(result.current.skipPlaylistResume.on).toBe(false)
@@ -61,18 +70,19 @@ describe('useLweSettings', () => {
 
   it('saves the repo settings trimmed, and says it did', async () => {
     const { result } = await setup()
-    act(() => { result.current.setLweRepoUrl('  https://mine '); result.current.setLweRepoBranch('  '); result.current.setLweCmakeArgs(' -DY ') })
+    act(() => { result.current.repoUrl.edit('  https://mine '); result.current.repoBranch.edit('  '); result.current.cmakeArgs.edit(' -DY ') })
     await act(async () => { await result.current.handleSaveRepo() })
     expect(fake.api.config.setLweRepo).toHaveBeenCalledWith('https://mine', null)
     expect(fake.api.config.setLweCmakeArgs).toHaveBeenCalledWith('-DY')
     expect(result.current.repoSaved).toBe(true)
+    expect(result.current).toMatchObject({ repoUrl: { text: 'https://mine' }, repoBranch: { text: '' }, cmakeArgs: { text: '-DY' } })
   })
 
   it('saves the repo before building from source', async () => {
     const { result } = await setup()
-    act(() => { result.current.setLweRepoUrl('https://mine') })
+    act(() => { result.current.repoUrl.edit('https://mine') })
     await act(async () => { await result.current.handleInstallLwe() })
-    expect(fake.api.config.setLweRepo).toHaveBeenCalledWith('https://mine', null)
+    expect(fake.api.config.setLweRepo).toHaveBeenCalledWith('https://mine', 'dev')
     expect(fake.api.lwe.install).toHaveBeenCalled()
   })
 
@@ -123,6 +133,20 @@ describe('useLweSettings', () => {
     expect(result.current.uninstallMsg).toContain('busy')
   })
 
+  it('forgets the editor and the finished install with the engine', async () => {
+    vi.stubGlobal('confirm', () => true)
+    const { result, client } = await setup()
+    client.setQueryData(['gnome-extension'], { state: 'active' })
+    act(() => { client.setQueryData(['lwe-install-progress'], { stage: 'done', message: 'installed', percentage: 100 }) })
+    await waitFor(() => { expect(result.current.lweProgress).not.toBeNull() })
+    fake.api.lwe.uninstall.mockResolvedValueOnce({ ok: true, message: 'removed' })
+    fake.api.editor.status.mockResolvedValue({ installed: false })
+    await act(async () => { await result.current.handleUninstallLwe() })
+    await waitFor(() => { expect(result.current.editorStatus).toEqual({ installed: false }) })
+    await waitFor(() => { expect(result.current.lweProgress).toBeNull() })
+    expect(client.getQueryState(['gnome-extension'])?.isInvalidated).toBe(true)
+  })
+
   it('opens the editor and shows why it could not', async () => {
     const { result } = await setup()
     await act(async () => { await result.current.handleOpenEditor() })
@@ -151,10 +175,11 @@ describe('useLweSettings', () => {
     ['freshProcessOnPathChange', 'setFreshProcessOnPathChange']
   ] as const)('%s flips the setting and saves it', async (setting, save) => {
     const { result } = await setup()
-    await act(async () => { await result.current[setting].toggle() })
-    expect(result.current[setting].on).toBe(true)
-    expect(fake.api.config[save]).toHaveBeenCalledWith(true)
-    await act(async () => { await result.current[setting].toggle() })
-    expect(fake.api.config[save]).toHaveBeenLastCalledWith(false)
+    const before = config[setting]
+    for (const next of [!before, before]) {
+      await act(async () => { await result.current[setting].toggle() })
+      expect(fake.api.config[save]).toHaveBeenLastCalledWith(next)
+      await waitFor(() => { expect(result.current[setting].on).toBe(next) })
+    }
   })
 })

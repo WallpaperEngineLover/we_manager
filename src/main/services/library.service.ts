@@ -1,6 +1,6 @@
 import type { WallpaperMeta, LibraryFilters } from '@shared/types'
 import { getExtraLibraryRoots, getWorkshopPath } from '../utils/paths'
-import { localIdsByPath, localWallpaperId } from '../utils/localLibrary'
+import { isWorkshopId, localIdsByPath, localWallpaperId } from '../utils/localLibrary'
 import * as path from 'path'
 import * as fs from 'fs'
 import { normalizeWallpaperFlags } from '@shared/engineFlags'
@@ -12,8 +12,9 @@ import { queueHdrCheck, recheckHdr } from './library-backfill'
 import { upsertWallpaper } from './library-records'
 import {
   buildIncompleteMeta,
-  buildLocalMeta,
   buildMeta,
+  detailsOfFiles,
+  localMeta,
   readProjectJson,
   safeGetWorkshopDetails
 } from './library-meta'
@@ -30,6 +31,11 @@ function repairStoredWallpapers(): void {
     if (!wallpaper.subscribed && (wallpaper.downloading || wallpaper.downloadFailed)) {
       wallpaper.downloading = false
       wallpaper.downloadFailed = false
+      changed = true
+    }
+    if (typeof wallpaper.title !== 'string' || !Array.isArray(wallpaper.tags)) {
+      wallpaper.title = String(wallpaper.title ?? wallpaper.id)
+      wallpaper.tags = Array.isArray(wallpaper.tags) ? wallpaper.tags : []
       changed = true
     }
     const flags = wallpaper.engineFlags
@@ -113,12 +119,13 @@ export async function importWallpaperById(workshopId: string): Promise<Wallpaper
   const localPath = path.join(getWorkshopPath(), workshopId)
   if (!fs.existsSync(localPath)) return null
 
-  const details = (await safeGetWorkshopDetails([workshopId])).get(workshopId)
+  const details = await detailsOfFiles(workshopId, (await safeGetWorkshopDetails([workshopId])).get(workshopId))
   const pj = readProjectJson(localPath)
   const fileSize = pj ? await getDirSizeAsync(localPath) : 0
   // read after the waits, so a change made meanwhile is not written over
   const existing = getWallpaper(workshopId) ?? undefined
   if (!pj) {
+    if (!isWorkshopId(workshopId)) return null
     const meta = await buildIncompleteMeta(workshopId, localPath, existing, details)
     upsertWallpaper(meta)
     return meta
@@ -148,9 +155,15 @@ export async function importLocalWallpaper(localPath: string, { besideWorkshop =
     if (rank(existing.localPath) !== -1 && rank(existing.localPath) <= rank(localPath)) return null
   }
 
-  const details = /^\d+$/.test(id) ? (await safeGetWorkshopDetails([id])).get(id) : undefined
-  const meta = await buildLocalMeta(id, localPath, existing, details)
-  if (!meta) return null
+  const details = (await safeGetWorkshopDetails([id])).get(id)
+  const pj = readProjectJson(localPath)
+  if (!pj) return null
+  const fileSize = await getDirSizeAsync(localPath, true)
+  // read after the waits too: it can have been changed, moved or deleted meanwhile, or taken in from this folder by the watcher
+  const live = getWallpaper(id) ?? undefined
+  const isStillThis = live?.source === 'local' && (live.localPath === localPath || live.localPath === existing?.localPath)
+  if (live ? !isStillThis : existing) return null
+  const meta = localMeta(id, localPath, pj, fileSize, live, details)
   upsertWallpaper(meta)
   queueHdrCheck()
   return meta

@@ -4,7 +4,7 @@
  * objects whose meaning was not tied to scene.json keys.
  */
 
-type Json = Record<string, unknown>
+import { parseProjectText, type JsonRecord as Json } from './jsonValues'
 
 export interface WallpaperFiles {
   read(name: string): string | null
@@ -13,20 +13,7 @@ export interface WallpaperFiles {
 
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-function parse(text: string | null): Json | null {
-  if (text === null) return null
-  const source = text.replace(/^\uFEFF/, '')
-  // editors leave trailing commas in scene and model files, the engine reads them
-  for (const candidate of [source, source.replace(/,(\s*[}\]])/g, '$1')]) {
-    try {
-      const value: unknown = JSON.parse(candidate)
-      if (isObject(value)) return value
-    } catch {
-      continue
-    }
-  }
-  return null
-}
+const parse = (text: string | null): Json | null => (text === null ? null : parseProjectText(text))
 
 function userBindings(node: unknown, found: Set<string>): void {
   if (Array.isArray(node)) {
@@ -50,6 +37,14 @@ function scriptTexts(node: unknown, out: string[]): void {
     if (key === 'script' && typeof value === 'string') out.push(value)
     else scriptTexts(value, out)
   }
+}
+
+/** a switch of scene.json, which can be tied to a user property as { user, value } */
+export function sceneSwitch(settings: Json, key: string, properties: Record<string, unknown>): boolean {
+  const setting = settings[key]
+  if (!isObject(setting)) return !!setting
+  const property = typeof setting.user === 'string' ? properties[setting.user] : undefined
+  return !!((isObject(property) ? property.value : undefined) ?? setting.value)
 }
 
 const MEDIA_TEXTURES = ['$mediaThumbnail', '$mediaPreviousThumbnail']
@@ -80,7 +75,7 @@ export function featureTagsOf(project: Json | null, files: WallpaperFiles, scene
   const usedDeclared = Object.keys(properties).filter((name) => used.has(name))
   if (usedDeclared.length > 0) tags.push('Customizable')
 
-  if (sceneGeneral.bloom === true && sceneGeneral.hdr === true) tags.push('HDR')
+  if (sceneSwitch(sceneGeneral, 'bloom', properties) && sceneSwitch(sceneGeneral, 'hdr', properties)) tags.push('HDR')
 
   const hasPuppet = objects.some((object) => {
     const image = typeof object.image === 'string' ? object.image : ''

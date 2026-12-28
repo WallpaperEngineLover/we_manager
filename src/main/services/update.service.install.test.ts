@@ -15,7 +15,7 @@ const m = vi.hoisted(() => ({
   verify: vi.fn<(file: string, asset: unknown) => Promise<void>>(() => Promise.resolve()),
   latest: null as unknown,
   byTag: null as unknown,
-  relaunch: vi.fn<() => void>(),
+  relaunch: vi.fn<(args: string[]) => void>(),
   sent: [] as unknown[]
 }))
 
@@ -148,6 +148,7 @@ describe('installing a .deb', () => {
     expect(call[1].slice(0, 3)).toEqual(['apt-get', 'install', '-y'])
     expect(call[1].at(-1)).toMatch(/we_amd64\.deb$/)
     expect(call[1]).not.toContain('--allow-downgrades')
+    expect(call[2]).toMatchObject({ timeout: 60 * 60_000 })
     expect(progress()?.stage).toBe('ready')
     expect(fs.existsSync(call[1].at(-1) as string)).toBe(false)
   })
@@ -192,7 +193,10 @@ describe('other kinds of install', () => {
   })
 
   it('restarts the app', () => {
+    const argv = process.argv
+    process.argv = ['we-manager', '--no-sandbox', '--minimized', '--publish', '/a']
     svc.restartApp()
-    expect(m.relaunch).toHaveBeenCalled()
+    process.argv = argv
+    expect(m.relaunch).toHaveBeenCalledWith(['--no-sandbox'])
   })
 })

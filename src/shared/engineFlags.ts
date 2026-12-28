@@ -1,6 +1,7 @@
 import type { EngineFlagPreset, EngineFlags, WallpaperEngineFlags } from './types'
 import { isWeTransition } from './weTransitions'
 
+// applied over the settings there are, so each one also has to undo what another one of them turns on
 export const BUILT_IN_PRESETS: EngineFlagPreset[] = [
   {
     id: 'builtin-battery',
@@ -13,8 +14,13 @@ export const BUILT_IN_PRESETS: EngineFlagPreset[] = [
       noAudioProcessing: true,
       fullscreenPause: 'default',
       automute: true,
+      postProcessing: 'enabled',
       volumetrics: 'disabled',
-      shadows: 'disabled'
+      shadows: 'disabled',
+      ssao: 'disabled',
+      pcss: false,
+      msaa: 'none',
+      ssaa: 'none'
     }
   },
   {
@@ -35,7 +41,9 @@ export const BUILT_IN_PRESETS: EngineFlagPreset[] = [
       shadows: 'ultra',
       ssao: 'ultra',
       pcss: true,
-      msaa: 'x8'
+      msaa: 'x8',
+      batteryFps: 'off',
+      idlePause: 'off'
     }
   },
   {
@@ -49,6 +57,8 @@ export const BUILT_IN_PRESETS: EngineFlagPreset[] = [
       postProcessing: 'enabled',
       volumetrics: 'low',
       shadows: 'low',
+      ssao: 'disabled',
+      pcss: false,
       msaa: 'none',
       ssaa: 'none',
       batteryFps: '15',
@@ -59,7 +69,7 @@ export const BUILT_IN_PRESETS: EngineFlagPreset[] = [
     id: 'builtin-always-on',
     name: 'Never pause',
     builtIn: true,
-    flags: { fullscreenPause: 'off' }
+    flags: { fullscreenPause: 'off', pauseOnFocus: false, pauseOnMaximized: false, batteryFps: 'off', idlePause: 'off' }
   }
 ]
 
@@ -99,14 +109,40 @@ export function resolveEngineFlags(global: EngineFlags, wallpaper?: EngineFlags)
 
 type ArgRule = (flags: EngineFlags) => string[]
 type SwitchKey = { [K in keyof EngineFlags]-?: NonNullable<EngineFlags[K]> extends boolean ? K : never }[keyof EngineFlags]
-type ChoiceKey = { [K in keyof EngineFlags]-?: NonNullable<EngineFlags[K]> extends string ? K : never }[keyof EngineFlags]
+
+export const ENGINE_CHOICE_DEFAULTS = {
+  postProcessing: 'enabled',
+  volumetrics: 'medium',
+  shadows: 'medium',
+  ssao: 'disabled',
+  msaa: 'none',
+  ssaa: 'none',
+  hwdec: 'auto',
+  webFrames: 'auto',
+  frameLimiter: 'budget',
+  jpegDecoder: 'original',
+  hrtf: 'auto',
+  audioInput: 'default',
+  resolution: 'full',
+  renderScale: '1',
+  idlePause: 'off',
+  transition: 'none',
+  transitionDuration: '600',
+  batteryFps: 'off'
+} as const satisfies Partial<Record<keyof EngineFlags, string>>
+
+export type ChoiceKey = keyof typeof ENGINE_CHOICE_DEFAULTS
 
 const switchOn = (key: SwitchKey, arg: string): ArgRule => (flags) => (flags[key] ? [arg] : [])
 
+export function isChosen(key: ChoiceKey, value: string | undefined): value is string {
+  return !!value && value !== ENGINE_CHOICE_DEFAULTS[key]
+}
+
 // the engine's defaults are left out so they don't count as a different launch
-const choice = (key: ChoiceKey, arg: string, engineDefault: string): ArgRule => (flags) => {
-  const value = flags[key] as string | undefined
-  return value && value !== engineDefault ? [arg, value] : []
+const choice = (key: ChoiceKey, arg: string): ArgRule => (flags) => {
+  const value: string | undefined = flags[key]
+  return isChosen(key, value) ? [arg, value] : []
 }
 
 const ARG_RULES: ArgRule[] = [
@@ -121,37 +157,36 @@ const ARG_RULES: ArgRule[] = [
   switchOn('automute', '--automute'),
   switchOn('silent', '--silent'),
   switchOn('hdr', '--hdr'),
-  choice('postProcessing', '--post-processing', 'enabled'),
-  choice('volumetrics', '--volumetrics', 'medium'),
-  choice('shadows', '--shadows', 'medium'),
-  choice('ssao', '--ssao', 'disabled'),
+  choice('postProcessing', '--post-processing'),
+  choice('volumetrics', '--volumetrics'),
+  choice('shadows', '--shadows'),
+  choice('ssao', '--ssao'),
   switchOn('pcss', '--pcss'),
-  choice('msaa', '--msaa', 'none'),
-  choice('ssaa', '--ssaa', 'none'),
-  choice('hwdec', '--hwdec', 'auto'),
-  choice('webFrames', '--web-frames', 'auto'),
-  choice('frameLimiter', '--frame-limiter', 'budget'),
-  choice('jpegDecoder', '--jpeg-decoder', 'original'),
-  choice('hrtf', '--hrtf', 'auto'),
-  choice('audioInput', '--audio-input', 'default'),
+  choice('msaa', '--msaa'),
+  choice('ssaa', '--ssaa'),
+  choice('hwdec', '--hwdec'),
+  choice('webFrames', '--web-frames'),
+  choice('frameLimiter', '--frame-limiter'),
+  choice('jpegDecoder', '--jpeg-decoder'),
+  choice('hrtf', '--hrtf'),
+  choice('audioInput', '--audio-input'),
   (f) => (f.audioInputVolume !== undefined && f.audioInputVolume !== 50 ? ['--audio-input-volume', String(f.audioInputVolume)] : []),
   (f) => (f.audioInputThreshold ? ['--audio-input-threshold', String(f.audioInputThreshold)] : []),
   (f) => {
-    if (!f.transition || f.transition === 'none') return []
-    const withDuration = f.transitionDuration && f.transitionDuration !== '600'
-    return ['--transition', f.transition, ...(withDuration ? ['--transition-duration', f.transitionDuration!] : [])]
+    if (!isChosen('transition', f.transition)) return []
+    return ['--transition', f.transition, ...(isChosen('transitionDuration', f.transitionDuration) ? ['--transition-duration', f.transitionDuration] : [])]
   },
-  choice('resolution', '--resolution', 'full'),
-  choice('renderScale', '--render-scale', '1'),
+  choice('resolution', '--resolution'),
+  choice('renderScale', '--render-scale'),
   switchOn('noLockPause', '--no-lock-pause'),
   switchOn('allowParallaxOverflow', '--allow-parallax-overflow'),
   switchOn('noShaderCache', '--no-shader-cache'),
   switchOn('effectBounds', '--effect-bounds'),
   (f) => {
     if (f.batteryFps === 'pause') return ['--pause-on-battery']
-    return f.batteryFps && f.batteryFps !== 'off' ? ['--fps-battery', f.batteryFps] : []
+    return isChosen('batteryFps', f.batteryFps) ? ['--fps-battery', f.batteryFps] : []
   },
-  choice('idlePause', '--idle-pause', 'off'),
+  choice('idlePause', '--idle-pause'),
   (f) => (f.kdeBackgroundLayer ? ['--layer', 'background'] : [])
 ]
 

@@ -6,7 +6,7 @@ import { sendInstallProgress } from '../utils/notifyWindow'
 import { writeFileAtomicSync } from '../utils/fsync'
 import type { LweInstallProgress } from '@shared/types'
 import { appImageFreeEnv, isCommandAvailable } from '../utils/platform'
-import { elevateCommand } from '../utils/elevate'
+import { runElevated } from '../utils/elevate'
 import { getLweManifestPath, getLwePrebuiltDir } from '../utils/paths'
 import { isFlatpak } from '../utils/flatpak'
 import { isDirSync, resolveLinks } from '../utils/fsutil'
@@ -79,6 +79,11 @@ function cacheLinksBundledEgl(cache: string): boolean {
   return false
 }
 
+// half a GB with the submodules, git itself gives up on a connection that stands still (cloneSource)
+const CLONE_TIMEOUT_MS = 60 * 60_000
+// the configure step downloads CEF, and a few cores need far longer than many
+const BUILD_TIMEOUT_MS = 3 * 60 * 60_000
+
 const BUILD_DIR = lweBuildDir()
 const SOURCE_MARKER = path.join(BUILD_DIR, '.lwe-source-path')
 
@@ -94,8 +99,7 @@ async function removeBuildDir(dir: string): Promise<void> {
   // root only deletes what is ours: files a make install left root-owned inside our folder, not somebody else's
   // folder or a link
   if (!isOwnDirectory(dir)) throw new Error(`${dir} is not a folder of yours, not removing it as root.`)
-  const elevate = elevateCommand()
-  await execFileAsync(elevate, ['rm', '-rf', dir], { timeout: 30_000, encoding: 'utf8' })
+  await runElevated(['rm', '-rf', dir])
 }
 
 interface LweInstallManifest {
@@ -195,7 +199,8 @@ async function cloneSource({ repo, branch }: BuildSource, send: SendProgress): P
     percentage: 5
   })
   await execFileAsync('git', cloneArgs, {
-    timeout: 120_000,
+    env: { ...process.env, GIT_HTTP_LOW_SPEED_LIMIT: '1000', GIT_HTTP_LOW_SPEED_TIME: '60' },
+    timeout: CLONE_TIMEOUT_MS,
     maxBuffer: BUILD_OUTPUT_LIMIT
   })
 }
@@ -212,7 +217,7 @@ async function fetchBuildSource(source: BuildSource, send: SendProgress): Promis
   fs.chmodSync(BUILD_DIR, 0o700)
 }
 
-async function runBuildTool(tool: string, args: string[], cmakeBuild: string, buildEnv: NodeJS.ProcessEnv, timeout = 600_000): Promise<void> {
+async function runBuildTool(tool: string, args: string[], cmakeBuild: string, buildEnv: NodeJS.ProcessEnv, timeout = BUILD_TIMEOUT_MS): Promise<void> {
   await execFileAsync(tool, args, { cwd: cmakeBuild, env: buildEnv, timeout, maxBuffer: BUILD_OUTPUT_LIMIT, encoding: 'utf8' })
 }
 
@@ -245,7 +250,6 @@ async function runMake(cmakeBuild: string, buildEnv: NodeJS.ProcessEnv): Promise
 }
 
 async function installBuild(cmakeBuild: string, isLocalDir: boolean): Promise<void> {
-  const installTool = elevateCommand()
   // pkexec changes cwd and PATH
   const pathEnv = process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin'
   const reclaim = isLocalDir
@@ -267,11 +271,7 @@ async function installBuild(cmakeBuild: string, isLocalDir: boolean): Promise<vo
     reclaim,
     'exit $status'
   ].join('\n')
-  const { stdout: installOutput } = await execFileAsync(installTool, ['bash', '-c', installScript], {
-    timeout: 120_000,
-    maxBuffer: 5 * 1024 * 1024,
-    encoding: 'utf8'
-  })
+  const { stdout: installOutput } = await runElevated(['bash', '-c', installScript])
 
   const manifestIdx = installOutput.indexOf(INSTALL_MANIFEST_MARKER)
   if (manifestIdx !== -1) {
@@ -427,8 +427,6 @@ export async function uninstallLwe(): Promise<{ ok: boolean; message: string }> 
     return { ok: true, message: t('lwe.uninstalled') }
   }
 
-  const elevate = elevateCommand()
-
   const manifest = readLweManifest()
   let filesToRemove: string[]
   let dirsToPrune: string[] = []
@@ -448,10 +446,7 @@ export async function uninstallLwe(): Promise<{ ok: boolean; message: string }> 
     const script = dirsToPrune.length > 0
       ? `rm -f ${quotedPaths(filesToRemove)}; rmdir --ignore-fail-on-non-empty ${quotedPaths(dirsToPrune)} 2>/dev/null; ldconfig`
       : `rm -f ${quotedPaths(filesToRemove)}; ldconfig`
-    await execFileAsync(elevate, ['bash', '-c', script], {
-      timeout: 60_000,
-      encoding: 'utf8'
-    })
+    await runElevated(['bash', '-c', script])
 
     try { fs.rmSync(getLweManifestPath(), { force: true }) } catch { }
 

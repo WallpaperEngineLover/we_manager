@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Loader2, Play, Plus, Trash2, X } from 'lucide-react'
+import { ipcMessage } from '@shared/ipcError'
 import type { MessageKey } from '@shared/i18n'
 import { playsInEngine, type ScalingMode, type SplitLayout, type SplitScreen, type WallpaperMeta } from '@shared/types'
 import { aspectFromResolutions, splitSlotRects } from '@shared/splitScreen'
@@ -10,7 +11,7 @@ import { useDisplayTargets } from '../../hooks/useDisplayTargets'
 import { getPreviewSrc } from '../../utils/preview'
 import WallpaperPickerModal from '../playlist/WallpaperPickerModal'
 import { Options } from '../common/FormFields'
-import { useToast } from '../common/Toast'
+import { WARNING, useToast } from '../common/Toast'
 import { useBusy } from '../../hooks/useBusy'
 import { t } from '../../i18n'
 import { SectionTitle } from './SettingsCard'
@@ -83,7 +84,7 @@ export default function SplitScreenSettings() {
         await window.electronAPI.wallpaper.showSplit(screen)
         showToast(t('split.shown', { screen }))
       } catch (err) {
-        showToast(t('split.failed', { error: (err as Error).message }))
+        showToast(t('split.failed', { error: ipcMessage(err) }), WARNING)
       }
     })
   }
@@ -96,7 +97,7 @@ export default function SplitScreenSettings() {
         <select
           value={screen}
           onChange={(e) => { setChosen(e.target.value) }}
-          className="rounded bg-fg/5 px-2 py-1.5 text-xs text-gray-200 outline-none"
+          className="rounded bg-fg/5 px-2 py-1.5 text-xs text-gray-200 outline-none focus:ring-1 focus:ring-accent-500"
         >
           {screens.map((target) => (
             <option key={target} value={target}>
@@ -165,7 +166,7 @@ export default function SplitScreenSettings() {
                   slots[index] = { ...slot, scalingMode: (e.target.value || undefined) as ScalingMode | undefined }
                   void save({ ...split, slots })
                 }}
-                className="rounded bg-fg/5 px-1.5 py-1 text-xs text-gray-200 outline-none"
+                className="rounded bg-fg/5 px-1.5 py-1 text-xs text-gray-200 outline-none focus:ring-1 focus:ring-accent-500"
                 title={t('split.scaling')}
               >
                 <Options options={SCALING} text={t} />

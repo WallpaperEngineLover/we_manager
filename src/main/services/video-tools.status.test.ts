@@ -50,8 +50,7 @@ vi.mock('../i18n', () => ({ t: (key: string) => key }))
 vi.mock('../utils/paths', () => ({ getDataPath: () => path.join(h.root, 'data') }))
 vi.mock('../utils/ffmpegDir', () => ({ getFfmpegDir: () => path.join(h.root, 'ffmpeg') }))
 vi.mock('../utils/platform', () => ({
-  isCommandAvailable: (name: string) => h.system.has(name),
-  invalidateCommandCache: () => {}
+  isCommandAvailable: (name: string) => h.system.has(name)
 }))
 vi.mock('../utils/flatpak', () => ({
   hostCommand: (file: string, args: string[]) => [file, args],

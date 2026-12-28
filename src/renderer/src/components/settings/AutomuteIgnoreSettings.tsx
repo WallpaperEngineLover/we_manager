@@ -3,6 +3,7 @@ import { BellOff, X } from 'lucide-react'
 import { useAutomuteIgnored, useConfig } from '../../hooks/queries'
 import { normalizeWallpaperFlags } from '@shared/engineFlags'
 import { t } from '../../i18n'
+import { RuleIconButton } from './RuleParts'
 import { SectionTitle } from './SettingsCard'
 
 export default function AutomuteIgnoreSettings() {
@@ -32,13 +33,9 @@ export default function AutomuteIgnoreSettings() {
           <div key={w.id} className="flex items-center gap-2 rounded-lg bg-fg/5 px-3 py-2">
             <BellOff size={13} className="shrink-0 text-gray-500" />
             <span className="min-w-0 flex-1 truncate text-sm text-gray-200">{w.title}</span>
-            <button
-              onClick={() => void remove(w.id)}
-              title={t('automuteIgnore.remove')}
-              className="rounded p-1 text-gray-500 hover:text-red-400"
-            >
+            <RuleIconButton onClick={() => void remove(w.id)} title={t('automuteIgnore.remove')} danger>
               <X size={13} />
-            </button>
+            </RuleIconButton>
           </div>
         ))}
       </div>

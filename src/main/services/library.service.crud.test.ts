@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   revalidated: [] as string[],
   durations: new Map<string, number>(),
   localId: null as string | null,
+  heldBack: false,
   roots: [] as string[]
 }))
 
@@ -44,7 +45,7 @@ vi.mock('../utils/videoDurationCache', () => ({
   revalidateDuration: async (w: { id: string }) => { h.revalidated.push(w.id); return false },
   fillMissingDurations: async () => false
 }))
-vi.mock('./steam.service', () => ({ isSteamRunning: () => false, getItemDownloadStatus: () => null, getSubscribedItems: () => [], isItemStuckNeverDownloaded: () => false, downloadItem: () => undefined }))
+vi.mock('./steam.service', () => ({ isSteamRunning: () => h.heldBack, getItemDownloadStatus: async () => ({ downloading: false, failed: h.heldBack }), getSubscribedItems: () => [], isItemStuckNeverDownloaded: () => false, downloadItem: () => undefined }))
 
 let lib: typeof import('./library.service')
 
@@ -73,6 +74,7 @@ beforeEach(async () => {
   h.revalidated = []
   h.durations = new Map()
   h.localId = null
+  h.heldBack = false
   h.roots = []
   vi.spyOn(console, 'log').mockImplementation(() => undefined)
   lib = await import('./library.service')
@@ -244,6 +246,16 @@ describe('importing', () => {
     expect(stored()['5']).toBeDefined()
   })
 
+  it('leaves the time of an update out that Steam still holds back', async () => {
+    fs.mkdirSync(path.join(h.workshop, '5'))
+    h.project = { title: 'Forest', type: 'video', file: 'a.mp4' }
+    h.details.set('5', { tags: [], timeUpdated: 1234 })
+    expect((await lib.importWallpaperById('5'))?.updatedAt).toBe(1234_000)
+    h.details.set('5', { tags: [], timeUpdated: 5678 })
+    h.heldBack = true
+    expect((await lib.importWallpaperById('5'))?.updatedAt).toBe(1234_000)
+  })
+
   it('makes an incomplete entry while there is no project.json yet', async () => {
     fs.mkdirSync(path.join(h.workshop, '6'))
     h.details.set('6', { tags: ['Video', 'Everyone'] })
@@ -281,6 +293,37 @@ describe('importing', () => {
     await expect(lib.importLocalWallpaper(dir)).resolves.toBeNull()
     await expect(lib.importLocalWallpaper(dir, { besideWorkshop: true })).resolves.toMatchObject({ id: path.basename(dir), source: 'local', localPath: dir })
     expect(lib.getWallpaper('1111948150')?.source).toBe('workshop')
+  })
+
+  it('keeps what changed while a local wallpaper was imported again', async () => {
+    const dir = path.join(h.workshop, 'mine')
+    fs.mkdirSync(dir)
+    h.project = { title: 'Mine', type: 'scene' }
+    h.localId = 'mine'
+    seed(wp('mine', { source: 'local', localPath: dir }))
+    const importing = lib.importLocalWallpaper(dir)
+    lib.updateWallpaper('mine', { volumeOverride: 40 })
+    await expect(importing).resolves.toMatchObject({ title: 'Mine', volumeOverride: 40 })
+    const again = lib.importLocalWallpaper(dir)
+    lib.deleteWallpaper('mine')
+    await expect(again).resolves.toBeNull()
+    expect(stored()['mine']).toBeUndefined()
+  })
+
+  it('takes a wallpaper the watcher took in from the same folder meanwhile, but no other one', async () => {
+    const dir = path.join(h.workshop, 'mine')
+    fs.mkdirSync(dir)
+    h.project = { title: 'Mine', type: 'scene' }
+    h.localId = 'mine'
+    const meanwhile = async (localPath: string) => {
+      seed()
+      const importing = lib.importLocalWallpaper(dir)
+      await Promise.resolve()
+      seed(wp('mine', { source: 'local', localPath, volumeOverride: 40 }))
+      return importing
+    }
+    await expect(meanwhile(dir)).resolves.toMatchObject({ id: 'mine', localPath: dir, volumeOverride: 40 })
+    await expect(meanwhile('/elsewhere/mine')).resolves.toBeNull()
   })
 
   it('does not import a folder without project.json as a local wallpaper', async () => {

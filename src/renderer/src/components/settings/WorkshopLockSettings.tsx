@@ -1,8 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Loader2, Lock, LockOpen } from 'lucide-react'
+import { Lock, LockOpen } from 'lucide-react'
 import ToggleRow from '../common/ToggleRow'
 import { useBusy } from '../../hooks/useBusy'
 import { useWorkshopLock } from '../../hooks/useWorkshopLock'
+import { ToolbarButton } from '../common/GridControls'
 import { t } from '../../i18n'
 import { SectionTitle } from './SettingsCard'
 
@@ -40,14 +41,15 @@ export default function WorkshopLockSettings() {
           <span className={state.locked ? 'text-green-400' : 'text-amber-400'}>
             {inProgress ? t('workshopLock.working') : state.locked ? t('workshopLock.statusLocked') : t('workshopLock.statusUnlocked')}
           </span>
-          <button
+          <ToolbarButton
+            small
             onClick={() => void run(state.locked ? api.unlock : api.lock)}
+            busy={inProgress}
             disabled={inProgress}
-            className="flex items-center gap-2 rounded-lg bg-fg/5 px-3 py-1.5 text-sm text-gray-300 hover:bg-fg/10 disabled:opacity-50"
+            icon={state.locked ? <LockOpen size={14} /> : <Lock size={14} />}
           >
-            {inProgress ? <Loader2 size={14} className="animate-spin" /> : state.locked ? <LockOpen size={14} /> : <Lock size={14} />}
             {state.locked ? t('workshopLock.unlockNow') : t('workshopLock.lockNow')}
-          </button>
+          </ToolbarButton>
         </div>
       )}
       {state.error && <p className="mt-2 text-xs text-red-400">{state.error}</p>}

@@ -100,7 +100,9 @@ function inputArgs(source: string, cut: OptimizeOptions['cut'], ranges: CutRange
 function videoFilters(info: VideoInfo, options: OptimizeOptions, enc: Encoding | undefined): string[] {
   if (!enc) return []
   const scale = options.scale ? scaleFilter(info, options.scale, options.scale.mode) : null
-  return [fpsFilter(info, options.fps), scale, enc.filter].filter((f): f is string => !!f)
+  // 4:2:0 needs even sides, x265 refuses anything else
+  const crop = info.width % 2 || info.height % 2 ? 'crop=trunc(iw/2)*2:trunc(ih/2)*2' : null
+  return [fpsFilter(info, options.fps), scale ?? crop, enc.filter].filter((f): f is string => !!f)
 }
 
 function joinGraph(count: number, audio: boolean, filters: string[]): string {
@@ -158,6 +160,8 @@ export function buildFfmpegArgs({ source, dest, info, options, encoder, vaapiDev
       : ['-c:v', 'copy']),
     ...audioArgs(options, !!enc),
     ...(mp4Family ? ['-movflags', '+faststart'] : []),
+    // by the name ffmpeg takes its iPod muxer, which knows no HEVC
+    ...(/\.m4v$/i.test(dest) ? ['-f', 'mp4'] : []),
     '-progress',
     'pipe:1',
     '-nostats',

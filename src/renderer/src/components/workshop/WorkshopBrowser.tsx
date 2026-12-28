@@ -53,6 +53,7 @@ export default function WorkshopBrowser({ assetRequest, creatorFilter, onClearCr
     toggleIgnoreCreator,
     page,
     tagFiltered,
+    showIgnored,
     paginatedItems
   } = results
 
@@ -64,14 +65,19 @@ export default function WorkshopBrowser({ assetRequest, creatorFilter, onClearCr
   const downloadSize = (ids: string[]): DownloadSize | null => downloadSizeFor(ids, itemById, libraryIdSet, subscribeEntries)
 
   const paginatedIds = useMemo(() => paginatedItems.map((i) => i.publishedFileId), [paginatedItems])
+  const shownIds = useMemo(
+    () => new Set(tagFiltered.filter((i) => showIgnored || !ignoredCreatorSet.has(i.creatorSteamId)).map((i) => i.publishedFileId)),
+    [tagFiltered, showIgnored, ignoredCreatorSet]
+  )
   const {
     selectedIds: selection,
     selectForContextMenu,
     handleCardSelect,
     containerProps,
-    marqueeRect
+    marquee
   } = useSelectableGrid({
     ids: paginatedIds,
+    shownIds,
     dataAttr: 'data-workshop-id',
     onOpenDetail: setDetailId
   })
@@ -82,6 +88,11 @@ export default function WorkshopBrowser({ assetRequest, creatorFilter, onClearCr
   function openCtxMenu(e: React.MouseEvent, itemId: string) {
     e.preventDefault()
     setCtxMenu({ x: e.clientX, y: e.clientY, ids: selectForContextMenu(itemId) })
+  }
+
+  function retry() {
+    if (results.allItems.length > 0) void results.fetchNextPage()
+    else void results.refetch()
   }
 
   const detailItem = detailId ? itemById.get(detailId) : undefined
@@ -105,7 +116,12 @@ export default function WorkshopBrowser({ assetRequest, creatorFilter, onClearCr
         {showFilters && <WorkshopFilterPanel controls={controls} />}
 
         <div {...containerProps} className="relative flex-1 overflow-y-auto p-4 select-none">
-          <ResultNotices isLoading={isLoading} error={error} empty={tagFiltered.length === 0} />
+          <ResultNotices
+            isLoading={isLoading}
+            error={error}
+            empty={tagFiltered.length === 0 && !results.mayFindMore}
+            onRetry={retry}
+          />
           <WorkshopGrid
             items={paginatedItems}
             selection={selection}
@@ -119,10 +135,10 @@ export default function WorkshopBrowser({ assetRequest, creatorFilter, onClearCr
             previewSize={previewSize}
             onSelect={handleCardSelect}
             onContextMenu={openCtxMenu}
-            onPlay={(id) => applyWallpaper(id)}
+            onPlay={applyWallpaper}
             onSubscribe={(id) => { enqueueSubscribe([id]) }}
           />
-          <MarqueeOverlay rect={marqueeRect} />
+          <MarqueeOverlay marquee={marquee} />
           <FetchingMore show={isFetchingNextPage} />
           <WorkshopResultsFooter results={results} />
         </div>

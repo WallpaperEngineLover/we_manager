@@ -1,11 +1,13 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useMemo } from 'react'
 import { toggleInSet } from '../utils/array'
-import { isEditingText } from '../utils/dom'
+import { isDialogOpen, isEditingText } from '../utils/dom'
 import { clickSelection } from '../utils/gridSelection'
 import { useMarquee } from './useMarquee'
 
 interface UseSelectableGridOptions {
   ids: string[]
+  /** Over all pages; what is picked and then filtered out or gone does not count as selected */
+  shownIds?: ReadonlySet<string>
   dataAttr: string
   onOpenDetail?: (id: string, e: React.MouseEvent) => void
 }
@@ -15,6 +17,7 @@ type SetSelection = (update: (prev: Set<string>) => Set<string>) => void
 const withIds = (added: string[]) => (prev: Set<string>): Set<string> => new Set([...prev, ...added])
 
 function handleSelectionKey(e: KeyboardEvent, ids: string[], setSelectedIds: SetSelection): void {
+  if (isDialogOpen()) return
   if (e.key === 'Escape') {
     setSelectedIds(() => new Set())
     return
@@ -24,10 +27,11 @@ function handleSelectionKey(e: KeyboardEvent, ids: string[], setSelectedIds: Set
   setSelectedIds(() => new Set(ids))
 }
 
-export function useSelectableGrid({ ids, dataAttr, onOpenDetail }: UseSelectableGridOptions) {
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+export function useSelectableGrid({ ids, shownIds, dataAttr, onOpenDetail }: UseSelectableGridOptions) {
+  const [picked, setSelectedIds] = useState<Set<string>>(new Set())
+  const selectedIds = useMemo(() => (shownIds ? new Set([...picked].filter((id) => shownIds.has(id))) : picked), [picked, shownIds])
   const [lastClickedId, setLastClickedId] = useState<string | null>(null)
-  const { marqueeRect, containerProps } = useMarquee(dataAttr, setSelectedIds)
+  const { marquee, containerProps } = useMarquee(dataAttr, setSelectedIds)
 
   const handleCardSelect = useCallback(
     (id: string, e: React.MouseEvent) => {
@@ -74,6 +78,6 @@ export function useSelectableGrid({ ids, dataAttr, onOpenDetail }: UseSelectable
     selectForContextMenu,
     handleCardSelect,
     containerProps,
-    marqueeRect
+    marquee
   }
 }

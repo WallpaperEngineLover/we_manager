@@ -35,6 +35,7 @@ export default function DisplayPanel({ display }: Props) {
                 className={`w-56 ${textInputClass}`}
               >
                 <option value="">{t('settings.allScreensDefault')}</option>
+                {audioScreen && !screens.includes(audioScreen) && <option value={audioScreen}>{audioScreen}</option>}
                 {screens.map((s) => (
                   <option key={s} value={s}>
                     {s}

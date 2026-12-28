@@ -17,7 +17,7 @@ function setup(wallpaper = wp(), playlist: { id: string | null; inIt: boolean } 
 }
 
 beforeEach(() => {
-  fake = installElectronApi({ wallpaper: { getTargets: ['*'] }, library: { update: undefined } })
+  fake = installElectronApi({ wallpaper: { getTargets: ['*'], refresh: [] }, library: { update: undefined } })
 })
 
 describe('download progress', () => {
@@ -50,7 +50,7 @@ describe('redownload', () => {
   })
 
   it('shows the error of a failed redownload', async () => {
-    fake.api.steam.redownload.mockRejectedValueOnce(new Error('steam is off'))
+    fake.api.steam.redownload.mockRejectedValueOnce(new Error("Error invoking remote method 'steam:redownload': Error: steam is off"))
     const { result } = setup()
     await act(async () => { await result.current.handleRedownload(click) })
     expect(result.current.error).toBe('steam is off')
@@ -89,6 +89,22 @@ describe('the fps field', () => {
     act(() => { result.current.setFpsInput('45') })
     act(() => { result.current.handleFpsBlur() })
     expect(fake.api.library.update).toHaveBeenCalledWith('1', { fpsOverride: 45 })
+  })
+
+  it('takes the limit to the running engine, up to what the sidebar allows', async () => {
+    const { result } = setup(wp({ fpsOverride: 30 }))
+    act(() => { result.current.setFpsInput('1000') })
+    act(() => { result.current.handleFpsBlur() })
+    await waitFor(() => { expect(fake.api.wallpaper.refresh).toHaveBeenCalledWith('1', { fpsOverride: 240 }) })
+    expect(result.current.fpsInput).toBe('240')
+  })
+
+  it('keeps the limit when the field holds something that is no number', () => {
+    const { result } = setup(wp({ fpsOverride: 30 }))
+    act(() => { result.current.setFpsInput('') })
+    act(() => { result.current.handleFpsBlur(true) })
+    expect(fake.api.library.update).not.toHaveBeenCalled()
+    expect(result.current.fpsInput).toBe('30')
   })
 
   it('clears the override with an empty field', () => {
@@ -142,7 +158,7 @@ describe('the playlist', () => {
   })
 
   it('shows the error when adding fails', async () => {
-    fake.api.playlist.addItems.mockRejectedValueOnce(new Error('gone'))
+    fake.api.playlist.addItems.mockRejectedValueOnce(new Error("Error invoking remote method 'playlist:add-items': Error: gone"))
     const { result } = setup()
     await act(async () => { await result.current.handleAddToPlaylist() })
     expect(result.current.error).toBe('gone')
@@ -166,7 +182,7 @@ describe('unsubscribing', () => {
   })
 
   it('goes back to idle with the error when it fails', async () => {
-    fake.api.steam.unsubscribe.mockRejectedValueOnce(new Error('locked'))
+    fake.api.steam.unsubscribe.mockRejectedValueOnce(new Error("Error invoking remote method 'steam:unsubscribe': Error: locked"))
     const { result } = setup()
     await act(async () => { await result.current.handleUnsubscribeClick(click) })
     await act(async () => { await result.current.handleUnsubscribeClick(click) })

@@ -20,11 +20,11 @@ import { resolveLinks } from '../utils/fsutil'
 import { download, fetchLatestRelease, fetchReleaseByTag, fetchReleases, isVersionTag, verifyAsset, type GithubRelease } from '../utils/github'
 import { owningPackage, packageVersion } from '../utils/packages'
 import { isCommandAvailable, runningAppImage } from '../utils/platform'
-import { elevateCommand } from '../utils/elevate'
+import { runElevated } from '../utils/elevate'
+import { restartArgs } from '../utils/launchIntent'
 import { relaunchApp } from '../utils/relaunch'
 import { getDismissedUpdates, getUpdateChecks, setDismissedUpdates, setUpdateChecks } from './config.service'
 import { getLweStatus } from './lwe-binary'
-import { execFileAsync } from '../utils/exec'
 import { getMainWindow, sendToRenderer } from '../utils/notifyWindow'
 
 const FIRST_CHECK_DELAY_MS = 15_000
@@ -35,6 +35,7 @@ let appInstall: AppInstallKind | undefined
 let appRelease: GithubRelease | null = null
 let engineRelease: GithubRelease | null = null
 let checking = false
+let askedMeanwhile: { manual: boolean } | null = null
 let snoozed: Partial<Record<UpdateTarget, string>> = {}
 let checkedAt: number | null = null
 let checked: UpdateChecks = { app: false, engine: false }
@@ -140,7 +141,11 @@ function push(): void {
 
 export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
   const checks: UpdateChecks | null = manual ? { app: true, engine: true } : getUpdateChecks()
-  if (checking || !checks) return getUpdateStatus()
+  if (!checks) return getUpdateStatus()
+  if (checking) {
+    askedMeanwhile = { manual: manual || !!askedMeanwhile?.manual }
+    return getUpdateStatus()
+  }
   checking = true
   lastError = null
   push()
@@ -168,7 +173,9 @@ export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
     lastError = errors.length > 0 ? errors.join(' ') : null
     push()
   }
-  return getUpdateStatus()
+  const next = askedMeanwhile
+  askedMeanwhile = null
+  return next ? checkForUpdates(next.manual) : getUpdateStatus()
 }
 
 export function refreshEngineUpdate(): void {
@@ -230,17 +237,16 @@ async function installDeb(release: GithubRelease): Promise<void> {
     })
     await verifyAsset(file, asset)
     setAppProgress({ stage: 'installing', percentage: 85 })
-    // dpkg alone wouldn't resolve new dependencies
     // apt refuses to go back to an older version unless told to, but only for a deliberate downgrade. The installed
     // package can be newer than the running app (updated, not restarted yet), so it is the one to compare against
     const installed = packageVersion({ manager: 'dpkg', name: 'we-manager' }) ?? app.getVersion()
     const downgrade = (compareVersions(release.tag_name, installed) ?? 0) < 0
+    // dpkg alone wouldn't resolve new dependencies
     const command = isCommandAvailable('apt-get')
       ? ['apt-get', 'install', '-y', ...(downgrade ? ['--allow-downgrades'] : []), file]
       : ['dpkg', '-i', file]
-    const elevate = elevateCommand()
     try {
-      await execFileAsync(elevate, command, { timeout: 600_000, maxBuffer: 10 * 1024 * 1024 })
+      await runElevated(command)
     } catch (err) {
       const code = (err as { code?: number }).code
       // pkexec: 126 = the password dialog was dismissed, 127 = not authorized
@@ -298,7 +304,7 @@ export async function installAppUpdate(tag?: string): Promise<UpdateStatus> {
 }
 
 export function restartApp(): void {
-  relaunchApp()
+  relaunchApp(restartArgs(process.argv.slice(1)))
 }
 
 function checkDue(): boolean {

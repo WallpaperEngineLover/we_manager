@@ -54,6 +54,8 @@ describe('useLibraryJobs', () => {
     fake.api.backup.scan.mockResolvedValueOnce({ imported: 2, linked: 1, removed: 1, unlinked: 1, previewsFixed: 3, corrupted: ['a', 'b'] })
     const { result } = setup()
     act(() => { result.current.handleScanBackups() })
+    act(() => { result.current.handleScanBackups() })
+    expect(fake.api.backup.scan).toHaveBeenCalledTimes(1)
     expect(result.current.runningTasks.has('scan-backups')).toBe(true)
     await waitFor(() => { expect(result.current.runningTasks.size).toBe(0) })
     expect(result.current.statusLine).toContain('a, b')
@@ -61,12 +63,22 @@ describe('useLibraryJobs', () => {
     await waitFor(() => { expect(result.current.statusLine).toBeFalsy() })
   })
 
+  it('says why a task failed', async () => {
+    fake.api.backup.scan.mockRejectedValueOnce(new Error('EACCES: permission denied'))
+    const { result } = setup()
+    act(() => { result.current.handleScanBackups() })
+    await waitFor(() => { expect(result.current.statusLine).toContain('EACCES') })
+    expect(result.current.runningTasks.size).toBe(0)
+  })
+
   it('scans the library and refreshes the tags', async () => {
     const { result, client } = setup()
-    client.setQueryData(['library-tags'], ['x'])
+    client.setQueryData(['library', 'tags'], ['x'])
+    for (const key of ['playlists', 'folders']) client.setQueryData([key], [])
     act(() => { result.current.handleScan() })
     await waitFor(() => { expect(fake.api.library.scan).toHaveBeenCalled() })
-    await waitFor(() => { expect(client.getQueryState(['library-tags'])?.isInvalidated).toBe(true) })
+    await waitFor(() => { expect(client.getQueryState(['library', 'tags'])?.isInvalidated).toBe(true) })
+    for (const key of ['playlists', 'folders']) expect(client.getQueryState([key])?.isInvalidated).toBe(true)
     await waitFor(() => { expect(result.current.statusLine).toBeTruthy() })
     const first = result.current.statusLine
     fake.api.library.scan.mockResolvedValueOnce({ imported: 1, removed: 3 })

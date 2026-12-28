@@ -7,6 +7,7 @@ const m = vi.hoisted(() => ({
   send: vi.fn<(channel: string, payload?: unknown) => void>(),
   notifyCrash: vi.fn<(w: unknown, screen: string, phase: string, outcome: string) => void>(),
   patchCompat: vi.fn<(w: unknown, patch: unknown) => void>(),
+  stopLwe: vi.fn<(screen?: string) => Promise<void>>(),
   watchLaunch: vi.fn<(id: string, screen: string, cb: () => void) => void>(),
   hooks: { playlistRecovery: undefined as undefined | ((screen: string, id: string) => boolean), volumeSource: undefined },
   lastAutoRelaunch: new Map<string, number>(),
@@ -18,9 +19,10 @@ vi.mock('./library.service', () => ({
   getWallpaper: (id: string) => (m.wallpapers as { id: string }[]).find((w) => w.id === id)
 }))
 vi.mock('./wallpaper.service', () => ({ applyWallpaperMeta: m.applyWallpaperMeta }))
+vi.mock('./lwe-instances', () => ({ stopLwe: m.stopLwe }))
 vi.mock('./lwe-args', () => ({ ALL_SCREENS: '*' }))
 vi.mock('./wallpaper-state.service', () => ({ clearAssignment: m.clearAssignment }))
-vi.mock('../i18n', () => ({ t: (k: string) => k }))
+vi.mock('../i18n', () => ({ t: (k: string, params?: { error?: string }) => (params?.error ? `${k}: ${params.error}` : k) }))
 vi.mock('./display-state', () => ({
   RELAUNCH_COOLDOWN_MS: 60_000,
   hooks: m.hooks,
@@ -33,6 +35,7 @@ vi.mock('./display-state', () => ({
 }))
 
 const { handleExit } = await import('./display-crash')
+const { EngineCrashError, EngineStartError } = await import('./lwe-errors')
 
 const wp = { id: 'w1', title: 'Wall', localPath: '/lib/w1', compat: undefined }
 const exit = (patch: Record<string, unknown> = {}) => ({
@@ -81,9 +84,33 @@ describe('a crash while hotswapping', () => {
   })
 
   it('stops quietly when the fresh launch fails too', async () => {
-    m.applyWallpaperMeta.mockRejectedValue(new Error('no'))
+    m.applyWallpaperMeta.mockRejectedValue(new EngineCrashError('no'))
     await handleExit(exit({ phase: 'hotswap' }), relaunch)
     expect(m.notifyCrash).not.toHaveBeenCalled()
+    expect(m.stopLwe).not.toHaveBeenCalled()
+  })
+
+  it('takes the mark back and clears the screen when nothing could be launched', async () => {
+    m.applyWallpaperMeta.mockRejectedValue(new Error('base missing'))
+    await handleExit(exit({ phase: 'hotswap' }), relaunch)
+    expect(m.patchCompat).toHaveBeenLastCalledWith(wp, { hotswapCrash: undefined, lastCrash: undefined })
+    expect(m.clearAssignment).toHaveBeenCalledWith('DP-1')
+    expect(m.stopLwe).toHaveBeenCalledWith('DP-1')
+    expect(m.notifyCrash).toHaveBeenCalledWith(wp, 'DP-1', 'hotswap', 'crash.notShown: base missing')
+    expect(m.send).toHaveBeenCalled()
+  })
+
+  it('lets a playlist go on then, but not with an engine that cannot start', async () => {
+    m.hooks.playlistRecovery = vi.fn<(screen: string, id: string) => boolean>(() => true)
+    m.applyWallpaperMeta.mockRejectedValueOnce(new Error('base missing'))
+    await handleExit(exit({ phase: 'hotswap' }), relaunch)
+    expect(m.hooks.playlistRecovery).toHaveBeenCalledWith('DP-1', 'w1')
+    expect(m.stopLwe).not.toHaveBeenCalled()
+
+    m.applyWallpaperMeta.mockRejectedValueOnce(new EngineStartError('no libfoo.so'))
+    await handleExit(exit({ phase: 'hotswap' }), relaunch)
+    expect(m.hooks.playlistRecovery).toHaveBeenCalledTimes(1)
+    expect(m.stopLwe).toHaveBeenCalledWith('DP-1')
   })
 })
 

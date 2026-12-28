@@ -10,6 +10,9 @@ export interface LocalWallpaperFolder {
 
 const WORKSHOP_ID = /^\d+$/
 
+// a folder the user put into the workshop folder can have any name, and one such id fails a whole request to Steam
+export const isWorkshopId = (id: string): boolean => WORKSHOP_ID.test(id)
+
 /**
  * A local wallpaper keeps the id it was first imported under. Its folder is what identifies it: publishing writes `workshopid`
  * into project.json, which would otherwise turn the same folder into a new entry and drop its folders, playlist slots and settings.
@@ -52,7 +55,8 @@ export async function findLocalWallpapers(
     } catch {
       continue
     }
-    mounted.push(root)
+    // empty is what a mount point looks like without its drive
+    if (entries.some((e) => !e.name.startsWith('.'))) mounted.push(root)
 
     const dirs = entries.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name)
     const ids = new Map<string, string | null>()

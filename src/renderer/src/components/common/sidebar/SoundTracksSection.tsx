@@ -28,7 +28,7 @@ export default function SoundTracksSection({ id, meta, localPath, stamp, lweInst
         icon={Volume2}
         title={t('detail.soundTracks')}
         busy={objectsLoading}
-        badge={live && <LiveBadge label={t('image.live')} />}
+        badge={live && <LiveBadge />}
         open={soundTracksOpen}
         onToggle={() => { setSoundTracksOpen((v) => !v) }}
       />

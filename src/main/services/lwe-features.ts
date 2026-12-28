@@ -47,7 +47,11 @@ type Capability = keyof typeof CAPS
 interface HelpProbe {
   stamp: string
   text: string
+  retryAt?: number
 }
+
+// a disk that is busy at login holds the engine up past the timeout, which says nothing about what it supports
+const HELP_RETRY_MS = 60_000
 
 let probe: HelpProbe | null = null
 
@@ -66,7 +70,7 @@ function binaryStamp(binaryPath: string): string {
   }
 }
 
-function runHelp(binaryPath: string): string {
+function runHelp(binaryPath: string): string | null {
   try {
     return execFileSync('env', [...buildLweEnvVars(), binaryPath, '--help'], {
       timeout: 5_000,
@@ -74,15 +78,16 @@ function runHelp(binaryPath: string): string {
       maxBuffer: 2 * 1024 * 1024
     })
   } catch {
-    return ''
+    return null
   }
 }
 
 function currentProbe(): HelpProbe {
   const binaryPath = getLweBinaryPath()
   const stamp = binaryStamp(binaryPath)
-  if (probe === null || probe.stamp !== stamp) {
-    probe = { stamp, text: runHelp(binaryPath) }
+  if (probe === null || probe.stamp !== stamp || (probe.retryAt !== undefined && Date.now() >= probe.retryAt)) {
+    const text = runHelp(binaryPath)
+    probe = text === null ? { stamp, text: '', retryAt: Date.now() + HELP_RETRY_MS } : { stamp, text }
   }
   return probe
 }

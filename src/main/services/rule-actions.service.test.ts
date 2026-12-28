@@ -3,24 +3,28 @@ import type { ScreenAction } from '@shared/types'
 
 const h = vi.hoisted(() => ({
   targets: ['DP-1', 'DP-2'],
+  mode: 'per-screen',
   assignments: {} as Record<string, string>,
   splitScreens: new Set<string>(),
   spans: [] as string[][],
   spanShown: false,
-  playing: [] as { screen: string; playlistId: string; isPlaying: boolean }[],
+  playing: [] as { screen: string; playlistId: string; isPlaying: boolean; currentItemId?: string }[],
   profiles: {} as Record<string, unknown>,
   library: new Set(['a', 'b']),
+  missing: new Set<string>(),
+  playlists: {} as Record<string, { items: unknown[] }>,
   splits: {} as Record<string, { slots: { wallpaperId: string }[] }>
 }))
 
 vi.mock('../utils/safeStore', () => ({ openStore: () => ({ get: () => [], set: () => {} }) }))
 vi.mock('../i18n', () => ({ t: (key: string) => key }))
 vi.mock('./library.service', () => ({
-  getWallpaper: (id: string) => (h.library.has(id) ? { id, title: id } : undefined),
+  getWallpaper: (id: string) => (h.library.has(id) ? { id, title: id, localPath: id } : undefined),
   countApplied: () => {}
 }))
-vi.mock('./playlist.service', () => ({ getPlaylist: () => undefined }))
-vi.mock('./config.service', () => ({ getSplitScreens: () => h.splits }))
+vi.mock('./playlist-order', () => ({ available: (id: string) => h.library.has(id) && !h.missing.has(id) }))
+vi.mock('./playlist.service', () => ({ getPlaylist: (id: string) => h.playlists[id] }))
+vi.mock('./config.service', () => ({ getDisplayMode: () => h.mode, getSplitScreens: () => h.splits }))
 vi.mock('./wallpaper-state.service', () => ({
   getAssignments: () => h.assignments,
   isSplitActive: (screen: string) => h.splitScreens.has(screen),
@@ -28,6 +32,7 @@ vi.mock('./wallpaper-state.service', () => ({
 }))
 vi.mock('./playlist-player.service', () => ({
   getPlaybackStates: () => h.playing,
+  returnToPlaylist: vi.fn<() => Promise<boolean>>(async () => true),
   startPlaylist: vi.fn<() => void>(),
   stopPlaylist: vi.fn<() => void>()
 }))
@@ -38,7 +43,6 @@ const showSpan = vi.fn<(wallpaper: { id: string }, screens: string[]) => Promise
 vi.mock('./display.service', () => ({
   expandScreen: (screen?: string) => (screen && screen !== '*' ? (h.targets.includes(screen) ? [screen] : []) : h.targets),
   getDisplayTargets: () => h.targets,
-  isShownOn: () => false,
   isSpanShown: () => h.spanShown,
   showSpan,
   SpanUnavailableError: class SpanUnavailableError extends Error {},
@@ -54,6 +58,7 @@ vi.mock('./profile.service', async () => {
 
 beforeEach(() => {
   h.targets = ['DP-1', 'DP-2']
+  h.mode = 'per-screen'
   h.assignments = {}
   h.splitScreens.clear()
   h.spans = []
@@ -61,6 +66,8 @@ beforeEach(() => {
   showSpan.mockClear()
   h.playing = []
   h.profiles = {}
+  h.missing.clear()
+  h.playlists = {}
   h.splits = {}
   showSplitScreen.mockReset()
   showWallpaper.mockClear()
@@ -86,6 +93,70 @@ describe('what a screen goes back to', () => {
   })
 })
 
+describe('the place of a playlist', () => {
+  it('is kept for going back, and so is a pause, but not in a profile', async () => {
+    const { captureProfile, captureScreens } = await import('./profile.service')
+    h.assignments = { 'DP-1': 'a', 'DP-2': 'b' }
+    h.playing = [
+      { screen: 'DP-1', playlistId: 'p', isPlaying: true, currentItemId: 'a' },
+      { screen: 'DP-2', playlistId: 'p', isPlaying: false, currentItemId: 'b' }
+    ]
+
+    expect(captureScreens(['DP-1', 'DP-2'])).toEqual({
+      'DP-1': { type: 'playlist', playlistId: 'p', itemId: 'a' },
+      'DP-2': { type: 'playlist', playlistId: 'p', itemId: 'b', paused: true }
+    })
+    expect(captureProfile('now').screens).toEqual({ 'DP-1': { type: 'playlist', playlistId: 'p' }, 'DP-2': { type: 'wallpaper', wallpaperId: 'b' } })
+  })
+
+  it('is no longer the one of a paused playlist whose screen shows something else', async () => {
+    const { captureScreens } = await import('./profile.service')
+    h.assignments = { 'DP-1': 'b' }
+    h.playing = [{ screen: 'DP-1', playlistId: 'p', isPlaying: false, currentItemId: 'a' }]
+    expect(captureScreens(['DP-1'])).toEqual({ 'DP-1': { type: 'wallpaper', wallpaperId: 'b' } })
+  })
+
+  it('is where a playlist goes on', async () => {
+    const { runScreenAction } = await import('./rule-actions.service')
+    const { returnToPlaylist, startPlaylist } = await import('./playlist-player.service')
+    h.playlists = { p: { items: [{}] } }
+    await runScreenAction({ type: 'playlist', playlistId: 'p', itemId: 'b', paused: true }, 'DP-1')
+    expect(returnToPlaylist).toHaveBeenCalledExactlyOnceWith('p', 'DP-1', 'b', true)
+    expect(startPlaylist).not.toHaveBeenCalled()
+    await runScreenAction({ type: 'playlist', playlistId: 'p' }, 'DP-1')
+    expect(startPlaylist).toHaveBeenCalledExactlyOnceWith('p', 'DP-1')
+  })
+
+  it('is its start when it cannot go on there, and for a paused one the wallpaper', async () => {
+    const { runScreenAction } = await import('./rule-actions.service')
+    const { returnToPlaylist, startPlaylist } = await import('./playlist-player.service')
+    vi.mocked(startPlaylist).mockClear()
+    vi.mocked(returnToPlaylist).mockResolvedValue(false)
+    h.playlists = { p: { items: [{}] } }
+    await runScreenAction({ type: 'playlist', playlistId: 'gone', itemId: 'b', paused: true }, 'DP-1')
+    expect(showWallpaper).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' }), 'DP-1', expect.anything())
+    expect(startPlaylist).not.toHaveBeenCalled()
+    await runScreenAction({ type: 'playlist', playlistId: 'p', itemId: 'b' }, 'DP-1')
+    expect(startPlaylist).toHaveBeenCalledExactlyOnceWith('p', 'DP-1')
+    await expect(runScreenAction({ type: 'playlist', playlistId: 'gone', itemId: 'b' }, 'DP-1')).rejects.toThrow('rules.playlistGone')
+    vi.mocked(returnToPlaylist).mockResolvedValue(true)
+  })
+})
+
+describe('a wallpaper on a drive that is not mounted', () => {
+  it('is not launched, and the playlist on the screen goes on', async () => {
+    const { runScreenAction } = await import('./rule-actions.service')
+    const { stopPlaylist } = await import('./playlist-player.service')
+    vi.mocked(stopPlaylist).mockClear()
+    h.missing.add('a')
+    await expect(runScreenAction({ type: 'wallpaper', wallpaperId: 'a' }, 'DP-1')).rejects.toThrow('rules.wallpaperMissing')
+    await expect(runScreenAction({ type: 'span', wallpaperId: 'a', screens: ['DP-1', 'DP-2'] }, 'DP-1')).rejects.toThrow('rules.wallpaperMissing')
+    expect(showWallpaper).not.toHaveBeenCalled()
+    expect(showSpan).not.toHaveBeenCalled()
+    expect(stopPlaylist).not.toHaveBeenCalled()
+  })
+})
+
 describe('going back to a span group', () => {
   it('describes every screen of the group the same way', async () => {
     const { currentScreenAction } = await import('./profile.service')
@@ -101,7 +172,7 @@ describe('going back to a span group', () => {
     const action: ScreenAction = { type: 'span', wallpaperId: 'a', screens: ['DP-1', 'DP-2'] }
 
     await runScreenAction(action, 'DP-1')
-    expect(showSpan).toHaveBeenCalledWith({ id: 'a', title: 'a' }, ['DP-1', 'DP-2'], expect.anything())
+    expect(showSpan).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }), ['DP-1', 'DP-2'], expect.anything())
 
     h.spanShown = true
     await runScreenAction(action, 'DP-2')
@@ -116,7 +187,7 @@ describe('going back to a span group', () => {
 
     await runScreenAction({ type: 'span', wallpaperId: 'a', screens: ['DP-1', 'DP-2'] }, 'DP-1')
 
-    expect(showWallpaper).toHaveBeenCalledWith({ id: 'a', title: 'a' }, 'DP-1', expect.anything())
+    expect(showWallpaper).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }), 'DP-1', expect.anything())
   })
 })
 
@@ -171,6 +242,25 @@ describe('going back to a split', () => {
   })
 })
 
+describe('a rule made for one screen', () => {
+  it.each(['shared', 'span'])('runs on all screens in the %s mode', async (mode) => {
+    const { actionScreens, runAction } = await import('./rule-actions.service')
+    h.mode = mode
+    h.targets = ['*']
+    expect(actionScreens({ type: 'wallpaper', wallpaperId: 'a' }, 'DP-2')).toEqual(['*'])
+    await runAction({ type: 'wallpaper', wallpaperId: 'a' }, 'DP-2')
+    expect(showWallpaper).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }), '*', expect.anything())
+  })
+
+  it('stays on its screen in the per-screen mode, also while no screen is found', async () => {
+    const { actionScreens, runAction } = await import('./rule-actions.service')
+    await runAction({ type: 'wallpaper', wallpaperId: 'a' }, 'DP-2')
+    expect(showWallpaper).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }), 'DP-2', expect.anything())
+    h.targets = ['*']
+    expect(actionScreens({ type: 'wallpaper', wallpaperId: 'a' }, 'DP-2')).toEqual([])
+  })
+})
+
 describe('the screens an action touches', () => {
   it('are the screens a profile names, not the rule screen left over in the editor', async () => {
     const { actionScreens } = await import('./rule-actions.service')
@@ -179,5 +269,19 @@ describe('the screens an action touches', () => {
     expect(actionScreens({ type: 'profile', profileId: 'p' }, '*')).toEqual(['DP-1'])
     expect(actionScreens({ type: 'stop' }, '*')).toEqual(['DP-1', 'DP-2'])
     expect(actionScreens({ type: 'stop' }, 'DP-2')).toEqual(['DP-2'])
+  })
+
+  it('are none when it can only fail, so a restore does not leave them empty', async () => {
+    const { actionScreens } = await import('./rule-actions.service')
+    h.playlists = { full: { items: [{}] }, empty: { items: [] } }
+    h.missing.add('b')
+    expect(actionScreens({ type: 'wallpaper', wallpaperId: 'a' }, 'DP-1')).toEqual(['DP-1'])
+    expect(actionScreens({ type: 'wallpaper', wallpaperId: 'b' }, 'DP-1')).toEqual([])
+    expect(actionScreens({ type: 'wallpaper', wallpaperId: 'gone' }, 'DP-1')).toEqual([])
+    expect(actionScreens({ type: 'playlist', playlistId: 'full' }, 'DP-1')).toEqual(['DP-1'])
+    expect(actionScreens({ type: 'playlist', playlistId: 'empty' }, 'DP-1')).toEqual([])
+    expect(actionScreens({ type: 'playlist', playlistId: 'gone' }, 'DP-1')).toEqual([])
+    h.profiles.p = { id: 'p', name: 'p', screens: { 'DP-1': { type: 'wallpaper', wallpaperId: 'gone' }, 'DP-2': { type: 'stop' } } }
+    expect(actionScreens({ type: 'profile', profileId: 'p' }, '*')).toEqual(['DP-2'])
   })
 })

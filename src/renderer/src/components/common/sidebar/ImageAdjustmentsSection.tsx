@@ -8,6 +8,7 @@ import { useDraftCommit } from './useDraftCommit'
 import type { MessageKey } from '@shared/i18n'
 
 interface Props {
+  id: string
   adjustments?: ImageAdjustments
   live: boolean
   onCommit: (adjustments: ImageAdjustments | undefined) => Promise<void>
@@ -23,10 +24,10 @@ const COLOR_SLIDERS: { key: SliderKey; label: MessageKey }[] = [
   { key: 'hue', label: 'image.hue' }
 ]
 
-const selectClass = 'w-full rounded bg-fg/5 px-1.5 py-1 text-xs text-gray-200 outline-none disabled:opacity-50'
+const selectClass = 'w-full rounded bg-fg/5 px-1.5 py-1 text-xs text-gray-200 outline-none focus:ring-1 focus:ring-accent-500'
 
-export default function ImageAdjustmentsSection({ adjustments = {}, live, onCommit, onPreview }: Props) {
-  const { value: current, setDraft, committing: busy, commit } = useDraftCommit(adjustments, (next) =>
+export default function ImageAdjustmentsSection({ id, adjustments = {}, live, onCommit, onPreview }: Props) {
+  const { value: current, setDraft, committing: busy, commit } = useDraftCommit(id, adjustments, (next) =>
     onCommit(hasImageAdjustments(next) ? next : undefined)
   )
 
@@ -48,9 +49,8 @@ export default function ImageAdjustmentsSection({ adjustments = {}, live, onComm
           min={0}
           max={100}
           value={value}
-          disabled={busy}
           onLive={(next) => { slide(key, next) }}
-          onCommit={(next) => void commit({ ...current, [key]: next })}
+          onCommit={(next) => { commit({ ...current, [key]: next }) }}
         />
       </div>
     )
@@ -64,15 +64,14 @@ export default function ImageAdjustmentsSection({ adjustments = {}, live, onComm
       title={t('image.title')}
       busy={busy}
       defaultOpen={hasImageAdjustments(current)}
-      badge={live && <LiveBadge label={t('image.live')} />}
+      badge={live && <LiveBadge />}
     >
       <div className="mt-1.5 space-y-2">
         <label className="block text-[11px] text-gray-400">
           {t('image.filter')}
           <select
             value={current.filter ?? ''}
-            disabled={busy}
-            onChange={(e) => void commit({ ...current, filter: e.target.value })}
+            onChange={(e) => { commit({ ...current, filter: e.target.value }) }}
             className={selectClass}
           >
             <option value="">{t('image.noFilter')}</option>
@@ -90,18 +89,16 @@ export default function ImageAdjustmentsSection({ adjustments = {}, live, onComm
           <input
             type="checkbox"
             checked={current.colorEnabled ?? false}
-            disabled={busy}
-            onChange={(e) => void commit({ ...current, colorEnabled: e.target.checked })}
+            onChange={(e) => { commit({ ...current, colorEnabled: e.target.checked }) }}
             className="accent-accent-500"
           />
           <span className="flex-1">{t('image.colorOptions')}</span>
           {current.colorEnabled && colorsChanged && (
             <button
-              disabled={busy}
               onClick={(e) => {
                 e.preventDefault()
                 // explicit values, a running engine keeps whatever a request leaves out
-                void commit({
+                commit({
                   ...current,
                   brightness: NEUTRAL_COLOR_VALUE,
                   contrast: NEUTRAL_COLOR_VALUE,
@@ -110,7 +107,7 @@ export default function ImageAdjustmentsSection({ adjustments = {}, live, onComm
                 })
               }}
               title={t('image.resetColors')}
-              className="text-gray-500 hover:text-gray-300 disabled:opacity-50"
+              className="text-gray-500 hover:text-gray-300"
             >
               <RotateCcw size={11} />
             </button>
@@ -123,8 +120,7 @@ export default function ImageAdjustmentsSection({ adjustments = {}, live, onComm
           <input
             type="checkbox"
             checked={current.flip ?? false}
-            disabled={busy}
-            onChange={(e) => void commit({ ...current, flip: e.target.checked })}
+            onChange={(e) => { commit({ ...current, flip: e.target.checked }) }}
             className="accent-accent-500"
           />
           {t('image.flip')}

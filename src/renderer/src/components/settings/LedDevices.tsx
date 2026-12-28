@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { Loader2, Search } from 'lucide-react'
+import { Search } from 'lucide-react'
 import type { LedDeviceMode, LedSettings } from '@shared/types'
 import { useBusy } from '../../hooks/useBusy'
 import { compactInputClass } from '../common/inputClass'
+import { ToolbarButton } from '../common/GridControls'
 import { t } from '../../i18n'
 
 type Devices = LedSettings['devices']
@@ -53,14 +54,9 @@ export default function LedDevices({ server, devices, needsEngine, onChange }: P
             </select>
           </label>
         ))}
-        <button
-          onClick={() => void run(find)}
-          disabled={searching}
-          className="flex items-center gap-2 rounded-lg bg-fg/5 px-3 py-1.5 text-sm text-gray-300 hover:bg-fg/10 disabled:opacity-50"
-        >
-          {searching ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
+        <ToolbarButton small onClick={() => void run(find)} busy={searching} disabled={searching} icon={<Search size={14} />}>
           {t('settings.ledsFind')}
-        </button>
+        </ToolbarButton>
         {note && <p className="text-xs text-amber-400">{note}</p>}
       </div>
     </div>

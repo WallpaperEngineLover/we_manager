@@ -1,4 +1,5 @@
 import type { WorkshopItem } from '@shared/types'
+import { hasTag } from '../../utils/tags'
 import { matchesSearchTerms } from '../../utils/searchQuery'
 import { OR_CATEGORIES, type WorkshopFilterState } from './workshopFilters'
 import type { WorkshopFilterControls } from './useWorkshopFilters'
@@ -16,6 +17,8 @@ interface Criteria {
   effective: WorkshopFilterControls['effective']
   searchQuery: WorkshopFilterControls['searchQuery']
   sets: ItemSets
+  /** the plain words, for the lists Steam does not search: any of them is enough, as in its own search */
+  anyTerms?: string[]
 }
 
 function inSizeRange(item: WorkshopItem, { sizeFilterMode, sizeFilterMb }: WorkshopFilterState): boolean {
@@ -25,13 +28,13 @@ function inSizeRange(item: WorkshopItem, { sizeFilterMode, sizeFilterMb }: Works
   return sizeFilterMode === 'lt' ? item.fileSize < limit : item.fileSize > limit
 }
 
-export function filterWorkshopItems(items: WorkshopItem[], { filters, effective, searchQuery, sets }: Criteria): WorkshopItem[] {
+export function filterWorkshopItems(items: WorkshopItem[], { filters, effective, searchQuery, sets, anyTerms = [] }: Criteria): WorkshopItem[] {
   const searching = searchQuery.requiredTerms.length > 0 || searchQuery.excludeTerms.length > 0
   // the or-groups that actually narrow anything, worked out once instead of per item
   const orGroups = filters.filterMode === 'or' ? OR_CATEGORIES.map((key) => effective[key]).filter((tags) => tags.length > 1) : []
   const { notDownloaded, notInLibrary, notLiked, notDisliked, notFavorited } = filters
   const sizeLimited = filters.sizeFilterMode !== 'none'
-  if (!orGroups.length && !notDownloaded && !notInLibrary && !notLiked && !notDisliked && !notFavorited && !sizeLimited && !searching) {
+  if (!orGroups.length && !notDownloaded && !notInLibrary && !notLiked && !notDisliked && !notFavorited && !sizeLimited && !searching && !anyTerms.length) {
     return items
   }
   return items.filter((item) => {
@@ -42,8 +45,11 @@ export function filterWorkshopItems(items: WorkshopItem[], { filters, effective,
     if (notDisliked && sets.disliked.has(id)) return false
     if (notFavorited && sets.favorite.has(id)) return false
     if (sizeLimited && !inSizeRange(item, filters)) return false
-    if (!orGroups.every((tags) => tags.some((tag) => item.tags.includes(tag)))) return false
-    return !searching || matchesSearchTerms(`${item.title} ${item.description} ${item.tags.join(' ')}`, searchQuery)
+    if (!orGroups.every((tags) => tags.some((tag) => hasTag(item.tags, tag)))) return false
+    if (!searching && !anyTerms.length) return true
+    const text = `${item.title} ${item.description} ${item.tags.join(' ')}`.toLowerCase()
+    if (anyTerms.length && !anyTerms.some((term) => text.includes(term))) return false
+    return matchesSearchTerms(text, searchQuery)
   })
 }
 

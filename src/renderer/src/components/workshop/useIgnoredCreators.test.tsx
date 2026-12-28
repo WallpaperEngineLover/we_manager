@@ -14,6 +14,6 @@ describe('useIgnoredCreators', () => {
     expect(fake.api.config.unignoreCreator).toHaveBeenCalledWith('7')
     await act(async () => { await result.current.toggleIgnoreCreator('8') })
     expect(fake.api.config.ignoreCreator).toHaveBeenCalledWith('8')
-    expect(client.getQueryState(['ignored-creators'])?.isInvalidated === true || fake.api.config.get.mock.calls.length > 1).toBe(true)
+    expect(client.getQueryState(['config'])?.isInvalidated === true || fake.api.config.get.mock.calls.length > 1).toBe(true)
   })
 })

@@ -275,6 +275,22 @@ describe('wayland', () => {
     expect(service.getHotkeyState().hyprlandBinds).toEqual([])
   })
 
+  it('has KDE let go of the keys when they are switched off', () => {
+    h.desktop = 'kde'
+    service.setSystemWideHotkeys(false)
+    service.setSystemWideHotkeys(true)
+    service.setHotkey('stop', 'F9')
+    expect(h.forgot).toBe(0)
+    service.setSystemWideHotkeys(false)
+    expect(h.portal.at(-1)?.released).toBe(true)
+    expect(h.forgot).toBe(1)
+
+    h.desktop = 'gnome'
+    service.setSystemWideHotkeys(true)
+    service.setSystemWideHotkeys(false)
+    expect(h.forgot).toBe(1)
+  })
+
   it('believes an empty trigger only from KDE', () => {
     h.desktop = 'hyprland'
     service.setSystemWideHotkeys(true)

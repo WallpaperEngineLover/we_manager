@@ -11,9 +11,8 @@ import { getPrebuiltTarget, installLwePrebuilt } from '../services/lwe-prebuilt.
 import { installLibnode, libnodeNeeded } from '../services/lwe-libnode.service'
 import { addUserFonts, listUserFonts, removeUserFont } from '../services/fonts.service'
 import { killAllEngines } from '../services/kill-all.service'
-import { getWallpaper } from '../services/library-store'
-import { liveFpsOf } from '../services/wallpaper.service'
 import { refreshEngineUpdate } from '../services/update.service'
+import { refreshTray } from '../services/tray.service'
 import { getConnectedScreens, getMirroredScreens } from '../utils/platform'
 import { listDesktopApplications } from '../services/shortcuts.service'
 import { wallpaperVideoDuration } from '../utils/video'
@@ -31,6 +30,12 @@ function handleList<T>(channel: string, name: string, list: (wallpaperPath: stri
       return []
     }
   })
+}
+
+function engineChanged(): void {
+  refreshEngineUpdate()
+  // it can have brought or taken the wallpaper editor
+  refreshTray()
 }
 
 export function registerLweHandlers(win: BrowserWindow): void {
@@ -83,7 +88,7 @@ export function registerLweHandlers(win: BrowserWindow): void {
 
   ipcMain.handle(IpcChannels.LWE_INSTALL, async () => {
     await installLwe(win)
-    refreshEngineUpdate()
+    engineChanged()
     return getLweStatus()
   })
 
@@ -92,23 +97,20 @@ export function registerLweHandlers(win: BrowserWindow): void {
   ipcMain.handle(IpcChannels.LWE_INSTALL_PREBUILT, async (_e, tag?: string) => {
     if (tag !== undefined && typeof tag !== 'string') throw new Error('The version has to be a release tag.')
     await installLwePrebuilt(win, tag)
-    refreshEngineUpdate()
+    engineChanged()
     return getLweStatus()
   })
 
   ipcMain.handle(IpcChannels.LWE_UNINSTALL, async () => {
     const result = await uninstallLwe()
-    refreshEngineUpdate()
+    engineChanged()
     return result
   })
 
   ipcMain.handle(IpcChannels.LWE_KILL_ALL, () => killAllEngines())
 
-  ipcMain.handle(IpcChannels.LWE_HOTSWAP_SETTINGS, async (_e, options: HotswapOptions, wallpaperPath?: string, fpsOfId?: string) => {
-    const wallpaper = fpsOfId ? getWallpaper(fpsOfId) : null
-    if (!wallpaper) return { ok: await hotswapLweSettings(options, { wallpaperPath }) }
-    const fps = await liveFpsOf(wallpaper)
-    return { ok: fps !== null && (await hotswapLweSettings({ ...options, fps }, { wallpaperPath })) }
+  ipcMain.handle(IpcChannels.LWE_HOTSWAP_SETTINGS, async (_e, options: HotswapOptions, wallpaperPath?: string) => {
+    return { ok: await hotswapLweSettings(options, { wallpaperPath }) }
   })
 
   ipcMain.handle(IpcChannels.LWE_LIST_SCREENS, () => {

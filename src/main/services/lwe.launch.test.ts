@@ -205,6 +205,38 @@ describe('launchLweAsync', () => {
     expect(exits[0]).toMatchObject({ screen: 'DP-1', wallpaperPath: '/w/a', crashed: true, phase: 'launch', description: 'killed by SIGSEGV' })
   })
 
+  it.each([126, 127])('does not blame the wallpaper when the engine itself cannot start (exit %i)', async (code) => {
+    const service = await boot()
+    const exits: unknown[] = []
+    service.onLweExit((info) => exits.push(info))
+    const { pending } = await begin(service, '/w/a', { screen: 'DP-1' })
+    exitWith(lastChild(), code)
+    const failure = await pending.catch((err: Error) => err)
+    expect(failure?.constructor.name).toBe('EngineStartError')
+    expect(failure?.message).toContain(`exit code ${code}`)
+    expect(exits).toEqual([expect.objectContaining({ crashed: false, screen: 'DP-1' })])
+    expect(service.getRunningInstances()).toEqual([])
+  })
+
+  it('reports a switch the engine could not make, once, and nothing that fails later', async () => {
+    const service = await boot()
+    const exits: { phase: string; crashed: boolean; wallpaperPath: string }[] = []
+    service.onLweExit((info) => exits.push(info))
+    await startFor(service, '/w/a', { screen: 'DP-1' })
+    lastChild().stderr.emit('data', Buffer.from('Hotswap failed for screen DP-1: a reload\n'))
+    expect(exits).toEqual([])
+    await service.launchLweAsync('/w/b', { screen: 'DP-1' })
+    lastChild().stderr.emit('data', Buffer.from('Hotswap failed, invalid wallpaper at /w/earlier\n'))
+    expect(exits).toEqual([])
+    lastChild().stderr.emit('data', Buffer.from('Hotswap failed, invalid wallpaper at /w/b\n'))
+    lastChild().stderr.emit('data', Buffer.from('Hotswap failed for screen HDMI-A-1: x\n'))
+    expect(exits).toEqual([expect.objectContaining({ phase: 'hotswap', crashed: true, wallpaperPath: '/w/b' })])
+    await service.launchLweAsync('/w/c', { screen: 'DP-1' })
+    await vi.advanceTimersByTimeAsync(30_000)
+    lastChild().stderr.emit('data', Buffer.from('Hotswap failed for screen DP-1: a reload\n'))
+    expect(exits).toHaveLength(1)
+  })
+
   it('treats a clean early exit as a finished launch', async () => {
     const service = await boot()
     const exits: { crashed: boolean; description: string }[] = []
@@ -271,6 +303,10 @@ describe('launchLweAsync', () => {
     const { liveInstances } = await import('./lwe-instances')
     liveInstances()[0].split = true
     expect(await hotswapLweSettings({ fps: 30 }, { wallpaperPath: '/w/a' })).toBe(false)
+    const sent = hotswapLweSettings({ fps: 30 }, { screens: ['DP-1'] })
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(await sent).toBe(true)
+    expect(fs.readFileSync(path.join(h.runtime, 'lwe-control-DP-1'), 'utf8')).toBe('screen=DP-1#1\nfps=30\n')
   })
 
   it('restarts the engine when a launch only setting differs', async () => {

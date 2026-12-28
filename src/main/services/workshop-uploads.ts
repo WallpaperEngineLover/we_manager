@@ -1,6 +1,7 @@
 import type { WorkshopItem } from '@shared/types'
 import type { EditUploadResult } from '@shared/editorCommand'
 import { english, type Translator } from '@shared/i18n'
+import { isWorkshopId } from '../utils/localLibrary'
 
 export interface UploadsDeps {
   accountId(): Promise<number>
@@ -34,7 +35,7 @@ export async function listUploads(deps: UploadsDeps): Promise<WorkshopItem[]> {
 
 export async function deleteUpload(id: string, deps: UploadsDeps, waitMs = 20000): Promise<DeleteResult> {
   const text = deps.text ?? english
-  if (!/^\d+$/.test(id)) return { ok: false, error: text('uploads.badId') }
+  if (!isWorkshopId(id)) return { ok: false, error: text('uploads.badId') }
   // what the window sent is not trusted: only an item of this user's own list is deleted
   const own = await listUploads(deps)
   if (!own.some((item) => item.publishedFileId === id)) return { ok: false, error: text('uploads.notYours') }
@@ -64,7 +65,7 @@ export interface EditDeps {
 
 export async function editUpload(id: string, deps: EditDeps): Promise<EditUploadResult> {
   const text = deps.text ?? english
-  if (!/^\d+$/.test(id)) return { ok: false, status: 'failed', error: text('uploads.badId') }
+  if (!isWorkshopId(id)) return { ok: false, status: 'failed', error: text('uploads.badId') }
   if (!(await deps.ownIds()).includes(id)) return { ok: false, status: 'not-yours', error: text('uploads.notYours') }
 
   let folder = await deps.localFolder(id)

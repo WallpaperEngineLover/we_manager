@@ -67,6 +67,9 @@ async function linkOrCopy(from: string, to: string): Promise<void> {
 async function writeProject(dir: string, draft: Draft, fields: NewWallpaperFields, preview: string, link = false): Promise<void> {
   await fs.promises.mkdir(dir, { recursive: true })
   const target = projectTarget(draft)
+  // first: the sweep at the next start knows an interrupted folder by it
+  const project = newProjectJson({ ...fields, ...target, preview })
+  await writeJsonAtomic(path.join(dir, 'project.json'), project, { indent: '\t', trailingNewline: true })
   if (draft.image) {
     const bytes = await fs.promises.readFile(draft.image.file)
     await fs.promises.writeFile(path.join(dir, 'scene.pkg'), imageScenePackage(draft.image.header, bytes))
@@ -75,8 +78,6 @@ async function writeProject(dir: string, draft: Draft, fields: NewWallpaperField
   } else {
     await fs.promises.copyFile(draft.source, path.join(dir, target.file), fs.constants.COPYFILE_FICLONE)
   }
-  const project = newProjectJson({ ...fields, ...target, preview })
-  await writeJsonAtomic(path.join(dir, 'project.json'), project, { indent: '\t', trailingNewline: true })
 }
 
 function removeIfDone(draft: Draft): void {

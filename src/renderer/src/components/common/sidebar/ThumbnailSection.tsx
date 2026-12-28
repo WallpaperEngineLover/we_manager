@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { Camera, ImageOff, ImagePlus } from 'lucide-react'
 import clsx from 'clsx'
 import type { WallpaperMeta } from '@shared/types'
-import { useToast } from '../Toast'
+import { ipcMessage } from '@shared/ipcError'
+import { WARNING, useToast } from '../Toast'
 import { t } from '../../../i18n'
 import SidebarSection, { CustomBadge } from './SidebarSection'
 
@@ -24,7 +25,7 @@ export default function ThumbnailSection({ wallpaper, canGenerate, onUpdated }: 
       const updated = await action()
       if (updated) onUpdated(updated)
     } catch (err) {
-      showToast((err as Error).message, { warning: true, durationMs: 6000 })
+      showToast(ipcMessage(err), WARNING)
     } finally {
       setBusy(null)
     }
@@ -34,7 +35,7 @@ export default function ThumbnailSection({ wallpaper, canGenerate, onUpdated }: 
     run('toggle', () => window.electronAPI.library.update(wallpaper.id, { useOriginalPreview: value }))
 
   return (
-    <SidebarSection icon={Camera} title={t('thumb.title')} busy={busy !== null} badge={usingCustom && <CustomBadge label={t('thumb.customBadge')} />}>
+    <SidebarSection icon={Camera} title={t('thumb.title')} busy={busy !== null} badge={usingCustom && <CustomBadge />}>
       <div className="mt-2 flex flex-col gap-2 text-xs">
         {hasCustom && (
           <div className="flex overflow-hidden rounded bg-fg/5">

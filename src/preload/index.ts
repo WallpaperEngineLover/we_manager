@@ -379,8 +379,10 @@ const api = {
   },
 
   wallpaper: {
-    apply: (options: ApplyWallpaperOptions): Promise<{ ok: boolean; appliedPath: string }> =>
+    apply: (options: ApplyWallpaperOptions): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.WALLPAPER_APPLY, options),
+    refresh: (id: string, patch: Partial<WallpaperMeta>): Promise<string[]> =>
+      ipcRenderer.invoke(IpcChannels.WALLPAPER_REFRESH, id, patch),
     getAssignments: (): Promise<ScreenAssignment[]> =>
       ipcRenderer.invoke(IpcChannels.WALLPAPER_GET_ASSIGNMENTS),
     getTargets: (): Promise<ScreenTarget[]> =>
@@ -424,9 +426,8 @@ const api = {
       ipcRenderer.invoke(IpcChannels.LWE_KILL_ALL),
     listObjects: (wallpaperPath: string): Promise<LweSceneObject[]> =>
       ipcRenderer.invoke(IpcChannels.LWE_LIST_OBJECTS, wallpaperPath),
-    /** `fpsOfId`: also sends the FPS limit that wallpaper has now */
-    hotswapSettings: (options: HotswapSettings, wallpaperPath?: string, fpsOfId?: string): Promise<{ ok: boolean }> =>
-      ipcRenderer.invoke(IpcChannels.LWE_HOTSWAP_SETTINGS, options, wallpaperPath, fpsOfId),
+    hotswapSettings: (options: HotswapSettings, wallpaperPath?: string): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke(IpcChannels.LWE_HOTSWAP_SETTINGS, options, wallpaperPath),
     listProperties: (wallpaperPath: string): Promise<LweProperty[]> =>
       ipcRenderer.invoke(IpcChannels.LWE_LIST_PROPERTIES, wallpaperPath),
     listScreens: (): Promise<string[]> =>
@@ -482,7 +483,7 @@ const api = {
       ipcRenderer.invoke(IpcChannels.BACKUP_ITEM, itemId),
     selection: (
       itemIds: string[]
-    ): Promise<{ backedUp: number; alreadyBackedUp: number; failed: number; unsubscribed: number }> =>
+    ): Promise<{ backedUp: number; alreadyBackedUp: number; failed: number; unsubscribed: number; reason?: string }> =>
       ipcRenderer.invoke(IpcChannels.BACKUP_SELECTION, itemIds),
     scan: (): Promise<{
       imported: number
@@ -493,7 +494,7 @@ const api = {
       previewsFixed: number
       corrupted: string[]
     }> => ipcRenderer.invoke(IpcChannels.BACKUP_SCAN),
-    remove: (itemIds: string[]): Promise<{ removed: number; failed: number; keptDirs: string[] }> =>
+    remove: (itemIds: string[]): Promise<{ removed: number; failed: number; keptDirs: string[]; reason?: string }> =>
       ipcRenderer.invoke(IpcChannels.BACKUP_REMOVE, itemIds)
   },
 

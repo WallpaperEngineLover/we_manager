@@ -17,16 +17,24 @@ export function useClampedPosition(
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
-    const rect = el.getBoundingClientRect()
-    const maxX = window.innerWidth - rect.width - PADDING
-    const maxY = window.innerHeight - rect.height - PADDING
-    setResult({
-      raw: point,
-      clamped: {
-        x: clamp(point.x, PADDING, maxX),
-        y: clamp(point.y, PADDING, maxY)
-      }
-    })
+    const place = (): void => {
+      const rect = el.getBoundingClientRect()
+      const maxX = window.innerWidth - rect.width - PADDING
+      const maxY = window.innerHeight - rect.height - PADDING
+      setResult({
+        raw: point,
+        clamped: {
+          x: clamp(point.x, PADDING, maxX),
+          y: clamp(point.y, PADDING, maxY)
+        }
+      })
+    }
+    place()
+    // entries can still be added once their data arrives
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(place)
+    observer.observe(el)
+    return () => { observer.disconnect() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ref, point.x, point.y])
 

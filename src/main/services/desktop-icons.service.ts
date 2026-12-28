@@ -7,11 +7,13 @@ import { detectDesktopEnv, getWaylandDisplay, isCommandAvailable, isWaylandSessi
 import { installCommand, type KnownDistro } from '../utils/packageManager'
 import { bundledScript, hostPythonSpawnEnv, hostScriptCopy } from '../utils/hostScript'
 import { spawnDetached } from '../utils/spawnDetached'
+import { ELEVATED_TIMEOUT_MS } from '../utils/elevate'
 import { hostCommand, isFlatpak, isHostCommandAvailable } from '../utils/flatpak'
 import { getActiveScreens } from './lwe-args'
 import { hostDistro, hostIsImmutable, hostOsReleaseIds } from './lwe-deps'
 import { getRunningInstances, isLweRunning, onLweLaunched } from './lwe-instances'
 import type { DesktopIconsStatus } from '@shared/types'
+import { keepNewest } from '../utils/collections'
 
 interface DesktopIconsStoreSchema {
   desktopIconsEnabled: boolean
@@ -77,7 +79,7 @@ export function installDesktopIconsDependencies(): Promise<{ ok: boolean; error?
 
   const [file, args] = hostCommand('pkexec', install)
   return new Promise((resolve) => {
-    execFile(file, args, { timeout: 10 * 60 * 1000, encoding: 'utf8' }, (err, _stdout, stderr) => {
+    execFile(file, args, { timeout: ELEVATED_TIMEOUT_MS, encoding: 'utf8' }, (err, _stdout, stderr) => {
       if (err) {
         // 126 and 127 are pkexec's dismissed and not-authorized codes
         const code = (err as { code?: number }).code
@@ -248,8 +250,7 @@ function spawnOverlay(scriptPath: string, envVars: string[], screen: string | un
   child.stderr?.on('data', (chunk: Buffer) => {
     const lines = chunk.toString('utf8').split('\n').filter(Boolean)
     if (process.env.WEM_OVERLAY_DEBUG === '1') for (const line of lines) console.error(`[DesktopIcons ${screen ?? 'default'}] ${line}`)
-    errors.push(...lines)
-    if (errors.length > STDERR_LINES) errors.splice(0, errors.length - STDERR_LINES)
+    keepNewest(errors, lines, STDERR_LINES)
   })
   child.on('exit', (code, signal) => { handleOverlayExit(child, errors, screen, code, signal) })
   child.unref()

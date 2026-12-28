@@ -1,5 +1,3 @@
-import fs from 'fs'
-import path from 'path'
 import { IpcChannels } from '@shared/ipc-channels'
 import type {
   EngineFlags,
@@ -13,6 +11,7 @@ import {
   applyWallpaperMeta,
   defaultVolumeArg,
   isAnimatedWallpaper,
+  liveFpsOf,
   usesEngine,
   type ApplyOptions,
   type DependencyPrompt
@@ -35,11 +34,14 @@ import {
 } from './wallpaper-state.service'
 import { getDefaultFps, getDisplayMode, getGlobalEngineFlags, getSplitScreens } from './config.service'
 import { ensureDependencyInstalled } from './dependency.service'
+import { wallpaperIsOnDisk } from '../utils/projectJson'
 import { t } from '../i18n'
 import {
+  beginLaunch,
   claimScreen,
   claimStamp,
   commitLaunch,
+  endLaunch,
   markScreenUsed,
   newerLaunchTakes,
   releaseScreen,
@@ -69,10 +71,9 @@ export function expandScreen(screen?: ScreenTarget, targets: ScreenTarget[] = ge
   return targets.includes(screen) ? [screen] : []
 }
 
-export function isShownOn(wallpaperId: string, screen?: ScreenTarget): boolean {
+function isShownOn(wallpaperId: string, targets: ScreenTarget[]): boolean {
   const assigned = getAssignments()
-
-  return expandScreen(screen).some((target) => (assigned[target] ?? assigned[ALL_SCREENS]) === wallpaperId)
+  return targets.some((target) => (assigned[target] ?? assigned[ALL_SCREENS]) === wallpaperId)
 }
 
 export function getScreenAssignments(): ScreenAssignment[] {
@@ -107,6 +108,8 @@ interface FlagChange {
 interface EnginePush {
   flags?: FlagChange
   volume?: number
+  /** the default FPS limit changed */
+  fps?: boolean
   everywhere?: HotswapOptions
 }
 
@@ -123,8 +126,16 @@ function hasOwnVolume(screen: string, wallpaperId: string, wallpaper?: Wallpaper
   return wallpaper?.volumeOverride !== undefined || hooks.volumeSource?.(screen, wallpaperId) !== undefined
 }
 
+// null for a wallpaper with a limit of its own, and where only a new start gets to the default one
+async function newDefaultFps(wallpaper?: WallpaperMeta | null): Promise<number | null> {
+  return wallpaper?.fpsOverride === undefined ? liveFpsOf(wallpaper ?? { type: 'scene' }) : null
+}
+
+let fpsPushes = 0
+
 // one request per engine: the engine keeps one pending request, a paused one reads only the newest
-export async function pushToEngines({ flags, volume, everywhere }: EnginePush): Promise<void> {
+export async function pushToEngines({ flags, volume, fps, everywhere }: EnginePush): Promise<void> {
+  const fpsPush = fps ? ++fpsPushes : 0
   const instances = getRunningInstances()
   const splitScreens = new Set(instances.filter((i) => i.split).map((i) => i.screen))
   const reached = new Set<string>()
@@ -136,6 +147,9 @@ export async function pushToEngines({ flags, volume, everywhere }: EnginePush): 
     const wallpaper = split ? undefined : getWallpaper(wallpaperId)
     const options: HotswapOptions = { ...everywhere, ...(flags && changedFlagOptions(flags, wallpaper)) }
     if (volume !== undefined && (split || !hasOwnVolume(screen, wallpaperId, wallpaper))) options.volume = volume
+    const limit = fps ? await newDefaultFps(wallpaper) : null
+    // looking up a video's rate takes time, a push that came meanwhile knows the newer limits
+    if (limit !== null && fpsPush === fpsPushes) options.fps = limit
     for (const covered of span ?? [screen]) reached.add(covered)
     if (Object.keys(options).length > 0) pushes.push(hotswapLweSettings(options, { screens: [screen] }))
   }
@@ -147,34 +161,34 @@ export async function pushToEngines({ flags, volume, everywhere }: EnginePush): 
   await Promise.all(pushes)
 }
 
-/** On a playing screen the playlist player handles crashes */
+/** On a playing screen the playlist player handles crashes. True when the wallpaper ended up on one of its screens */
 export async function showWallpaper(
   wallpaper: WallpaperMeta,
   screen: ScreenTarget | undefined,
-  options: Omit<ApplyOptions, 'screen' | 'span'> = {}
-): Promise<string> {
+  { beforeLaunch, ...options }: Omit<ApplyOptions, 'screen' | 'span'> & { beforeLaunch?: (screens: ScreenTarget[]) => void } = {}
+): Promise<boolean> {
   const targets = expandScreen(screen)
   if (targets.length === 0) throw new Error(`Screen ${screen} is not connected`)
 
-  let appliedPath = ''
+  beforeLaunch?.(targets)
   const engine = usesEngine(wallpaper)
-  const stamps = new Map(targets.map((target) => [target, markScreenUsed(target)]))
+  const stamps = beginLaunch(targets)
   try {
     for (const target of targets) {
       const stamp = stamps.get(target) ?? 0
       if (newerLaunchTakes(target, stamp)) continue
       claimStamp(target, stamp)
-      appliedPath = await applyWallpaperMeta(wallpaper, { ...options, screen: target })
-      if (!launchStood(engine, target) || !commitLaunch(target, stamp)) continue
+      const applied = await applyWallpaperMeta(wallpaper, { ...options, screen: target, overtaken: () => newerLaunchTakes(target, stamp) })
+      if (applied === null || !launchStood(engine, target) || !commitLaunch(target, stamp)) continue
       setAssignment(target, wallpaper.id)
       // only a wallpaper that crashed on launch before needs its fresh launches watched
       if (wallpaper.compat?.freshLaunch === 'crash') watchLaunch(wallpaper.id, target)
     }
   } finally {
-    for (const [target, stamp] of stamps) releaseScreen(target, stamp)
+    endLaunch(stamps)
   }
   send(IpcChannels.EVENT_DISPLAY_CHANGED)
-  return appliedPath
+  return isShownOn(wallpaper.id, targets)
 }
 
 export class SplitUnavailableError extends Error {}
@@ -192,7 +206,7 @@ export function isSpanShown(wallpaperId: string, screens: readonly ScreenTarget[
 export async function showSpan(
   wallpaper: WallpaperMeta,
   screens: ScreenTarget[],
-  options: Pick<ApplyOptions, 'volume' | 'dependencyPrompt'> & { beforeLaunch?: (screens: ScreenTarget[]) => void } = {}
+  options: Pick<ApplyOptions, 'volume' | 'dependencyPrompt' | 'forceFresh'> & { beforeLaunch?: (screens: ScreenTarget[]) => void } = {}
 ): Promise<boolean> {
   const { beforeLaunch, ...launch } = options
   if (getDisplayMode() !== 'per-screen') throw new SpanUnavailableError(t('span.needsPerScreen'))
@@ -204,17 +218,18 @@ export async function showSpan(
   if (!supports('span')) throw new SpanUnavailableError(t('display.spanEngineTooOld'))
 
   const lead = group[0]
-  const stamps = new Map(group.map((screen) => [screen, markScreenUsed(screen)]))
+  const stamps = beginLaunch(group)
+  const overtaken = (): boolean => group.some((screen) => newerLaunchTakes(screen, stamps.get(screen) ?? 0))
   try {
-    if (group.some((screen) => newerLaunchTakes(screen, stamps.get(screen) ?? 0))) return false
+    if (overtaken()) return false
     for (const screen of group) claimStamp(screen, stamps.get(screen) ?? 0)
     beforeLaunch?.(group)
-    await applyWallpaperMeta(wallpaper, { ...launch, screen: lead, span: group })
-    if (!isLweRunning(lead) || !group.every((screen) => commitLaunch(screen, stamps.get(screen) ?? 0))) return false
+    const applied = await applyWallpaperMeta(wallpaper, { ...launch, screen: lead, span: group, overtaken })
+    if (applied === null || !isLweRunning(lead) || !group.every((screen) => commitLaunch(screen, stamps.get(screen) ?? 0))) return false
     setSpanAssignment(group, wallpaper.id)
     if (wallpaper.compat?.freshLaunch === 'crash') watchLaunch(wallpaper.id, lead)
   } finally {
-    for (const [screen, stamp] of stamps) releaseScreen(screen, stamp)
+    endLaunch(stamps)
   }
   send(IpcChannels.EVENT_DISPLAY_CHANGED)
   return true
@@ -261,6 +276,7 @@ async function launchSplit(
       zoom: wallpaper.zoom,
       offsetX: wallpaper.offsetX,
       offsetY: wallpaper.offsetY,
+      alignment: wallpaper.alignment,
       cornerColor: wallpaper.cornerColor,
       imageAdjustments: wallpaper.imageAdjustments
     })
@@ -332,16 +348,6 @@ export function initDisplay(): void {
   onLweExit((info) => {
     void handleExit(info, showSplitScreen).catch((err: unknown) => { console.error('[Display] Crash handling failed:', err) })
   })
-}
-
-// a missing drive keeps its library entry, and launching it would mark a healthy wallpaper as crashed
-export function wallpaperIsOnDisk(localPath: string): boolean {
-  if (!fs.existsSync(localPath)) return false
-  try {
-    return fs.statSync(localPath).isFile() || fs.existsSync(path.join(localPath, 'project.json'))
-  } catch {
-    return false
-  }
 }
 
 // a manual show lets the engine report a missing folder

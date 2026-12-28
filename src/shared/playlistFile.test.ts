@@ -4,6 +4,7 @@ import {
   addToWeConfig,
   buildOwnFile,
   parsePlaylistFile,
+  sunPlace,
   toWePlaylist,
   uniqueTitle
 } from './playlistFile'
@@ -202,6 +203,19 @@ describe('Wallpaper Engine export', () => {
     expect(data.one.general.playlists.map((p) => p.name)).toEqual(['A', 'A (2)'])
     expect(data.two).toEqual({ general: { browser: {}, playlists: [{ name: 'A (2)', items: [] }] }, version: 4 })
     expect(data.bare).toEqual({ general: { user: {} } })
+  })
+
+  it('takes the place of a playlist that follows the sun along, a profile that has one keeps it', () => {
+    const berlin = { latitude: 52.5, longitude: 13.4 }
+    const sun: PlaylistSettings = { ...settings, dayNight: { source: 'location', sunrise: 0, sunset: 0, ...berlin } }
+    const data = { one: { general: { browser: {}, user: { apprules: [] } } }, two: { general: { browser: {}, user: { geolocation: { latitude: 1, longitude: 2 } } } } }
+    addToWeConfig(data, toWePlaylist('A', sun, [{ file: 'a' }]), sunPlace(sun))
+    expect(data.one.general.user).toEqual({ apprules: [], geolocation: berlin })
+    expect(data.two.general.user).toEqual({ geolocation: { latitude: 1, longitude: 2 } })
+    expect(parsePlaylistFile(data).playlists[0].settings.dayNight).toMatchObject({ source: 'location', ...berlin })
+    expect(sunPlace({ ...sun, dayNight: { ...sun.dayNight!, source: 'times' } })).toBeNull()
+    expect(sunPlace({ ...sun, mode: 'daytime' })).toBeNull()
+    expect(sunPlace(settings)).toBeNull()
   })
 
   it('makes a config that reads back, and finds a profile in an empty one', () => {

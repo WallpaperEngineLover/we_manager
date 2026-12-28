@@ -1,14 +1,44 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { folderPathLabels } from '@shared/folderTree'
-import type { AppConfigSnapshot, LweInstallProgress, WallpaperMeta } from '@shared/types'
+import { ipcMessage } from '@shared/ipcError'
+import type { AppConfigSnapshot, EngineFlags, LweInstallProgress, WallpaperMeta } from '@shared/types'
 import { t } from '../i18n'
 
+export const configQuery = { queryKey: ['config'], queryFn: () => window.electronAPI.config.get() }
+
 export function useConfig() {
-  return useQuery({
-    queryKey: ['config'],
-    queryFn: () => window.electronAPI.config.get()
-  }).data
+  return useQuery(configQuery).data
+}
+
+export function patchConfig(queryClient: QueryClient, patch: Partial<AppConfigSnapshot>): void {
+  queryClient.setQueryData<AppConfigSnapshot>(['config'], (old) => old && { ...old, ...patch })
+}
+
+export async function saveConfig(queryClient: QueryClient, patch: Partial<AppConfigSnapshot>, save: () => Promise<unknown>): Promise<void> {
+  // a read already on its way still brings the old value, the change goes over it again
+  const reading = queryClient.getQueryCache().find({ queryKey: ['config'] })?.promise
+  reading?.then(() => { patchConfig(queryClient, patch) }, () => {})
+  patchConfig(queryClient, patch)
+  try {
+    await save()
+  } finally {
+    void queryClient.invalidateQueries({ queryKey: ['config'] })
+  }
+}
+
+/** update() builds on the newest flags, so two quick changes keep each other */
+export function useEngineFlags() {
+  const queryClient = useQueryClient()
+  const flags: EngineFlags = useConfig()?.engineFlags ?? {}
+
+  const replace = (next: EngineFlags): Promise<void> =>
+    saveConfig(queryClient, { engineFlags: next }, () => window.electronAPI.config.setEngineFlags(next))
+
+  const update = (patch: EngineFlags): Promise<void> =>
+    replace({ ...queryClient.getQueryData<AppConfigSnapshot>(['config'])?.engineFlags, ...patch })
+
+  return { flags, update, replace }
 }
 
 export function useConfigSection<T extends object>(
@@ -34,6 +64,21 @@ export function useConfigSection<T extends object>(
   return [section, change]
 }
 
+const ENGINE_KEYS = ['lwe-status', 'gnome-extension', 'span-supported', 'audio-inputs', 'input-files', 'editor-status', 'lwe-libnode-needed']
+
+export function invalidateEngine(queryClient: QueryClient): void {
+  for (const key of ENGINE_KEYS) void queryClient.invalidateQueries({ queryKey: [key] })
+}
+
+export function invalidateDisplayMode(queryClient: QueryClient): void {
+  for (const key of ['config', 'display-targets', 'screen-assignments', 'playlist-playback-state']) void queryClient.invalidateQueries({ queryKey: [key] })
+}
+
+/** After a scan: it also takes what is gone out of playlists and folders */
+export function invalidateScanned(queryClient: QueryClient): void {
+  for (const key of ['library', 'playlists', 'folders']) void queryClient.invalidateQueries({ queryKey: [key] })
+}
+
 export const LWE_INSTALL_PROGRESS_KEY = ['lwe-install-progress']
 
 export function useLweInstallProgress() {
@@ -45,7 +90,7 @@ export function useLweInstallProgress() {
     gcTime: Infinity
   })
 
-  function setProgress(next: LweInstallProgress) {
+  function setProgress(next: LweInstallProgress | null) {
     queryClient.setQueryData(LWE_INSTALL_PROGRESS_KEY, next)
   }
 
@@ -54,13 +99,27 @@ export function useLweInstallProgress() {
     try {
       await install()
     } catch (err) {
-      setProgress({ stage: 'error', message: t(failedKey, { error: (err as Error).message }), percentage: 0 })
+      setProgress({ stage: 'error', message: t(failedKey, { error: ipcMessage(err) }), percentage: 0 })
     } finally {
-      void queryClient.invalidateQueries({ queryKey: ['lwe-status'] })
+      invalidateEngine(queryClient)
     }
   }
 
   return { progress, setProgress, run }
+}
+
+export function useEngineInstall() {
+  const { progress, run } = useLweInstallProgress()
+
+  function install(tag?: string) {
+    return run(
+      { stage: 'downloading', message: t('lwe.startingDownload'), percentage: 0 },
+      () => window.electronAPI.lwe.installPrebuilt(tag),
+      'lwe.installFailed'
+    )
+  }
+
+  return { progress, busy: progress !== null && progress.stage !== 'done' && progress.stage !== 'error', install }
 }
 
 export const lweStatusQuery = { queryKey: ['lwe-status'], queryFn: () => window.electronAPI.lwe.status() }
@@ -120,18 +179,13 @@ export function useAutomuteIgnored() {
   return data
 }
 
+export const PLAYBACK_STATES_KEY = ['playlist-playback-state']
+
 export function usePlaybackStates() {
-  const queryClient = useQueryClient()
   const { data = [] } = useQuery({
-    queryKey: ['playlist-playback-state'],
+    queryKey: PLAYBACK_STATES_KEY,
     queryFn: () => window.electronAPI.playlist.getState()
   })
-
-  useEffect(() => {
-    return window.electronAPI.on.playlistStateChanged((states) => {
-      queryClient.setQueryData(['playlist-playback-state'], states)
-    })
-  }, [queryClient])
 
   return data
 }
@@ -213,7 +267,7 @@ export function useFolderPlaylists(enabled = true) {
   return data ?? []
 }
 
-const CHANGED_BY_CONFIG = ['playlists', 'folders', 'folder-playlists', 'library', 'library-tags', 'app-rules']
+const CHANGED_BY_CONFIG = ['playlists', 'folders', 'folder-playlists', 'library', 'app-rules']
 
 export function useInvalidateAfterConfigImport() {
   const queryClient = useQueryClient()

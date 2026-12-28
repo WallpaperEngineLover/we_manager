@@ -26,6 +26,12 @@ function arrange(rules: unknown[] = [rule()]) {
 
 beforeEach(() => { arrange() })
 
+const edit = async () => {
+  fireEvent.click(await screen.findByTitle(t('common.edit')))
+  return within(screen.getByPlaceholderText(t('schedule.namePlaceholder')).parentElement!)
+}
+const chosen = (select: HTMLElement) => (select as HTMLSelectElement).selectedOptions[0].textContent
+
 describe('describeTrigger and actionProblem', () => {
   it('describes the time and days, or the theme', () => {
     expect(describeTrigger({ type: 'time', time: '08:00', days: [] })).toContain(t('schedule.everyDay'))
@@ -115,6 +121,59 @@ describe('ScheduleSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
     await waitFor(() => { expect(fake.api.schedule.save).toHaveBeenCalledTimes(2) })
     expect(fake.api.schedule.save.mock.calls[1][0].trigger).toEqual({ type: 'theme', theme: 'dark' })
+  })
+
+  it('marks no wallpaper before one is picked, so the first one can be', async () => {
+    fake.api.library.getAll.mockResolvedValue([{ id: 'w1', title: 'Forest', localPath: '/w/1' }])
+    renderWithProviders(<ScheduleSettings />)
+    await screen.findByText('Morning')
+    const editor = await edit()
+    fireEvent.change(editor.getAllByRole('combobox')[1], { target: { value: 'wallpaper' } })
+    const list = editor.getByRole('listbox')
+    expect(chosen(list)).toBe(t('schedule.pickWallpaper'))
+    fireEvent.change(list, { target: { value: 'w1' } })
+    expect(chosen(list)).toBe('Forest')
+    expect(editor.queryByText(t('schedule.pickWallpaper'))).toBeNull()
+  })
+
+  it('shows what a rule names although it is gone', async () => {
+    arrange([rule({ action: { type: 'playlist', playlistId: 'gone' }, screen: 'DP-9' })])
+    fake.api.playlist.getAll.mockResolvedValue([{ id: 'p1', title: 'Evening', items: [] }])
+    fake.api.wallpaper.getTargets.mockResolvedValue(['DP-1', 'DP-2'])
+    renderWithProviders(<ScheduleSettings />)
+    await screen.findByText('Morning')
+    const editor = await edit()
+    await editor.findByText('Evening')
+    const selects = await waitFor(() => {
+      const found = editor.getAllByRole('combobox')
+      expect(found).toHaveLength(4)
+      return found
+    })
+    expect(chosen(selects[2])).toBe('DP-9')
+    expect(chosen(selects[3])).toBe(t('schedule.missingPlaylist'))
+    fireEvent.change(selects[3], { target: { value: 'p1' } })
+    fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+    await waitFor(() => { expect(fake.api.schedule.save).toHaveBeenCalledWith(expect.objectContaining({ action: { type: 'playlist', playlistId: 'p1' }, screen: 'DP-9' })) })
+  })
+
+  it('keeps a rule off that was switched off while it was being edited', async () => {
+    renderWithProviders(<ScheduleSettings />)
+    await screen.findByText('Morning')
+    await edit()
+    fake.api.schedule.getAll.mockResolvedValue([rule({ enabled: false })])
+    fireEvent.click(screen.getByRole('checkbox'))
+    await waitFor(() => { expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false) })
+    fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+    await waitFor(() => { expect(fake.api.schedule.save).toHaveBeenCalledTimes(2) })
+    expect(fake.api.schedule.save).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'r1', enabled: false }))
+  })
+
+  it('closes the editor of a rule that is deleted', async () => {
+    renderWithProviders(<ScheduleSettings />)
+    await screen.findByText('Morning')
+    await edit()
+    fireEvent.click(screen.getByTitle(t('common.delete')))
+    await waitFor(() => { expect(screen.queryByPlaceholderText(t('schedule.namePlaceholder'))).toBeNull() })
   })
 
   it('cancels an edit without saving', async () => {

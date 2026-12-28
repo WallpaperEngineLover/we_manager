@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WallpaperMeta } from '@shared/types'
 import { installElectronApi, type FakeElectronApi } from '../../test-utils/electronApi'
@@ -41,7 +41,7 @@ const item = (key: Parameters<typeof t>[0]) => screen.queryByText(t(key))
 beforeEach(() => {
   modals.quickRunning.value = false
   fake = installElectronApi({
-    config: { get: { isBackupConfigured: true, extraLibraries: [{ path: '/other', name: 'Other' }], splitScreens: {} } },
+    config: { get: { backupPath: '/backup', extraLibraries: [{ path: '/other', name: 'Other' }], splitScreens: {} } },
     wallpaper: { getTargets: ['*'] },
     folders: { getAll: [] },
     playlist: { getAll: [], addItems: undefined },
@@ -62,7 +62,7 @@ describe('what the menu offers', () => {
   })
 
   it('has no backup entry without a configured backup folder', async () => {
-    fake.api.config.get.mockResolvedValue({ isBackupConfigured: false, extraLibraries: [] })
+    fake.api.config.get.mockResolvedValue({ backupPath: null, extraLibraries: [] })
     open([wp('1')])
     await waitFor(() => { expect(item('menu.copyIds')).toBeTruthy() })
     await new Promise((r) => setTimeout(r, 20))
@@ -187,6 +187,14 @@ describe('what the entries do', () => {
     expect(item('subscribe.unsubscribe')).toBeNull()
   })
 
+  it('says why a backup could not be removed', async () => {
+    vi.stubGlobal('confirm', vi.fn<() => boolean>(() => true))
+    fake.api.backup.remove.mockResolvedValueOnce({ removed: 0, failed: 1, keptDirs: [], reason: 'the drive is not mounted' })
+    open([wp('1', { backedUp: true })])
+    fireEvent.click(item('backup.delete')!)
+    expect(await screen.findByText(/the drive is not mounted/)).toBeTruthy()
+  })
+
   it('offers no unsubscribe for a backup, only deleting it', () => {
     open([wp('1', { source: 'backup', backedUp: true })])
     expect(item('backup.delete')).toBeTruthy()
@@ -202,6 +210,48 @@ describe('what the entries do', () => {
   it('shows no freed size for a single wallpaper', () => {
     open([wp('1', { fileSize: 100 * 1024 * 1024 })])
     expect(screen.queryByText('-100 MB')).toBeNull()
+  })
+
+  it('closes with Escape without passing the key on', () => {
+    const { onClose } = open([wp('1')])
+    const behind = vi.fn<() => void>()
+    window.addEventListener('keydown', behind)
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    window.removeEventListener('keydown', behind)
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(behind).not.toHaveBeenCalled()
+  })
+
+  it('has one submenu open at a time', async () => {
+    open([wp('1')])
+    await waitFor(() => { expect(item('transfer.copyTo')).toBeTruthy() })
+    fireEvent.click(item('transfer.copyTo')!)
+    fireEvent.click(item('transfer.moveTo')!)
+    expect(screen.getAllByText('Other')).toHaveLength(1)
+    fireEvent.click(item('transfer.moveTo')!)
+    expect(screen.queryByText('Other')).toBeNull()
+  })
+
+  it('stays inside the window when entries are added later', () => {
+    let grown!: () => void
+    vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { grown = cb } observe() {} disconnect() {} })
+    const { container } = open([wp('1')])
+    const menu = container.querySelector<HTMLElement>('.fixed.min-w-\\[200px\\]')!
+    menu.getBoundingClientRect = () => new DOMRect(0, 0, 200, window.innerHeight - 15)
+    act(() => { grown() })
+    expect(menu.style.top).toBe('8px')
+  })
+
+  it('votes only for what is on the Workshop', async () => {
+    fake.api.steam.vote.mockResolvedValue({ ok: true })
+    const { unmount } = open([wp('1'), wp('my-video', { source: 'local' })])
+    fireEvent.click(screen.getByText(t('vote.like')))
+    await waitFor(() => { expect(fake.api.steam.vote).toHaveBeenCalledWith('1', true) })
+    expect(fake.api.steam.vote).toHaveBeenCalledTimes(1)
+    unmount()
+    open([wp('my-video', { source: 'local' })])
+    expect(item('vote.like')).toBeNull()
+    expect(item('menu.openWorkshop')).toBeNull()
   })
 
   it('votes for the selection', async () => {

@@ -53,7 +53,7 @@ describe('runQuickOptimize', () => {
   })
 
   it('shows an error and still calls the done callback', async () => {
-    fake = installElectronApi({ videoTools: { getSettings: { trimMode: 'never' }, quick: () => Promise.reject(new Error('ffmpeg missing')) } })
+    fake = installElectronApi({ videoTools: { getSettings: { trimMode: 'never' }, quick: () => Promise.reject(new Error("Error invoking remote method 'video:quick': Error: ffmpeg missing")) } })
     const view = latest()
     const done = vi.fn<() => void>()
     await act(async () => { await mod.runQuickOptimize(['1'], done) })
@@ -64,7 +64,7 @@ describe('runQuickOptimize', () => {
   })
 
   it('shows an error from the preparation without starting', async () => {
-    fake = installElectronApi({ videoTools: { getSettings: () => Promise.reject(new Error('no settings')) } })
+    fake = installElectronApi({ videoTools: { getSettings: () => Promise.reject(new Error("Error invoking remote method 'video:settings': Error: no settings")) } })
     const view = latest()
     await act(async () => { await mod.runQuickOptimize(['1'], () => undefined) })
     expect(view.result.current.error).toBe('no settings')

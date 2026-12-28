@@ -1,4 +1,5 @@
 import { Move } from 'lucide-react'
+import { playsInEngine } from '@shared/types'
 import { t } from '../../../i18n'
 import RangeInput from '../RangeInput'
 import SidebarSection, { LiveBadge } from './SidebarSection'
@@ -10,17 +11,17 @@ const OFFSET_ROWS = [
   { key: 'offsetY', label: 'detail.upDown' }
 ] as const
 
-export default function PositionSection({ meta, localPath, lweInstalled, live, persist, preview }: SceneSectionProps) {
-  const edit = useDraftCommit({ offsetX: meta?.offsetX ?? 0, offsetY: meta?.offsetY ?? 0 }, persist)
+export default function PositionSection({ id, meta, localPath, lweInstalled, live, persist, preview }: SceneSectionProps) {
+  const edit = useDraftCommit(id, { offsetX: meta?.offsetX ?? 0, offsetY: meta?.offsetY ?? 0 }, persist)
 
-  if (!(localPath && lweInstalled && meta?.type && meta.type !== 'application')) return null
+  if (!(localPath && lweInstalled && meta && playsInEngine(meta.type))) return null
 
   return (
     <SidebarSection
       icon={Move}
       title={t('detail.position')}
       busy={edit.committing}
-      badge={live && <LiveBadge label={t('image.live')} />}
+      badge={live && <LiveBadge />}
     >
       <div className="mt-1.5 space-y-1">
         {OFFSET_ROWS.map(({ key, label }) => (
@@ -31,13 +32,12 @@ export default function PositionSection({ meta, localPath, lweInstalled, live, p
               max={100}
               step={1}
               value={Math.round(edit.value[key] * 100)}
-              disabled={edit.committing}
               onLive={(v) => {
                 const next = { ...edit.value, [key]: v / 100 }
                 edit.setDraft(next)
                 preview(next)
               }}
-              onCommit={(v) => { void edit.commit({ ...edit.value, [key]: v / 100 }) }}
+              onCommit={(v) => { edit.commit({ ...edit.value, [key]: v / 100 }) }}
             />
             <span className="w-8 shrink-0 text-right text-[10px] text-gray-400">{Math.round(edit.value[key] * 100)}</span>
           </div>

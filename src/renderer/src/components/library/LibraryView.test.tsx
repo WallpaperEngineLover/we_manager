@@ -25,7 +25,7 @@ describe('a selection over two pages', () => {
   it('is backed up and unsubscribed as a whole', async () => {
     const fake = installElectronApi({
       library: { getAll: wallpapers, distinctTags: [] },
-      config: { get: { cardBadges: DEFAULT_CARD_BADGES, cardBorders: DEFAULT_CARD_BORDERS, extraLibraries: [], splitScreens: {}, isBackupConfigured: true } },
+      config: { get: { cardBadges: DEFAULT_CARD_BADGES, cardBorders: DEFAULT_CARD_BORDERS, extraLibraries: [], splitScreens: {}, backupPath: '/backup' } },
       backup: { selection: { backedUp: 2, alreadyBackedUp: 0, failed: 0, unsubscribed: 0 } },
       folders: { getAll: [] },
       playlist: { getAll: [], getState: [] },
@@ -113,5 +113,76 @@ describe('a double click', () => {
     await new Promise((resolve) => { setTimeout(resolve, 50) })
     expect(fake.api.wallpaper.apply).not.toHaveBeenCalled()
     expect(blocked.api.wallpaper.apply).not.toHaveBeenCalled()
+  })
+})
+
+describe('what is shown', () => {
+  async function setup(list: WallpaperMeta[], folders: unknown[] = []) {
+    const fake = installElectronApi({
+      library: { getAll: () => [...list], distinctTags: [] },
+      config: { get: { cardBadges: DEFAULT_CARD_BADGES, cardBorders: DEFAULT_CARD_BORDERS, extraLibraries: [], splitScreens: {} } },
+      folders: { getAll: folders },
+      playlist: { getAll: [{ id: 'pl', items: [] }], getState: [{ screen: '*', playlistId: 'pl', isPlaying: true }] },
+      steam: { getVotedIds: [], getDislikedIds: [], getFavoriteIds: [], vote: { ok: true } },
+      wallpaper: { getAssignments: [], getTargets: ['*'] },
+      lwe: { status: { installed: true } }
+    })
+    const view = renderWithProviders(<LibraryView />)
+    await waitFor(() => { expect(fake.api.folders.getAll).toHaveBeenCalled() })
+    return { fake, ...view }
+  }
+  const search = (value: string) => { fireEvent.change(screen.getByPlaceholderText(t('picker.search')), { target: { value } }) }
+
+  it('is all a selection acts on, and comes back with the filter gone', async () => {
+    const list = wallpapers.slice(0, 3)
+    const { fake, client } = await setup(list)
+    await waitFor(() => { expect(card('1000')).toBeTruthy() })
+    for (const id of ['1000', '1001', '1002']) fireEvent.click(card(id), { ctrlKey: true })
+    search('sea 0')
+    fireEvent.contextMenu(card('1000'))
+    fireEvent.click(await screen.findByText(t('vote.dislike')))
+    await waitFor(() => { expect(fake.api.steam.vote.mock.calls).toEqual([['1000', false]]) })
+    search('')
+    expect(screen.getByText(t('library.countSelected', { selected: 3, count: 3 }))).toBeTruthy()
+    list.splice(1, 1)
+    await client.invalidateQueries({ queryKey: ['library'] })
+    await waitFor(() => { expect(card('1001')).toBeNull() })
+    fireEvent.keyDown(window, { key: '+' })
+    await waitFor(() => { expect(fake.api.playlist.addItems).toHaveBeenCalledWith('pl', ['1000', '1002']) })
+  })
+
+  it('keeps the details open when the wallpaper moves to another page', async () => {
+    const { client } = await setup([...wallpapers])
+    await waitFor(() => { expect(card('1000')).toBeTruthy() })
+    fireEvent.click(card('1000'))
+    await waitFor(() => { expect(screen.getAllByText('Sea 0').length).toBeGreaterThan(1) })
+    client.setQueriesData<WallpaperMeta[]>({ predicate: ({ queryKey }) => typeof queryKey[1] === 'object' }, (old) => old && [...old.slice(1), old[0]])
+    await waitFor(() => { expect(card('1000')).toBeNull() })
+    expect(screen.getByText('Sea 0')).toBeTruthy()
+  })
+
+  it('is called empty only when the library is', async () => {
+    const list = [wallpapers[0]]
+    const first = await setup(list, [{ id: 'f', title: 'Seas', items: ['1000'] }])
+    await screen.findAllByText('Seas')
+    expect(screen.queryByText(t('library.empty'))).toBeNull()
+    search('zzz')
+    expect(screen.getByText(t('library.noMatches'))).toBeTruthy()
+    search('')
+    first.unmount()
+    await setup([])
+    expect(await screen.findByText(t('library.empty'))).toBeTruthy()
+  })
+
+  it('has the name field on the folder tile while the folder panel is hidden', async () => {
+    const { fake } = await setup([wallpapers[0]], [{ id: 'f', title: 'Seas', items: [] }])
+    await screen.findAllByText('Seas')
+    fireEvent.click(screen.getAllByText(t('library.folders'))[0])
+    fireEvent.contextMenu(screen.getByText('Seas'))
+    fireEvent.click(screen.getByText(t('common.rename')))
+    const field = screen.getByDisplayValue('Seas')
+    fireEvent.change(field, { target: { value: 'Oceans' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    await waitFor(() => { expect(fake.api.folders.rename).toHaveBeenCalledWith('f', 'Oceans') })
   })
 })

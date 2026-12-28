@@ -81,6 +81,14 @@ describe('useFolderTree', () => {
     expect(result.current.renamingId).toBeNull()
   })
 
+  it('opens the parent of a folder that is renamed', async () => {
+    const { result } = await setup()
+    act(() => { result.current.startRenaming(folders[1]) })
+    expect(result.current.renamingId).toBe('b')
+    expect(result.current.renameValue).toBe('B')
+    expect(result.current.openFolders).toEqual(['a'])
+  })
+
   it('moves up to the parent when the open folder is deleted', async () => {
     const { result } = await setup()
     act(() => { result.current.selectFolder('b') })

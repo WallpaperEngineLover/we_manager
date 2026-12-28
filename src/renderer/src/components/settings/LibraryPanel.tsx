@@ -1,4 +1,3 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { Archive, Shield, Unplug } from 'lucide-react'
 import { DEFAULT_LOADER } from '@shared/loader'
 import Advanced from '../common/Advanced'
@@ -23,19 +22,13 @@ interface Props {
 }
 
 export default function LibraryPanel({ library }: Props) {
-  const { workshopFolder, backupFolder, autoUnsubscribe, steamBlocked, steamIdentity, steamIdentitySaved, handleSteamIdentityChange } = library
-  const queryClient = useQueryClient()
+  const { workshopFolder, backupFolder, backupScanning, backupScanned, autoUnsubscribe, steamBlocked, steamIdentity, steamIdentitySaved, handleSteamIdentityChange } = library
   const config = useConfig()
   const workshopLock = useWorkshopLock()
   // a failed unlock leaves the folder locked with the setting already off
   const workshopLockInUse = workshopLock?.enabled || workshopLock?.locked
   const loader = config?.loader
   const loaderChanged = !!loader && Object.entries(DEFAULT_LOADER).some(([key, value]) => loader[key as keyof typeof DEFAULT_LOADER] !== value)
-
-  async function toggleSteam() {
-    await steamBlocked.toggle()
-    void queryClient.invalidateQueries({ queryKey: ['config'] })
-  }
 
   return (
     <div className="settings-sections max-w-lg">
@@ -72,7 +65,10 @@ export default function LibraryPanel({ library }: Props) {
 
       <div>
         <SectionTitle title={t('settings.backupFolder')} hint={t('settings.backupFolderHint')} />
-        <SavedFolderField field={backupFolder} placeholder={t('settings.notConfigured')} />
+        <SavedFolderField field={backupFolder} placeholder={t('settings.notConfigured')} busy={backupScanning} />
+        {(backupScanning || backupScanned) && (
+          <p className="mt-2 text-xs text-gray-400">{backupScanning ? t('folders.scanning') : backupScanned}</p>
+        )}
 
         <ToggleRow on={autoUnsubscribe.on} onToggle={() => void autoUnsubscribe.toggle()} margin="mt-4">
           <span className="flex items-center gap-2 text-sm text-gray-300">
@@ -83,7 +79,7 @@ export default function LibraryPanel({ library }: Props) {
       </div>
 
       <SettingsCard title={t('settings.steam')} hint={t('settings.steamHint')}>
-        <ToggleRow on={steamBlocked.on} onToggle={() => void toggleSteam()} hint={t('settings.steamBlockHint')} margin="">
+        <ToggleRow on={steamBlocked.on} onToggle={() => void steamBlocked.toggle()} hint={t('settings.steamBlockHint')} margin="">
           <span className="flex items-center gap-2 text-sm text-gray-300">
             <Unplug size={16} />
             {t('settings.steamBlock')}

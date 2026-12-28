@@ -54,6 +54,54 @@ describe('useWorkshopResults', () => {
     expect(fake.api.workshop.query).not.toHaveBeenCalled()
   })
 
+  it('searches the subscriptions and a creator page itself, and leaves the whole Workshop to Steam', async () => {
+    fake.api.workshop.queryByCreator.mockResolvedValue({ items: [item('8'), item('9')], totalResults: 2 })
+    const search = { steamSearchText: 'nothing 2 8' }
+    const all = renderHookWithProviders(() => useWorkshopResults(null, controls(search)))
+    await waitFor(() => { expect(all.result.current.tagFiltered).toHaveLength(3) })
+    const own = renderHookWithProviders(() => useWorkshopResults(null, controls({ ...search, activeSource: 'subscribed' })))
+    await waitFor(() => { expect(own.result.current.tagFiltered.map((i) => i.publishedFileId)).toEqual(['2']) })
+    const creator = renderHookWithProviders(() => useWorkshopResults('777', controls(search)))
+    await waitFor(() => { expect(creator.result.current.tagFiltered.map((i) => i.publishedFileId)).toEqual(['8']) })
+  })
+
+  it('asks once for a typed search, and not again for the lists it searches itself', async () => {
+    fake.api.workshop.queryByCreator.mockResolvedValue({ items: [item('8')], totalResults: 1 })
+    const start = { creator: null as string | null, text: '' }
+    const { result, rerender } = renderHookWithProviders(
+      ({ creator, text }: typeof start) => useWorkshopResults(creator, controls({ steamSearchText: text, searchText: text })),
+      { initialProps: start }
+    )
+    await waitFor(() => { expect(result.current.allItems).toHaveLength(3) })
+    for (const text of ['f', 'fo', 'for']) rerender({ creator: null, text })
+    await waitFor(() => { expect(fake.api.workshop.query).toHaveBeenCalledTimes(2) })
+    expect(fake.api.workshop.query).toHaveBeenLastCalledWith(expect.objectContaining({ searchText: 'for' }))
+    rerender({ creator: '777', text: '' })
+    await waitFor(() => { expect(result.current.tagFiltered).toHaveLength(1) })
+    rerender({ creator: '777', text: 'nothing' })
+    expect(result.current.tagFiltered).toHaveLength(0)
+    await act(async () => { await new Promise((r) => setTimeout(r, 350)) })
+    expect(fake.api.workshop.queryByCreator).toHaveBeenCalledTimes(1)
+    rerender({ creator: null, text: 'for' })
+    await act(async () => { await new Promise((r) => setTimeout(r, 350)) })
+    expect(fake.api.workshop.query).toHaveBeenCalledTimes(2)
+  })
+
+  it('lists an item once that moved to the next page, and says whether more may come', async () => {
+    let answer!: () => void
+    fake.api.workshop.query.mockImplementation(async (p: { page: number }) => {
+      if (p.page === 1) return { items: [item('1'), item('2')], totalResults: 60 }
+      await new Promise<void>((r) => { answer = r })
+      return { items: [item('2'), item('4')], totalResults: 60 }
+    })
+    const { result } = renderHookWithProviders(() => useWorkshopResults(null, controls()))
+    await waitFor(() => { expect(result.current.isFetchingNextPage).toBe(true) })
+    expect(result.current.mayFindMore).toBe(true)
+    await act(async () => { answer() })
+    await waitFor(() => { expect(result.current.allItems.map((i) => i.publishedFileId)).toEqual(['1', '2', '4']) })
+    await waitFor(() => { expect(result.current.mayFindMore).toBe(false) })
+  })
+
   it('applies the local filters', async () => {
     const { result } = renderHookWithProviders(() => useWorkshopResults(null, controls({ filters: { ...DEFAULT_STATE, notDownloaded: true } })))
     await waitFor(() => { expect(result.current.allItems).toHaveLength(3) })

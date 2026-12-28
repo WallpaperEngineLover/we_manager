@@ -1,20 +1,31 @@
 import { app, dialog, Tray, Menu, nativeImage } from 'electron'
 import { getPlaybackState, onPlaybackStateChanged } from './playlist-player.service'
-import { userCommand, userToggle } from './playback-control'
-import { getAllPlaylists } from './playlist.service'
+import { userCommand } from './playback-control'
+import { getAllPlaylists, onPlaylistsChanged } from './playlist.service'
 import { findEditorBinary, launchEditor } from './editor.service'
 import { t } from '../i18n'
 import { getMainWindow } from '../utils/notifyWindow'
 import appIcon from '../../../resources/icon.png?asset'
 
 let tray: Tray | null = null
-let unsubscribePlayback: (() => void) | null = null
+let unsubscribe: (() => void)[] = []
+
+// a minimized window counts as visible on Linux
+function isWindowShown(): boolean {
+  const win = getMainWindow()
+  return !!win && win.isVisible() && !win.isMinimized()
+}
 
 function toggleWindow(): void {
   const win = getMainWindow()
   if (!win) return
-  if (win.isVisible()) win.hide()
-  else win.show()
+  if (isWindowShown()) {
+    win.hide()
+    return
+  }
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
 }
 
 function buildMenu(): Menu {
@@ -24,20 +35,19 @@ function buildMenu(): Menu {
 
   return Menu.buildFromTemplate([
     {
-      label: getMainWindow()?.isVisible() ? t('tray.hide') : t('tray.show'),
+      label: isWindowShown() ? t('tray.hide') : t('tray.show'),
       click: toggleWindow
     },
     { type: 'separator' },
     {
-      label: activePlaylist ? t('tray.playing', { title: activePlaylist.title }) : t('tray.noPlaylist'),
+      label: activePlaylist ? t('tray.playing', { title: activePlaylist.title.replace(/&/g, '&&') }) : t('tray.noPlaylist'),
       enabled: false
     },
     {
       label: state.isPlaying ? t('common.pause') : t('common.resume'),
       enabled: state.playlistId !== null,
       click: () => {
-        userToggle()
-        refreshTray()
+        void userCommand(state.isPlaying ? 'pause' : 'resume').then(refreshTray)
       }
     },
     {
@@ -83,7 +93,7 @@ export function createTray(): void {
   tray.setContextMenu(buildMenu())
   tray.on('click', toggleWindow)
 
-  unsubscribePlayback = onPlaybackStateChanged(refreshTray)
+  unsubscribe = [onPlaybackStateChanged(refreshTray), onPlaylistsChanged(refreshTray)]
 }
 
 export function destroyTray(): void {
@@ -91,6 +101,6 @@ export function destroyTray(): void {
     tray.destroy()
     tray = null
   }
-  unsubscribePlayback?.()
-  unsubscribePlayback = null
+  for (const stop of unsubscribe) stop()
+  unsubscribe = []
 }

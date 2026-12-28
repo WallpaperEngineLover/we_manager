@@ -95,7 +95,7 @@ function markdown(text: string): string {
 export function propertyLabelHtml(text: string, escapeAll: boolean): string {
   const plain = escapeAll
     ? text
-    : unescapeHtml(text.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, ''))
+    : unescapeHtml(text.replace(/<br\s*\/?>/gi, '\n').replace(/<\/?[a-z][^>]*>|<!--[\s\S]*?-->/gi, ''))
   return markdown(escapeHtml(plain))
 }
 

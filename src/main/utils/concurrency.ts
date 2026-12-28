@@ -22,6 +22,17 @@ export function serialQueue(gapMs = 0): <T>(job: () => Promise<T>) => Promise<T>
   }
 }
 
+export function delayedSave(save: () => void, delayMs: number): { soon: () => void; flush: () => void } {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const flush = (): void => {
+    if (timer === undefined) return
+    clearTimeout(timer)
+    timer = undefined
+    save()
+  }
+  return { soon: () => { timer ??= setTimeout(flush, delayMs) }, flush }
+}
+
 export function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => { reject(new Error(`${label} timed out after ${ms}ms`)); }, ms)

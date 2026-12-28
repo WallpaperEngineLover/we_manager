@@ -29,6 +29,7 @@ vi.mock('../services/hotkeys.service', async () => (await import('../test-utils/
 vi.mock('../services/playlist-player.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/playlist-pause.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/display.service', async () => (await import('../test-utils/autoMock')).auto())
+vi.mock('../services/wallpaper-refresh.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/config.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/thumbnail.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/backup.service', async () => (await import('../test-utils/autoMock')).auto())
@@ -106,18 +107,18 @@ describe('wallpaper handlers', () => {
 
   it('applies a wallpaper, releases the playlist screens and counts the use', async () => {
     spy(library.getWallpaper).mockReturnValue(wallpaper)
-    spy(display.expandScreen).mockReturnValue(['DP-1', 'DP-2'])
-    spy(display.showWallpaper).mockResolvedValue('/applied')
-    spy(display.isShownOn).mockReturnValue(true)
-    await expect(call(IpcChannels.WALLPAPER_APPLY, { wallpaperId: '1', screen: '*' })).resolves.toEqual({ ok: true, appliedPath: '/applied' })
+    spy(display.showWallpaper).mockImplementation(async (_wallpaper, _screen, { beforeLaunch }) => {
+      beforeLaunch(['DP-1', 'DP-2'])
+      return true
+    })
+    await expect(call(IpcChannels.WALLPAPER_APPLY, { wallpaperId: '1', screen: '*' })).resolves.toEqual({ ok: true })
     expect(player.releasePlaylistScreen).toHaveBeenCalledTimes(2)
     expect(library.countApplied).toHaveBeenCalledWith('1')
   })
 
   it('does not count a wallpaper that did not end up on the screen', async () => {
     spy(library.getWallpaper).mockReturnValue(wallpaper)
-    spy(display.expandScreen).mockReturnValue([])
-    spy(display.isShownOn).mockReturnValue(false)
+    spy(display.showWallpaper).mockResolvedValue(false)
     await call(IpcChannels.WALLPAPER_APPLY, { wallpaperId: '1', screen: 'DP-1' })
     expect(library.countApplied).not.toHaveBeenCalled()
   })
@@ -196,6 +197,13 @@ describe('library handlers', () => {
     spy(backup.checkOutdatedBackups).mockImplementation(async () => { order.push('backups') })
     await expect(call(IpcChannels.LIBRARY_SCAN)).resolves.toEqual({ imported: 1 })
     expect(order).toEqual(['stash', 'scan', 'backups'])
+  })
+
+  it('gives playing wallpapers the default FPS limit once theirs is reset', async () => {
+    spy(library.resetAllFpsOverrides).mockReturnValue({ count: 2 })
+    await expect(call(IpcChannels.LIBRARY_RESET_FPS_OVERRIDES)).resolves.toEqual({ count: 2 })
+    expect(display.pushToEngines).toHaveBeenCalledWith({ fps: true })
+    expect(display.pushToEngines).toHaveBeenCalledAfter(spy(library.resetAllFpsOverrides))
   })
 
   it('transfers with the window and checks all for availability', async () => {

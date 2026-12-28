@@ -1,4 +1,4 @@
-import { useState, type InputHTMLAttributes } from 'react'
+import type { InputHTMLAttributes } from 'react'
 import clsx from 'clsx'
 import { ArrowDownWideNarrow, CalendarClock, Film, Heart, MoonStar, Shuffle } from 'lucide-react'
 import { DAY_NIGHT_SOURCES, type DayNightSettings, type DayNightSource } from '@shared/dayNight'
@@ -12,8 +12,10 @@ import Toggle from '../common/Toggle'
 import { CHOICE_FLAGS, optionLabel } from '../../constants/engineFlags'
 import type { usePlaylists } from '../../hooks/queries'
 import { t } from '../../i18n'
-import { blurOnEnter } from '../../utils/dom'
+import { usePersistentState } from '../../hooks/usePersistentState'
 import { clamp } from '../../utils/math'
+import DraftInput from '../common/DraftInput'
+import VolumeSlider from './VolumeSlider'
 
 const MODE_OPTIONS: { value: PlaylistMode; label: MessageKey }[] = [
   { value: 'timer', label: 'playlist.modeTimer' },
@@ -48,22 +50,11 @@ interface DayNightFieldProps extends Pick<InputHTMLAttributes<HTMLInputElement>,
   commit: (text: string) => void
 }
 
-function DayNightField({ label, saved, commit, ...input }: DayNightFieldProps) {
-  const [draft, setDraft] = useState<string | null>(null)
+function DayNightField({ label, ...input }: DayNightFieldProps) {
   return (
     <label className="flex items-center gap-2 text-xs text-gray-400">
       {label}
-      <input
-        {...input}
-        value={draft ?? saved}
-        onChange={(e) => { setDraft(e.target.value) }}
-        onBlur={(e) => {
-          if (draft !== null && draft !== saved && !e.currentTarget.validity.badInput) commit(draft)
-          setDraft(null)
-        }}
-        onKeyDown={blurOnEnter}
-        className={clsx(input.type === 'number' && 'w-24', compactInputClass)}
-      />
+      <DraftInput {...input} className={clsx(input.type === 'number' && 'w-24', compactInputClass)} />
     </label>
   )
 }
@@ -121,23 +112,33 @@ interface Props {
   updateSettings: (patch: Partial<PlaylistSettings>) => Promise<void>
 }
 
-export default function PlaylistSettingsBar({ playlist: activePlaylist, mode, favoriteCount, updateSettings }: Props) {
+export default function PlaylistSettingsBar({ playlist, mode, favoriteCount, updateSettings }: Props) {
+  const { settings } = playlist
+  // times and place of the playlists it is switched off for
+  const [switchedOff, setSwitchedOff] = usePersistentState<Record<string, DayNightSettings>>('we-playlist-day-night-off', {})
+
+  function toggleDayNight() {
+    const { [playlist.id]: before, ...others } = switchedOff
+    setSwitchedOff(settings.dayNight ? { ...others, [playlist.id]: settings.dayNight } : others)
+    void updateSettings({ dayNight: settings.dayNight ? undefined : (before ?? DEFAULT_DAY_NIGHT) })
+  }
+
   return (
     <div className="mt-3 flex flex-wrap items-center gap-4">
       {mode === 'timer' && (
         <>
       <label className="flex items-center gap-2 text-xs text-gray-400">
-        <Toggle on={activePlaylist.settings.randomize} onClick={() => void updateSettings({ randomize: !activePlaylist.settings.randomize })} />
+        <Toggle on={settings.randomize} onClick={() => void updateSettings({ randomize: !settings.randomize })} />
         <Shuffle size={12} />
         {t('playlist.randomize')}
       </label>
 
-      {!activePlaylist.settings.randomize && (
+      {!settings.randomize && (
         <label className="flex items-center gap-2 text-xs text-gray-400">
           <ArrowDownWideNarrow size={12} />
           {t('playlist.sortBy')}
           <select
-            value={activePlaylist.settings.sortBy}
+            value={settings.sortBy}
             onChange={(e) =>
               void updateSettings({ sortBy: e.target.value as PlaylistSettings['sortBy'] })
             }
@@ -150,13 +151,11 @@ export default function PlaylistSettingsBar({ playlist: activePlaylist, mode, fa
 
       <label className="flex items-center gap-2 text-xs text-gray-400">
         {t('playlist.duration')}
-        <input
+        <DraftInput
           type="number"
           min={1}
-          value={activePlaylist.settings.defaultDurationSec}
-          onChange={(e) =>
-            void updateSettings({ defaultDurationSec: Math.max(1, Number(e.target.value)) })
-          }
+          saved={String(settings.defaultDurationSec)}
+          commit={(text) => { if (text !== '') void updateSettings({ defaultDurationSec: Math.max(1, Number(text)) }) }}
           className={`w-20 ${compactInputClass}`}
         />
         {t('playlist.seconds')}
@@ -166,7 +165,7 @@ export default function PlaylistSettingsBar({ playlist: activePlaylist, mode, fa
         className="flex items-center gap-2 text-xs text-gray-400"
         title={t('playlist.finishVideosHint')}
       >
-        <Toggle on={!!activePlaylist.settings.finishVideos} onClick={() => void updateSettings({ finishVideos: !activePlaylist.settings.finishVideos })} />
+        <Toggle on={!!settings.finishVideos} onClick={() => void updateSettings({ finishVideos: !settings.finishVideos })} />
         <Film size={12} />
         {t('playlist.finishVideos')}
       </label>
@@ -177,7 +176,7 @@ export default function PlaylistSettingsBar({ playlist: activePlaylist, mode, fa
       <label className="flex items-center gap-2 text-xs text-gray-400" title={t('playlist.transitionHint')}>
         {t('playlist.transition')}
         <select
-          value={activePlaylist.settings.transition ?? ''}
+          value={settings.transition ?? ''}
           onChange={(e) =>
             void updateSettings({ transition: (e.target.value || undefined) as TransitionMode | undefined })
           }
@@ -186,9 +185,9 @@ export default function PlaylistSettingsBar({ playlist: activePlaylist, mode, fa
           <option value="">{t('playlist.transitionGlobal')}</option>
           <Options options={CHOICE_FLAGS.find((flag) => flag.key === 'transition')?.options ?? []} text={optionLabel} />
         </select>
-        {activePlaylist.settings.transition && activePlaylist.settings.transition !== 'none' && (
+        {settings.transition && settings.transition !== 'none' && (
           <select
-            value={activePlaylist.settings.transitionDuration ?? ''}
+            value={settings.transitionDuration ?? ''}
             onChange={(e) =>
               void updateSettings({
                 transitionDuration: (e.target.value || undefined) as TransitionDuration | undefined
@@ -206,29 +205,21 @@ export default function PlaylistSettingsBar({ playlist: activePlaylist, mode, fa
         className="flex items-center gap-2 text-xs text-gray-400"
         title={t('playlist.favoritesOnlyHint')}
       >
-        <Toggle on={!!activePlaylist.settings.favoritesOnly} onClick={() => void updateSettings({ favoritesOnly: !activePlaylist.settings.favoritesOnly })} />
+        <Toggle on={!!settings.favoritesOnly} onClick={() => void updateSettings({ favoritesOnly: !settings.favoritesOnly })} />
         <Heart size={12} />
         {t('playlist.favoritesOnly')}
-        {activePlaylist.settings.favoritesOnly && (
+        {settings.favoritesOnly && (
           <span className={favoriteCount === 0 ? 'text-amber-400' : 'text-gray-600'}>
             {favoriteCount === 0
               ? t('playlist.favoritesOnlyNone')
-              : t('playlist.favoritesOnlyCount', { favorites: favoriteCount, total: activePlaylist.items.length })}
+              : t('playlist.favoritesOnlyCount', { favorites: favoriteCount, total: playlist.items.length })}
           </span>
         )}
       </label>
 
       <label className="flex items-center gap-2 text-xs text-gray-400">
         {t('playlist.defaultVolume')}
-        <input
-          type="range"
-          min={0}
-          max={100}
-          value={activePlaylist.settings.defaultVolume}
-          onChange={(e) => void updateSettings({ defaultVolume: Number(e.target.value) })}
-          className="w-24 accent-accent-500"
-        />
-        <span className="w-8 text-gray-300">{activePlaylist.settings.defaultVolume}</span>
+        <VolumeSlider value={settings.defaultVolume} onSave={(defaultVolume) => updateSettings({ defaultVolume })} />
       </label>
 
       <label className="flex items-center gap-2 text-xs text-gray-400">
@@ -247,16 +238,14 @@ export default function PlaylistSettingsBar({ playlist: activePlaylist, mode, fa
         <>
           <label className="flex items-center gap-2 text-xs text-gray-400" title={t('playlist.dayNightHint')}>
             <Toggle
-              on={!!activePlaylist.settings.dayNight}
-              onClick={() =>
-                void updateSettings({ dayNight: activePlaylist.settings.dayNight ? undefined : DEFAULT_DAY_NIGHT })
-              }
+              on={!!settings.dayNight}
+              onClick={toggleDayNight}
             />
             <MoonStar size={12} />
             {t('playlist.dayNight')}
           </label>
-          {activePlaylist.settings.dayNight && (
-            <DayNightControls value={activePlaylist.settings.dayNight} update={(dayNight) => void updateSettings({ dayNight })} />
+          {settings.dayNight && (
+            <DayNightControls value={settings.dayNight} update={(dayNight) => void updateSettings({ dayNight })} />
           )}
         </>
       )}

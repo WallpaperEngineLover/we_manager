@@ -1,9 +1,9 @@
 import { randomUUID } from 'crypto'
-import { isDeepStrictEqual } from 'util'
 import fs from 'fs'
 import { IpcChannels } from '@shared/ipc-channels'
 import type { AppRule, ScreenAction } from '@shared/types'
 import {
+  noteShown,
   popLayers,
   pushLayer,
   stepAppRules,
@@ -19,7 +19,8 @@ import { hostPidOf, isFlatpak } from '../utils/flatpak'
 import { instanceDrawingOn } from '../utils/instanceCover'
 import { getRunningInstances, isLweRunning } from './lwe-instances'
 import { captureScreens, getProfiles } from './profile.service'
-import { getAllPlaylists } from './playlist.service'
+import { getAllPlaylists, getPlaylist } from './playlist.service'
+import { getPlaybackStates } from './playlist-player.service'
 import { convertWeAppRules } from '@shared/weAppRules'
 import { getWallpaper } from './library.service'
 import { actionScreens, runAction, runScreenAction } from './rule-actions.service'
@@ -212,11 +213,23 @@ function notify(name: string, state: 'started' | 'ended' | 'restoreFailed' | 'fa
   sendToRenderer(IpcChannels.EVENT_APP_RULE, { name, state })
 }
 
+// a playlist is the same wherever it is, and paused or not
+const sameThing = (a: ScreenAction, b: ScreenAction): boolean =>
+  a.type === b.type &&
+  (a.type === 'playlist' ? a.playlistId === (b as typeof a).playlistId : a.type === 'stop' || a.wallpaperId === (b as typeof a).wallpaperId)
+
+// a group is not put over a screen that got something else meanwhile
+function besideOthers(action: ScreenAction, restored: string[]): ScreenAction {
+  if (action.type !== 'span') return action
+  const others = captureScreens(action.screens.filter((screen) => !restored.includes(screen)))
+  return Object.values(others).some(({ type }) => type !== 'stop') ? { type: 'wallpaper', wallpaperId: action.wallpaperId } : action
+}
+
 async function restoreScreens(restore: Record<string, ScreenAction>): Promise<string[]> {
   const failed: string[] = []
   for (const [screen, action] of Object.entries(restore)) {
     try {
-      await runScreenAction(action, screen)
+      await runScreenAction(besideOthers(action, Object.keys(restore)), screen)
     } catch (err) {
       console.error(`[AppRules] going back on ${screen} failed:`, err)
       failed.push(screen)
@@ -231,9 +244,14 @@ async function undoFailed(id: string): Promise<void> {
   setLayers(layers)
   const now = captureScreens(Object.keys(restore))
   const lost = Object.entries(restore).filter(
-    ([screen, action]) => !isDeepStrictEqual(now[screen], action) || (action.type !== 'stop' && !isLweRunning(screen))
+    ([screen, action]) => !sameThing(now[screen], action) || (action.type !== 'stop' && !isLweRunning(screen))
   )
   await restoreScreens(Object.fromEntries(lost))
+}
+
+// not what is there now, a pick can have come in while the rule was starting
+function whatItShows({ action }: AppRule, screens: string[]): Record<string, ScreenAction> {
+  return action.type === 'profile' ? captureScreens(screens) : Object.fromEntries(screens.map((screen) => [screen, action]))
 }
 
 async function fire(rule: AppRule): Promise<void> {
@@ -261,6 +279,7 @@ async function fire(rule: AppRule): Promise<void> {
     notify(rule.name, 'failed')
     return
   }
+  if (rule.revert) setLayers(noteShown(layersCache, rule.id, whatItShows(rule, Object.keys(layersCache))))
   notify(rule.name, 'started')
 }
 
@@ -280,10 +299,30 @@ async function resumeAfterRestart(rule: AppRule): Promise<void> {
   await runAction(rule.action, rule.screen)
 }
 
+// a screen that is empty may only have crashed
+const isOrWas = (now: ScreenAction, shown: ScreenAction): boolean => now.type === 'stop' || sameThing(now, shown)
+
+// with playlists not resumed after a restart nothing but the last item is left of one
+function leftByPlaylist(now: ScreenAction, shown: ScreenAction, screen: string): boolean {
+  if (shown.type !== 'playlist' || now.type !== 'wallpaper') return false
+  if (getPlaybackStates().some((state) => state.screen === screen && state.playlistId)) return false
+  return !!getPlaylist(shown.playlistId)?.items.some((item) => item.wallpaperId === now.wallpaperId)
+}
+
+// something picked or scheduled while the rule held the screen stays
+function takenSince(screens: string[], id: string): string[] {
+  const now = captureScreens(screens)
+  return screens.filter((screen) => {
+    const shown = layersCache[screen]?.find((entry) => entry.ruleId === id)?.shown
+    return !!shown && !isOrWas(now[screen], shown) && !leftByPlaylist(now[screen], shown, screen)
+  })
+}
+
 async function release(id: string): Promise<void> {
   console.log(`[AppRules] rule ${id} ended`)
   const before = layersCache
-  const { layers, restore } = popLayers(before, id)
+  const { layers, restore } = popLayers(before, id, isOrWas)
+  for (const screen of takenSince(Object.keys(restore), id)) delete restore[screen]
   const failed = await restoreScreens(restore)
 
   const attempts = (restoreAttempts.get(id) ?? 0) + 1

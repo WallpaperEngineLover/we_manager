@@ -1,4 +1,5 @@
 import { ALL_RESOLUTION_TAGS, canonicalResolutionTag } from './resolutions'
+import { OPTIMIZE_TEMP } from './video-tools'
 
 export type PublishVisibility = 'public' | 'friends' | 'private' | 'unlisted'
 
@@ -103,9 +104,20 @@ export function genresOf(project: Record<string, unknown> | null): string[] {
   return out
 }
 
+/** the id is a string in most files, a number in some */
+export function publishedIdOf(project: Record<string, unknown> | null): string | undefined {
+  const id = String(project?.workshopid ?? '')
+  return /^\d+$/.test(id) ? id : undefined
+}
+
+// project.json names come from Windows, where "Preview.JPG" finds preview.jpg
+export function nameIn(names: readonly string[], wanted: string): string {
+  if (names.includes(wanted)) return wanted
+  return names.find((name) => name.toLowerCase() === wanted.toLowerCase()) ?? wanted
+}
+
 export function draftFrom(facts: PublishFolderFacts): PublishDraft {
   const project = facts.project ?? {}
-  const workshopId = text(project.workshopid) || undefined
   const asset = isAssetProject(facts.project)
   return {
     title: text(project.title).trim(),
@@ -115,9 +127,9 @@ export function draftFrom(facts: PublishFolderFacts): PublishDraft {
     genres: genresOf(facts.project),
     resolution: asset ? '' : resolutionTagFor(facts.width, facts.height),
     features: asset ? [] : (facts.features ?? []),
-    workshopId: workshopId && /^\d+$/.test(workshopId) ? workshopId : undefined,
-    file: text(project.file),
-    preview: text(project.preview),
+    workshopId: publishedIdOf(facts.project),
+    file: nameIn([...facts.files, ...(facts.packaged ?? [])], text(project.file)),
+    preview: nameIn(facts.files, text(project.preview)),
     totalSize: Object.values(facts.sizes).reduce((sum, size) => sum + size, 0)
   }
 }
@@ -223,7 +235,10 @@ function applicationProblem(facts: PublishFolderFacts, draft: PublishDraft): Pub
 }
 
 function folderProblems(facts: PublishFolderFacts, draft: PublishDraft): PublishProblem[] {
+  // Steam uploads the folder as it is
+  const unfinished = facts.files.find((name) => OPTIMIZE_TEMP.test(name))
   return compact([
+    !!unfinished && error('optimizing', { file: unfinished }),
     draft.type === 'Scene' &&
       !facts.files.some((name) => name.toLowerCase().endsWith('.pkg')) &&
       warn('no-package'),
@@ -255,7 +270,13 @@ export interface PublishInspection {
   problems: PublishProblem[]
   canPublish: boolean
   idOwner?: 'own' | 'other' | 'gone' | null
+  /** what the user's own earlier item has now */
+  visibility?: PublishVisibility
 }
+
+/** Steam knows the item in the folder and it is the user's own, or nobody could say whose it is */
+export const updatesEarlierItem = ({ draft, idOwner }: PublishInspection): boolean =>
+  !!draft.workshopId && idOwner !== 'other' && idOwner !== 'gone'
 
 export interface PublishRequest {
   folder: string
@@ -264,7 +285,8 @@ export interface PublishRequest {
   genres: string[]
   rating: string
   resolution: string
-  visibility: PublishVisibility
+  /** unset: an update leaves it as it is, a new item is private */
+  visibility?: PublishVisibility
   changeNote: string
 }
 

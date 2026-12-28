@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Eraser, Loader2, SearchCheck } from 'lucide-react'
+import { Eraser, SearchCheck } from 'lucide-react'
 import type { StaleAcfClearResult, StaleAcfReport } from '@shared/types'
+import { ToolbarButton } from '../common/GridControls'
 import SettingsCard from './SettingsCard'
 import { t } from '../../i18n'
 
@@ -25,7 +26,7 @@ export default function WorkshopAcfSettings() {
     try {
       const result = await api.clear()
       setCleared(result)
-      if (result.status === 'done') setReport(null)
+      if (result.status === 'done' || result.status === 'nothing') setReport(null)
     } finally {
       setWorking(null)
     }
@@ -36,23 +37,13 @@ export default function WorkshopAcfSettings() {
   return (
     <SettingsCard title={t('workshopAcf.title')} hint={t('workshopAcf.hint')}>
       <div className="flex flex-wrap items-center gap-3 text-sm">
-        <button
-          onClick={() => void check()}
-          disabled={working !== null}
-          className="flex items-center gap-2 rounded-lg bg-fg/5 px-3 py-1.5 text-sm text-gray-300 hover:bg-fg/10 disabled:opacity-50"
-        >
-          {working === 'check' ? <Loader2 size={14} className="animate-spin" /> : <SearchCheck size={14} />}
+        <ToolbarButton small onClick={() => void check()} busy={working === 'check'} disabled={working !== null} icon={<SearchCheck size={14} />}>
           {t('workshopAcf.check')}
-        </button>
+        </ToolbarButton>
         {stale.length > 0 && (
-          <button
-            onClick={() => void clear()}
-            disabled={working !== null}
-            className="flex items-center gap-2 rounded-lg bg-fg/5 px-3 py-1.5 text-sm text-gray-300 hover:bg-fg/10 disabled:opacity-50"
-          >
-            {working === 'clear' ? <Loader2 size={14} className="animate-spin" /> : <Eraser size={14} />}
+          <ToolbarButton small onClick={() => void clear()} busy={working === 'clear'} disabled={working !== null} icon={<Eraser size={14} />}>
             {t('workshopAcf.clear')}
-          </button>
+          </ToolbarButton>
         )}
       </div>
 

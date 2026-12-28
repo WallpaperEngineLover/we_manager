@@ -1,25 +1,21 @@
 import { useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { ipcMessage } from '@shared/ipcError'
 import type { Playlist, PlaylistPlaybackState, ScreenTarget } from '@shared/types'
 
 export function usePlaylistPlayback(playlist: Playlist | null, screen: ScreenTarget, playbackStates: PlaylistPlaybackState[]) {
-  const queryClient = useQueryClient()
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ playlistId?: string; message: string } | null>(null)
 
   const thisStates = playbackStates.filter((s) => s.playlistId === playlist?.id && (screen === '*' || s.screen === screen))
   const isThisPlaylistActive = thisStates.length > 0
   const isPlaying = thisStates.some((s) => s.isPlaying)
   const currentItemIds = new Set(thisStates.map((s) => s.currentItemId))
 
-  const refreshState = () => void queryClient.invalidateQueries({ queryKey: ['playlist-playback-state'] })
-
   async function attempt(start: () => Promise<unknown>) {
     setError(null)
     try {
       await start()
-      refreshState()
     } catch (err) {
-      setError((err as Error).message)
+      setError({ playlistId: playlist?.id, message: ipcMessage(err) })
     }
   }
 
@@ -30,20 +26,17 @@ export function usePlaylistPlayback(playlist: Playlist | null, screen: ScreenTar
     const playingIt = thisStates.filter((s) => s.isPlaying && s.currentItemId === wallpaperId)
     if (playingIt.length > 0) {
       await window.electronAPI.playlist.pause(playingIt.map((s) => s.screen))
-      refreshState()
       return
     }
-    await attempt(() => window.electronAPI.playlist.playItem(playlist.id, wallpaperId, isThisPlaylistActive ? undefined : screen))
+    await attempt(() => window.electronAPI.playlist.playItem(playlist.id, wallpaperId, isThisPlaylistActive && screen === '*' ? undefined : screen))
   }
 
   async function onItsScreens(action: (screens: ScreenTarget[]) => Promise<unknown>) {
     await action(thisStates.map((s) => s.screen))
-    refreshState()
   }
 
   async function stop() {
     for (const s of thisStates) await window.electronAPI.playlist.stop(s.screen)
-    refreshState()
   }
 
   const pauseResume = () => onItsScreens(isPlaying ? window.electronAPI.playlist.pause : window.electronAPI.playlist.resume)
@@ -55,7 +48,7 @@ export function usePlaylistPlayback(playlist: Playlist | null, screen: ScreenTar
   }
 
   return {
-    error,
+    error: error && error.playlistId === playlist?.id ? error.message : null,
     thisStates,
     isThisPlaylistActive,
     isPlaying,

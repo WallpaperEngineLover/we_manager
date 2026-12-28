@@ -49,6 +49,7 @@ export const IpcChannels = {
   FOLDERS_CLEANUP: 'folders:cleanup',
 
   WALLPAPER_APPLY: 'wallpaper:apply',
+  WALLPAPER_REFRESH: 'wallpaper:refresh',
   WALLPAPER_GET_ASSIGNMENTS: 'wallpaper:get-assignments',
   WALLPAPER_GET_TARGETS: 'wallpaper:get-targets',
   WALLPAPER_SET_SPLIT: 'wallpaper:set-split',

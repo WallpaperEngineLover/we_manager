@@ -7,6 +7,7 @@ import {
   isGenreName,
   problemsFor,
   percentOf,
+  publishedIdOf,
   ratingTag,
   stageOfStatus,
   resolutionTagFor,
@@ -95,6 +96,8 @@ describe('workshop publish', () => {
     expect(codes(web({ files: ['project.json', 'index.html', 'preview.jpg', 'data/clip.mp4'] }))).toEqual([])
     expect(codes(web({ files: ['project.json', 'index.html', 'preview.jpg', 'DATA.ZIP'] }))).toEqual(['application'])
     expect(codes(folder({ insideWorkshopContent: true }))).toEqual(['inside-workshop'])
+    expect(codes(folder({ files: ['project.json', 'clip.mp4', 'preview.jpg', '.clip.optimizing.mp4'] }))).toEqual(['optimizing'])
+    expect(codes(folder({ files: ['project.json', 'clip.mp4', 'preview.jpg', 'my.optimizing.mp4'] }))).toEqual([])
     expect(codes(folder({ project: { title: 'x', type: 'video', file: '../clip.mp4', preview: 'preview.jpg' } }))).toEqual(['no-file'])
     expect(codes(folder({ project: { title: 'x', type: 'unknown', file: 'clip.mp4', preview: 'preview.jpg' } }))).toEqual(['no-type'])
     expect(codes(folder({ project: { title: 'é'.repeat(70), type: 'video', file: 'clip.mp4', preview: 'preview.jpg' } }))).toEqual([
@@ -128,6 +131,24 @@ describe('workshop publish', () => {
     expect(problems.map((p) => p.code).sort()).toEqual(['has-id', 'no-genre', 'no-package'])
     expect(problems.every((p) => p.level === 'warning')).toBe(true)
     expect(draftFrom(facts).workshopId).toBe('123456')
+  })
+
+  it('knows an earlier id that is written as a number', () => {
+    for (const workshopid of [2813458732, '2813458732']) expect(publishedIdOf({ workshopid })).toBe('2813458732')
+    for (const workshopid of [undefined, null, '', 'x1', -5, 1.5, ['1', '2']]) expect(publishedIdOf({ workshopid })).toBeUndefined()
+    expect(draftFrom(folder({ project: { workshopid: 5 } })).workshopId).toBe('5')
+  })
+
+  it('finds the files under the names the folder has', () => {
+    const facts = folder({
+      project: { title: 'x', type: 'video', file: 'Clip.MP4', preview: 'Preview.jpg', tags: ['Anime'] },
+      sizes: { 'clip.mp4': 5, 'preview.jpg': 2_000_000 }
+    })
+    const draft = draftFrom(facts)
+    expect(draft).toMatchObject({ file: 'clip.mp4', preview: 'preview.jpg' })
+    expect(problemsFor(facts, draft).map((p) => p.code)).toEqual(['preview-large'])
+    expect(draftFrom({ ...facts, files: [...facts.files, 'Clip.MP4'] }).file).toBe('Clip.MP4')
+    expect(draftFrom(folder({ project: { file: 'Scene.json' }, files: [], packaged: ['scene.json'] })).file).toBe('scene.json')
   })
 
   it('takes an asset item as an Asset without a resolution', () => {

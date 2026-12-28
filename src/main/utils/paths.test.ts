@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
 
@@ -96,6 +97,20 @@ describe('getExtraLibraryRoots', () => {
       { path: '/mnt/b', name: 'b' }
     ]
     expect(paths.getExtraLibraryRoots()).toEqual(['/mnt/a', '/mnt/b'])
+  })
+
+  it('knows the workshop folder and a library under another path', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wem-paths-'))
+    const [ws, alias, lib, again] = ['ws', 'alias', 'lib', 'again'].map((name) => path.join(tmp, name))
+    fs.mkdirSync(ws)
+    fs.mkdirSync(lib)
+    fs.symlinkSync(ws, alias)
+    fs.symlinkSync(lib, again)
+    config.workshop = ws
+    config.libraries = [alias, lib, again].map((dir) => ({ path: dir, name: 'x' }))
+    expect(paths.getExtraLibraryRoots()).toEqual([lib])
+    expect(paths.isListedLibrary(alias)).toBe(true)
+    fs.rmSync(tmp, { recursive: true })
   })
 
   it('keeps libraries when no backup folder is set', () => {

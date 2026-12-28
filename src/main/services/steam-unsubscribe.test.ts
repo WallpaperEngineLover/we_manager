@@ -1,3 +1,6 @@
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const m = vi.hoisted(() => ({
@@ -63,9 +66,25 @@ describe('finishUnsubscribe', () => {
 
   it('drops the entry when the backup is missing', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    m.backup.resolveBackupDir.mockReturnValue('/b/1')
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wem-unsub-'))
+    fs.mkdirSync(path.join(root, 'other'))
+    m.backup.resolveBackupDir.mockReturnValue(path.join(root, '1'))
     await un.finishUnsubscribe('1', { backedUp: true } as never)
     expect(m.library.deleteWallpaper).toHaveBeenCalledWith('1')
+  })
+
+  it('leaves the entry to a backup on an unplugged drive', async () => {
+    m.backup.resolveBackupDir.mockReturnValue('/unplugged-wem-test/1')
+    await un.finishUnsubscribe('1', { backedUp: true, localPath: '/w/1' } as never)
+    expect(m.library.updateWallpaper).toHaveBeenCalledWith('1', expect.objectContaining({ source: 'backup', localPath: '/unplugged-wem-test/1' }))
+    expect(m.library.deleteWallpaper).not.toHaveBeenCalled()
+  })
+
+  it('does not delete a folder that is its own backup', async () => {
+    m.backup.resolveBackupDir.mockReturnValue('/w/1')
+    m.backup.hasBackupFiles.mockResolvedValue(true)
+    await un.finishUnsubscribe('1', { backedUp: true, localPath: '/w/1' } as never)
+    expect(m.removeDir).not.toHaveBeenCalled()
   })
 
   it('still cleans up an unknown wallpaper', async () => {

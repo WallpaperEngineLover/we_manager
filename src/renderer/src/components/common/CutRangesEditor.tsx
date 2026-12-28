@@ -51,10 +51,11 @@ export default function CutRangesEditor({ parts, duration, previewUrl, onChange 
     onChange(parts.map((p, j) => (j === i ? { ...p, ...patch } : p)))
   }
 
+  const last = parsed[parsed.length - 1]
+  const from = last ? Math.min(last.end, duration) : 0
+  const noRoom = from >= duration - 0.5
+
   function addPart() {
-    const last = parsed[parsed.length - 1]
-    const from = last ? Math.min(last.end, duration) : 0
-    if (from >= duration - 0.5) return
     const to = Math.min(duration, from + Math.max(1, Math.round(duration / 10)))
     setSelected(parts.length)
     onChange([...parts, { start: formatVideoTimeExact(from), end: formatVideoTimeExact(to) }])
@@ -109,7 +110,9 @@ export default function CutRangesEditor({ parts, duration, previewUrl, onChange 
         <button
           type="button"
           onClick={addPart}
-          className="flex items-center gap-1 rounded bg-fg/5 px-2 py-1 text-xs text-gray-300 hover:bg-fg/10"
+          disabled={noRoom}
+          title={noRoom ? t('optimize.cutNoRoom') : undefined}
+          className="flex items-center gap-1 rounded bg-fg/5 px-2 py-1 text-xs text-gray-300 hover:bg-fg/10 disabled:opacity-40"
         >
           <Plus size={12} />
           {t('optimize.cutAddPart')}

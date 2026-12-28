@@ -115,6 +115,14 @@ describe('detectFeatures for presets', () => {
     expect(await detectFeatures(meta(preset))).toEqual({ hdr: true, hrtf: false })
   })
 
+  it('takes the values a preset of the workshop carries', async () => {
+    const scene = '{"general":{"bloom":{"user":"bloom","value":true},"hdr":true}}'
+    wallpaperDir({ 'project.json': project({ general: { properties: { bloom: { value: true } } } }), 'scene.json': scene }, 'base-2')
+    const preset = (values: unknown) => wallpaperDir({ 'project.json': JSON.stringify({ dependency: 'base-2', preset: values }) })
+    expect((await detectFeatures(meta(preset({ bloom: false })))).hdr).toBe(false)
+    expect((await detectFeatures(meta(preset(null)))).hdr).toBe(true)
+  })
+
   it('has nothing to say when the dependency is missing', async () => {
     const preset = wallpaperDir({ 'project.json': JSON.stringify({ dependency: 'not-there' }) })
     expect(await detectFeatures(meta(preset))).toEqual({})

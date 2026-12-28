@@ -2,10 +2,12 @@ import { useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/r
 import type { ScreenTarget, WorkshopQueryResult } from '@shared/types'
 import { ipcMessage } from '@shared/ipcError'
 import { cardPlayNeedsScreenChoice } from '@shared/playScreen'
-import { useToast } from '../components/common/Toast'
+import { WARNING, useToast } from '../components/common/Toast'
 import { askPlayScreen } from '../components/common/PlayScreenPrompt'
 import { failureParts } from '../utils/wallpaper'
 import { t } from '../i18n'
+import { configQuery } from './queries'
+import { displayTargetsQuery } from './useDisplayTargets'
 
 export function useApplyWallpaper(): (
   id: string,
@@ -15,22 +17,16 @@ export function useApplyWallpaper(): (
   const queryClient = useQueryClient()
   const { showToast } = useToast()
 
-  return async (id, screen, onError = showToast) => {
+  const warn = (message: string) => { showToast(message, WARNING) }
+
+  return async (id, screen, onError = warn) => {
     try {
       let chosen = screen
       if (chosen === undefined) {
-        const targets = await queryClient.fetchQuery({
-          queryKey: ['display-targets'],
-          queryFn: () => window.electronAPI.wallpaper.getTargets(),
-          staleTime: 30_000
-        })
+        const targets = await queryClient.fetchQuery(displayTargetsQuery)
         if (cardPlayNeedsScreenChoice(targets)) {
           const screens = targets.filter((name) => name !== '*')
-          const config = await queryClient.fetchQuery({
-            queryKey: ['config'],
-            queryFn: () => window.electronAPI.config.get(),
-            staleTime: 30_000
-          })
+          const config = await queryClient.fetchQuery({ ...configQuery, staleTime: 30_000 })
           const remembered = config?.playScreenDefault ?? null
           if (remembered !== null && (remembered === '*' || screens.includes(remembered))) {
             chosen = remembered
@@ -48,7 +44,7 @@ export function useApplyWallpaper(): (
       await window.electronAPI.wallpaper.apply({ wallpaperId: id, screen: chosen })
       void queryClient.invalidateQueries({ queryKey: ['library'] })
     } catch (err) {
-      onError((err as Error).message)
+      onError(ipcMessage(err))
     }
   }
 }
@@ -63,7 +59,7 @@ export function useShowSpan(): (id: string, title: string, screens: ScreenTarget
       shown = (await window.electronAPI.wallpaper.showSpan(id, screens)).ok
       if (shown) showToast(t('span.done', { title, screens: screens.join(', ') }))
     } catch (err) {
-      showToast((err as Error).message, { warning: true, durationMs: 6000 })
+      showToast(ipcMessage(err), WARNING)
     }
     for (const key of ['screen-assignments', 'display-targets', 'library']) void queryClient.invalidateQueries({ queryKey: [key] })
     return shown
@@ -88,6 +84,8 @@ export function markWorkshopSubscribed(queryClient: QueryClient, id: string, sub
       { updatedAt: query.state.dataUpdatedAt }
     )
   }
+  // the list of subscriptions has other items now, it is read again when it is opened the next time
+  void queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === 'workshop' && queryKey[2] === 'subscribed', refetchType: 'none' })
 }
 
 export function useSubscribe(): (id: string) => Promise<void> {
@@ -97,7 +95,7 @@ export function useSubscribe(): (id: string) => Promise<void> {
     try {
       await window.electronAPI.steam.subscribe(id)
     } catch (err) {
-      showToast(t('subscribe.failed', { error: ipcMessage(err) }), { warning: true, durationMs: 6000 })
+      showToast(t('subscribe.failed', { error: ipcMessage(err) }), WARNING)
       return
     }
     void queryClient.invalidateQueries({ queryKey: ['library'] })
@@ -111,7 +109,7 @@ export function useUnsubscribe(): (ids: string[]) => Promise<void> {
   return async (ids) => {
     const results = await Promise.allSettled(ids.map((id) => window.electronAPI.steam.unsubscribe(id)))
     const failure = results.find((result) => result.status === 'rejected')
-    if (failure) showToast(t('subscribe.unsubscribeFailed', { error: ipcMessage(failure.reason) }), { warning: true, durationMs: 6000 })
+    if (failure) showToast(t('subscribe.unsubscribeFailed', { error: ipcMessage(failure.reason) }), WARNING)
     void queryClient.invalidateQueries({ queryKey: ['library'] })
     void queryClient.invalidateQueries({ queryKey: ['folders'] })
   }
@@ -125,9 +123,9 @@ export function useDeleteLocal(): (ids: string[]) => Promise<void> {
     try {
       const { removed, failed } = await window.electronAPI.library.deleteLocal(ids)
       const parts = removed > 0 || failed.length === 0 ? [t('localDelete.removed', { count: removed })] : []
-      showToast([...parts, ...failureParts(failed)].join(', '))
+      showToast([...parts, ...failureParts(failed)].join(', '), failed.length > 0 ? WARNING : undefined)
     } catch (err) {
-      showToast((err as Error).message)
+      showToast(ipcMessage(err), WARNING)
     }
     void queryClient.invalidateQueries({ queryKey: ['library'] })
     void queryClient.invalidateQueries({ queryKey: ['folders'] })
@@ -160,7 +158,7 @@ function useRepairFiles(): (ids: string[], onStatus: (text: string) => void) => 
       return summary
     } catch (err) {
       off()
-      return (err as Error).message
+      return ipcMessage(err)
     } finally {
       void queryClient.invalidateQueries({ queryKey: ['library'] })
     }
@@ -177,7 +175,7 @@ export function useVerifyFiles(): (ids: string[] | undefined, onStatus: (text: s
     try {
       result = await window.electronAPI.steam.verify(ids)
     } catch (err) {
-      return (err as Error).message
+      return ipcMessage(err)
     } finally {
       off()
       void queryClient.invalidateQueries({ queryKey: ['library'] })

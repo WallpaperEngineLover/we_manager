@@ -96,6 +96,14 @@ describe('LAN sync connection', () => {
     expect(closedWith).toBe('secret')
   })
 
+  it('takes a client that sends a password when it asks for none', async () => {
+    server = await startTestServer()
+    const received: LanMessage[] = []
+    client = connectLanClient({ host: '127.0.0.1', port: server.port, secret: 'of another server', onMessage: (m) => received.push(m), onClose: () => {} })
+    await waitFor(() => received.length > 0)
+    expect(received[0].type).toBe('welcome')
+  })
+
   it('gives up on a server that accepts the connection but never answers', async () => {
     const silent = net.createServer((socket) => socket.on('data', () => {}))
     await new Promise<void>((done) => silent.listen(0, '127.0.0.1', () => done()))

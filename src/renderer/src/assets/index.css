@@ -48,11 +48,14 @@
   --color-accent-300: oklch(48% calc(0.25 * var(--accent-chroma, 1)) var(--accent-hue, 277));
   --color-accent-400: oklch(51.1% calc(0.262 * var(--accent-chroma, 1)) var(--accent-hue, 277));
 
+  --color-red-100: oklch(39.6% 0.141 25.723);
+  --color-red-200: oklch(44.4% 0.177 26.899);
   --color-red-300: oklch(50.5% 0.213 27.518);
   --color-red-400: oklch(57.7% 0.245 27.325);
   --color-green-200: oklch(52.7% 0.154 150.069);
   --color-green-300: oklch(52.7% 0.154 150.069);
   --color-green-400: oklch(52.7% 0.154 150.069);
+  --color-amber-200: oklch(47.3% 0.137 46.201);
   --color-amber-300: oklch(55.5% 0.163 48.998);
   --color-amber-400: oklch(55.5% 0.163 48.998);
   --color-yellow-400: oklch(55.4% 0.135 66.442);
@@ -61,7 +64,6 @@
   --color-sky-400: oklch(58.8% 0.158 241.966);
   --color-orange-400: oklch(55.3% 0.195 38.402);
   --color-pink-300: oklch(52.5% 0.223 3.958);
-  --color-pink-400: oklch(59.2% 0.249 0.584);
 }
 
 @layer base {
@@ -106,9 +108,8 @@
     outline-offset: 1px;
   }
 
-  input:focus-visible,
-  textarea:focus-visible,
-  select:focus-visible {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]):focus-visible,
+  textarea:focus-visible {
     outline: none;
   }
 

@@ -3,7 +3,9 @@ import { act, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { installElectronApi, type FakeElectronApi } from '../test-utils/electronApi'
 import { renderHookWithProviders } from '../test-utils/render'
-import { useConfig, useConfigSection, useFolders, useLweInstallProgress, useLweInstalled, usePlaybackStates, useWallpaperPicker } from './queries'
+import { useConfig, useConfigSection, useEngineFlags, useFolders, useLweInstallProgress, useLweInstalled, usePlaybackStates, useWallpaperPicker } from './queries'
+import { useAppEvents } from './useAppEvents'
+import { useDisplayTargets, useScreenAssignments } from './useDisplayTargets'
 
 let fake: FakeElectronApi
 
@@ -59,19 +61,23 @@ describe('useLweInstallProgress', () => {
     expect(result.current.progress).toBeNull()
     await settle()
     await act(async () => {
-      await result.current.run({ stage: 'downloading', message: 'go', percentage: 1 }, () => Promise.reject(new Error('disk full')), 'lwe.installFailed')
+      await result.current.run({ stage: 'downloading', message: 'go', percentage: 1 }, () => Promise.reject(new Error("Error invoking remote method 'lwe:install': Error: disk full")), 'lwe.installFailed')
     })
     await waitFor(() => { expect(result.current.progress).toMatchObject({ stage: 'error', percentage: 0 }) })
     expect(result.current.progress?.message).toContain('disk full')
+    expect(result.current.progress?.message).not.toContain('Error invoking')
   })
 
   it('keeps the start progress while the install runs and after it succeeds', async () => {
-    const { result } = renderHookWithProviders(() => useLweInstallProgress())
+    const { result, client } = renderHookWithProviders(() => useLweInstallProgress())
     await settle()
+    const keys = ['lwe-status', 'gnome-extension', 'span-supported', 'audio-inputs']
+    for (const key of keys) client.setQueryData([key], 'old')
     await act(async () => {
       await result.current.run({ stage: 'downloading', message: 'go', percentage: 1 }, () => Promise.resolve(), 'lwe.installFailed')
     })
     await waitFor(() => { expect(result.current.progress?.message).toBe('go') })
+    for (const key of keys) expect(client.getQueryState([key])?.isInvalidated).toBe(true)
   })
 })
 
@@ -85,11 +91,51 @@ describe('simple queries', () => {
 
   it('follows the playback state pushed by the main process', async () => {
     fake = installElectronApi({ playlist: { getState: [] } })
-    const { result } = renderHookWithProviders(() => usePlaybackStates())
-    await waitFor(() => { expect(fake.api.on.playlistStateChanged).toHaveBeenCalled() })
+    const { result } = renderHookWithProviders(() => {
+      useAppEvents()
+      return usePlaybackStates()
+    })
     await settle()
     act(() => { fake.emit('playlistStateChanged', [{ screen: 'A' }]) })
     await waitFor(() => { expect(result.current).toEqual([{ screen: 'A' }]) })
+  })
+
+  it('asks for the screens again when the main process says they changed', async () => {
+    fake = installElectronApi({ wallpaper: { getTargets: ['DP-1'], getAssignments: [] } })
+    renderHookWithProviders(() => {
+      useAppEvents()
+      useDisplayTargets()
+      useScreenAssignments()
+    })
+    await settle()
+    act(() => { fake.emit('displayChanged') })
+    await waitFor(() => { expect(fake.api.wallpaper.getTargets).toHaveBeenCalledTimes(2) })
+    expect(fake.api.wallpaper.getAssignments).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps two quick engine flag changes', async () => {
+    fake = installElectronApi({ config: { get: { engineFlags: { hrtf: 'on' } } } })
+    const { result } = renderHookWithProviders(() => useEngineFlags())
+    await waitFor(() => { expect(result.current.flags).toEqual({ hrtf: 'on' }) })
+    act(() => {
+      void result.current.update({ audioInputVolume: 10 })
+      void result.current.update({ audioInputThreshold: 20 })
+    })
+    expect(fake.api.config.setEngineFlags).toHaveBeenLastCalledWith({ hrtf: 'on', audioInputVolume: 10, audioInputThreshold: 20 })
+  })
+
+  it('keeps a change made while the config was being read', async () => {
+    fake = installElectronApi({ config: { get: { engineFlags: { hrtf: 'on' } } } })
+    const { result, client } = renderHookWithProviders(() => useEngineFlags())
+    await waitFor(() => { expect(result.current.flags).toEqual({ hrtf: 'on' }) })
+    let answer!: (config: unknown) => void
+    fake.api.config.get.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
+    act(() => { void client.invalidateQueries({ queryKey: ['config'] }) })
+    fake.api.config.setEngineFlags.mockImplementationOnce(() => new Promise(() => {}))
+    act(() => { void result.current.update({ audioInputVolume: 10 }) })
+    await act(async () => { answer({ engineFlags: { hrtf: 'on' } }) })
+    await settle()
+    expect(result.current.flags).toEqual({ hrtf: 'on', audioInputVolume: 10 })
   })
 
   it('filters the picker by title and the caller\'s rule', async () => {

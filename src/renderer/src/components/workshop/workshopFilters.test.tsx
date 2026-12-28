@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { DEFAULT_STATE, ALL_TAGS, STORAGE_KEY, effectiveTags, loadFilters, loadPublishedRange, loadTrendWindow, publishedRangeSeconds, trendWindowDays } from './workshopFilters'
+import { MAX_TREND_DAYS, earliestTrendDate, isoDate, DEFAULT_STATE, ALL_TAGS, STORAGE_KEY, effectiveTags, loadFilters, loadPublishedRange, loadTrendWindow, publishedRangeSeconds, trendWindowDays } from './workshopFilters'
 import { useWorkshopFilters } from './useWorkshopFilters'
 
 beforeEach(() => {
@@ -18,6 +18,13 @@ describe('loadFilters', () => {
   it('keeps what was stored for the current version, filling in what is missing', () => {
     const state = loadFilters({ _v: DEFAULT_STATE._v, types: ['Video'], notLiked: true })
     expect(state).toMatchObject({ types: ['Video'], notLiked: true, genres: DEFAULT_STATE.genres })
+  })
+
+  it('keeps resolutions unticked, only an older state is widened', () => {
+    const resolutions = ALL_TAGS.resolutions.filter((tag) => !/^(Ultrawide|Dual|Triple|Portrait) Standard/.test(tag))
+    expect(loadFilters({ ...DEFAULT_STATE, resolutions }).resolutions).toEqual(resolutions)
+    expect(loadFilters({ _v: 2, resolutions }).resolutions).toEqual(ALL_TAGS.resolutions)
+    expect(loadFilters({ ...DEFAULT_STATE, resolutions: 'x' }).resolutions).toEqual([])
   })
 
   it('upgrades the previous version', () => {
@@ -102,6 +109,26 @@ describe('useWorkshopFilters', () => {
     expect(typeof result.current.steamSearchText).toBe('string')
   })
 
+  it('drops the asset groups while no assets are asked for', () => {
+    const { result } = renderHook(() => useWorkshopFilters(null, null))
+    const base = result.current.activeCount
+    act(() => { result.current.setFilter('assetTypes', ['Script']) })
+    expect(result.current.steamTags).not.toContain('Script')
+    expect(result.current.activeCount).toBe(base)
+    act(() => { result.current.setFilter('types', ['Asset']) })
+    expect(result.current.steamTags).toEqual(expect.arrayContaining(['Asset', 'Script']))
+  })
+
+  it('does not repeat a request when the view is opened again', () => {
+    const request = { assets: 'asset' as const, serial: 1 }
+    const first = renderHook(() => useWorkshopFilters(null, request))
+    expect(first.result.current.filters.types).toEqual(['Asset'])
+    act(() => { first.result.current.setFilter('types', ['Scene']) })
+    first.unmount()
+    const again = renderHook(() => useWorkshopFilters(null, request))
+    expect(again.result.current.filters.types).toEqual(['Scene'])
+  })
+
   it('turns to assets once per request from the editor', () => {
     const { result, rerender } = renderHook(({ request }) => useWorkshopFilters(null, request), { initialProps: { request: null as { assets: 'asset' | 'script'; serial: number } | null } })
     act(() => { result.current.setFilter('notLiked', true) })
@@ -130,9 +157,16 @@ describe('trend window', () => {
     expect(trendWindowDays('2027-01-01', now)).toBe(1)
   })
 
+  it('goes back a year at most, as Steam does', () => {
+    expect(trendWindowDays('2024-01-01', now)).toBe(MAX_TREND_DAYS)
+    expect(trendWindowDays(earliestTrendDate(now), now)).toBe(MAX_TREND_DAYS)
+  })
+
   it('loads presets and dates, falls back to a week', () => {
     expect(loadTrendWindow(90)).toBe(90)
-    expect(loadTrendWindow('2026-01-15')).toBe('2026-01-15')
+    const lately = isoDate(new Date(Date.now() - 100 * 86_400_000))
+    expect(loadTrendWindow(lately)).toBe(lately)
+    expect(loadTrendWindow('2020-01-15')).toBe(MAX_TREND_DAYS)
     expect(loadTrendWindow(12)).toBe(7)
     expect(loadTrendWindow('yesterday')).toBe(7)
   })
@@ -162,6 +196,7 @@ describe('published range', () => {
     expect(loadPublishedRange({ from: '2025-03-01', to: '' })).toEqual({ from: '2025-03-01', to: '' })
     expect(loadPublishedRange({ from: '', to: '' })).toBe('any')
     expect(loadPublishedRange({ from: 'march', to: '' })).toBe('any')
+    expect(loadPublishedRange({ from: '0002-05-01', to: '' })).toBe('any')
     expect(loadPublishedRange(12)).toBe('any')
   })
 })

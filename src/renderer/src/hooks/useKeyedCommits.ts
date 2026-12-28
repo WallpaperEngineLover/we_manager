@@ -11,7 +11,7 @@ export function useKeyedCommits<V>(
   scope: string,
   saved: Record<string, V>,
   save: (next: Record<string, V>) => Promise<void>
-): { values: Record<string, V>; commit: (key: string, value: V) => void } {
+): { values: Record<string, V>; saving: boolean; commit: (key: string, value: V) => void } {
   const [inFlight, setInFlight] = useState<{ scope: string; values: Record<string, V> }>({ scope, values: {} })
   const props = useRef({ saved, save })
   const channels = useRef(new Map<string, Channel<V>>())
@@ -56,5 +56,10 @@ export function useKeyedCommits<V>(
     channel.committer.commit(key, value)
   }
 
-  return { values: inFlight.scope === scope ? { ...saved, ...inFlight.values } : saved, commit }
+  const mine = inFlight.scope === scope
+  return {
+    values: mine ? { ...saved, ...inFlight.values } : saved,
+    saving: mine && Object.keys(inFlight.values).length > 0,
+    commit
+  }
 }

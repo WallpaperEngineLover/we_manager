@@ -8,6 +8,9 @@ const h = vi.hoisted(() => ({
   data: { wallpapers: {}, tags: [], folders: [], resolutionsVersion: 0, seen: {}, checkedAt: {} } as Record<string, unknown>,
   workshop: '',
   roots: [] as string[],
+  listed: [] as string[],
+  states: new Map<string, { downloading: boolean; failed: boolean }>(),
+  thumbs: '/tmp',
   steamRunning: false,
   subscribed: [] as string[],
   subscribedFails: false,
@@ -20,6 +23,7 @@ const h = vi.hoisted(() => ({
   whileAskingSteam: null as (() => void) | null,
   backupHolds: true,
   hashed: [] as string[],
+  asked: [] as string[],
   revalidated: [] as string[],
   openStore: () => ({
     path: '/tmp/library.json',
@@ -33,7 +37,8 @@ const h = vi.hoisted(() => ({
 vi.mock('../utils/safeStore', () => ({ openStore: h.openStore, openCacheStore: h.openStore }))
 vi.mock('../utils/paths', () => ({
   getExtraLibraryRoots: () => h.roots,
-  getThumbnailsPath: () => '/tmp',
+  getThumbnailsPath: () => h.thumbs,
+  isListedLibrary: (dir: string) => h.listed.includes(dir),
   getWorkshopPath: () => h.workshop
 }))
 vi.mock('../utils/hdr', () => ({ detectFeatures: async () => ({}) }))
@@ -47,7 +52,8 @@ vi.mock('./backup.service', () => ({
   }
 }))
 vi.mock('./workshop.service', () => ({
-  getWorkshopDetails: async () => {
+  getWorkshopDetails: async (ids: string[]) => {
+    h.asked.push(...ids)
     h.whileAskingSteam?.()
     return h.details
   },
@@ -66,7 +72,7 @@ vi.mock('../utils/videoDurationCache', () => ({
 }))
 vi.mock('./steam.service', () => ({
   isSteamRunning: () => h.steamRunning,
-  getItemDownloadStatus: async () => ({ downloading: false, failed: false }),
+  getItemDownloadStatus: async (id: bigint) => h.states.get(String(id)) ?? { downloading: false, failed: false },
   getSubscribedItems: async () => {
     if (h.subscribedFails) throw new Error('steam went away')
     h.subscribedCalls++
@@ -130,6 +136,10 @@ beforeEach(() => {
   h.data.wallpapers = {}
   h.data.seen = {}
   h.roots = []
+  h.listed = []
+  h.states = new Map()
+  h.thumbs = path.join(tmp, 'thumbs')
+  fs.mkdirSync(h.thumbs)
   h.steamRunning = false
   h.subscribed = []
   h.subscribedFails = false
@@ -142,6 +152,7 @@ beforeEach(() => {
   h.whileAskingSteam = null
   h.backupHolds = true
   h.hashed = []
+  h.asked = []
   h.revalidated = []
 })
 
@@ -209,11 +220,60 @@ describe('scanLibrary workshop folders', () => {
   })
 
   it('drops workshop entries whose folder is gone and not subscribed', async () => {
-    h.data.wallpapers = { '400': entry('400'), '401': entry('401', { source: 'backup' }) }
+    makeItem(h.workshop, '402')
+    const thumbnail = path.join(h.thumbs, '400-1.png')
+    fs.writeFileSync(thumbnail, 'x')
+    h.data.wallpapers = { '400': entry('400', { customPreview: thumbnail }), '401': entry('401', { source: 'backup' }) }
     const { scanLibrary } = await boot()
     const result = await scanLibrary()
     expect(result.removed).toBe(1)
-    expect(Object.keys(stored())).toEqual(['401'])
+    expect(Object.keys(stored()).sort()).toEqual(['401', '402'])
+    expect(fs.existsSync(thumbnail)).toBe(false)
+  })
+
+  it('keeps everything while the workshop folder is an empty mount point', async () => {
+    h.data.wallpapers = { '400': entry('400') }
+    const { scanLibrary } = await boot()
+    expect((await scanLibrary()).removed).toBe(0)
+    expect(stored()['400']).toBeDefined()
+  })
+
+  it('leaves an entry to its backup while the drive of that is unplugged', async () => {
+    makeItem(h.workshop, '402')
+    const backupDir = path.join(tmp, 'usb', '400')
+    h.data.wallpapers = { '400': entry('400', { backedUp: true, backupDir, volumeOverride: 30 }) }
+    const { scanLibrary } = await boot()
+    expect((await scanLibrary()).removed).toBe(0)
+    expect(stored()['400']).toMatchObject({ source: 'backup', localPath: backupDir, volumeOverride: 30 })
+  })
+
+  it('counts an item behind a link and one with any folder name', async () => {
+    const elsewhere = makeItem(path.join(tmp, 'disk'), '403')
+    fs.symlinkSync(elsewhere, path.join(h.workshop, '403'))
+    makeItem(h.workshop, '404_named')
+    makeItem(h.workshop, 'empty', null)
+    h.steamRunning = true
+    const { scanLibrary } = await boot()
+    await scanLibrary()
+    expect(Object.keys(stored()).sort()).toEqual(['403', '404_named'])
+    expect(h.asked.every((id) => /^\d+$/.test(id))).toBe(true)
+  })
+
+  it('reads a project.json with values of another type', async () => {
+    makeItem(h.workshop, '405', { title: 2077, tags: 'Anime', contentrating: 3, file: 5 })
+    const { scanLibrary } = await boot()
+    await scanLibrary()
+    expect(stored()['405']).toMatchObject({ title: '2077', tags: ['Anime'], contentRating: 'uncategorized' })
+  })
+
+  it('leaves a backup or library copy playable while Steam has no folder for the item', async () => {
+    h.steamRunning = true
+    h.subscribed = ['406']
+    h.states.set('406', { downloading: true, failed: false })
+    h.data.wallpapers = { '406': entry('406', { source: 'backup', localPath: backupFolder('406') }) }
+    const { scanLibrary } = await boot()
+    await scanLibrary()
+    expect(stored()['406'].downloading).toBeFalsy()
   })
 
   it('keeps a backed up wallpaper as its backup when its folder is gone while Steam is closed', async () => {
@@ -346,6 +406,15 @@ describe('scanLibrary unsubscribed items', () => {
     })
   })
 
+  it('finds the preview of the backup whatever its case', async () => {
+    const backupDir = backupFolder('700')
+    fs.renameSync(path.join(backupDir, 'preview.jpg'), path.join(backupDir, 'Preview.JPG'))
+    h.data.wallpapers = { '700': entry('700', { backedUp: true, backupDir, previewLocal: '/old/preview.jpg' }) }
+    const { scanLibrary } = await boot()
+    await scanLibrary()
+    expect(stored()['700'].previewLocal).toBe(path.join(backupDir, 'Preview.JPG'))
+  })
+
   it('keeps the old preview when the backup has none', async () => {
     const backupDir = backupFolder('700')
     fs.rmSync(path.join(backupDir, 'preview.jpg'))
@@ -466,6 +535,37 @@ describe('scanLibrary known items', () => {
     expect(stored()['820'].contentRating).toBe('mature')
   })
 
+  it('keeps the rating Steam led to when it rebuilds without Steam', async () => {
+    h.data.wallpapers = { '821': known('821', { contentRating: 'mature', fileSize: undefined }) }
+    const { scanLibrary } = await boot()
+    await scanLibrary()
+    expect(stored()['821'].contentRating).toBe('mature')
+  })
+
+  it('takes an update in once Steam has downloaded it', async () => {
+    h.steamRunning = true
+    h.subscribed = ['822']
+    h.data.wallpapers = { '822': known('822') }
+    h.details.set('822', { authorSteamId: 'a', tags: [], timeUpdated: 9 })
+    h.states.set('822', { downloading: false, failed: true })
+    const { scanLibrary } = await boot()
+    await scanLibrary()
+    expect(stored()['822'].updatedAt).toBe(5000)
+    h.states.clear()
+    await scanLibrary()
+    expect(stored()['822']).toMatchObject({ updatedAt: 9000, title: 'Item 822' })
+  })
+
+  it('imports an item without a preview once and finds one in another case', async () => {
+    makeItem(h.workshop, '823', { title: 'None', preview: 'gone.jpg' })
+    makeItem(h.workshop, '824', { title: 'Cased', preview: 'Preview.JPG' })
+    const { scanLibrary } = await boot()
+    expect((await scanLibrary()).imported).toBe(2)
+    expect(stored()['824'].previewLocal).toBe(path.join(h.workshop, '824', 'preview.jpg'))
+    await settle()
+    expect(await scanLibrary()).toEqual({ imported: 0, skipped: 2, removed: 0 })
+  })
+
   it('rebuilds an entry whose preview or size is missing', async () => {
     h.data.wallpapers = { '830': known('830', { fileSize: undefined, title: 'Stale' }) }
     const { scanLibrary } = await boot()
@@ -553,7 +653,21 @@ describe('scanLibrary extra libraries', () => {
     expect(stored()['910']).toMatchObject({ source: 'workshop', title: 'From Steam' })
   })
 
+  it('keeps entries of an empty mount point, of a damaged project.json and of a library that is the backup folder too', async () => {
+    h.data.wallpapers = { '920': entry('920', { source: 'local', localPath: path.join(lib, '920') }) }
+    const { scanLibrary } = await boot()
+    expect((await scanLibrary()).removed).toBe(0)
+    makeItem(lib, '920')
+    fs.writeFileSync(path.join(lib, '920', 'project.json'), '{"title": ')
+    expect((await scanLibrary()).removed).toBe(0)
+    h.roots = []
+    h.listed = [lib]
+    expect((await scanLibrary()).removed).toBe(0)
+    expect(stored()['920']).toBeDefined()
+  })
+
   it('removes a local entry whose folder vanished from a mounted root', async () => {
+    fs.mkdirSync(path.join(lib, 'other'))
     h.data.wallpapers = { '920': entry('920', { source: 'local', localPath: path.join(lib, '920') }) }
     const { scanLibrary } = await boot()
     expect(await scanLibrary()).toEqual({ imported: 0, skipped: 0, removed: 1 })

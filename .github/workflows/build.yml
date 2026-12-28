@@ -256,7 +256,7 @@ jobs:
   aur:
     needs: release
     # pre-release tags are no valid pkgver
-    if: ${{ !contains(github.ref_name, '-') }}
+    if: ${{ !cancelled() && needs.release.result == 'success' && !contains(github.ref_name, '-') }}
     runs-on: ubuntu-latest
     env:
       HAS_AUR_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY != '' }}
@@ -285,8 +285,8 @@ jobs:
   # Without the key the job does nothing. The last three versions stay in the repository; the branch is one commit, rewritten
   # on every release. Pages has to serve the gh-pages branch (Settings > Pages)
   dnf-repo:
-    needs: release
-    if: ${{ !contains(github.ref_name, '-') }}
+    needs: [release, rpm]
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.rpm.result == 'success' && !contains(github.ref_name, '-') }}
     runs-on: ubuntu-latest
     container: fedora:44
     permissions:

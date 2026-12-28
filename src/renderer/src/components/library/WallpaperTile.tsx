@@ -1,10 +1,12 @@
-import { Loader2, Download, Archive, AlertTriangle, RotateCw, WifiOff } from 'lucide-react'
+import { Download, Archive, AlertTriangle, WifiOff } from 'lucide-react'
 import clsx from 'clsx'
 import CompatBadge from '../common/CompatBadge'
 import { CardOverlay, CardPreview, CornerBadge, PlayButton, ProgressBar } from '../common/GridCard'
 import { hasBackup, hasDamagedFiles, progressVerb, verifyProblemLabel } from '../../utils/wallpaper'
+import { RedownloadButton } from './CardActionButtons'
 import { t, tagLabel } from '../../i18n'
 import { blurOnEnter } from '../../utils/dom'
+import { MAX_FPS } from '../common/sidebar/BasicsRows'
 import type { CardViewProps } from './cardViewProps'
 
 interface Props extends CardViewProps {
@@ -25,7 +27,7 @@ export default function WallpaperTile({
   compact,
   tiny
 }: Props) {
-  const { error, downloadPercentage, isRedownloading, handleRedownload, fpsInput, setFpsInput, handleFpsBlur, isApplying, handleApply } = card
+  const { error, downloadPercentage, fpsInput, setFpsInput, handleFpsBlur, isApplying, handleApply } = card
 
   return (
     <>
@@ -47,14 +49,7 @@ export default function WallpaperTile({
             <span className="text-xs text-gray-300">
               {wallpaper.downloadFailed ? t('subscribe.downloadFailed') : verifyProblemLabel(wallpaper.verifyProblem!)}
             </span>
-            <button
-              onClick={(e) => void handleRedownload(e)}
-              disabled={isRedownloading}
-              className="flex items-center gap-1 rounded bg-accent-600/80 px-2 py-1 text-xs text-white transition-colors hover:bg-accent-600 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {isRedownloading ? <Loader2 size={11} className="animate-spin" /> : <RotateCw size={11} />}
-              {wallpaper.downloadFailed ? t('subscribe.redownload') : t('verify.repair')}
-            </button>
+            <RedownloadButton wallpaper={wallpaper} card={card} />
           </CardOverlay>
         )}
         {backupProgress != null && (
@@ -106,11 +101,11 @@ export default function WallpaperTile({
           <input
             type="number"
             min={1}
-            max={360}
+            max={MAX_FPS}
             placeholder={t('library.fpsDefault')}
             value={fpsInput}
             onChange={(e) => { setFpsInput(e.target.value) }}
-            onBlur={handleFpsBlur}
+            onBlur={(e) => { handleFpsBlur(e.currentTarget.validity.badInput) }}
             onKeyDown={blurOnEnter}
             className="w-16 rounded bg-fg/5 px-1.5 py-0.5 text-xs text-gray-300 outline-none focus:ring-1 focus:ring-accent-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
           />

@@ -25,6 +25,11 @@ describe('resolutions', () => {
     expect(setGroupSelected(on, dual, false)).toEqual(['1920 x 1080'])
   })
 
+  it('leaves a selection alone that already knows the added tags', () => {
+    const unticked = ALL_RESOLUTION_TAGS.filter((tag) => tag !== 'Portrait Standard Definition')
+    expect(migrateResolutionSelection(unticked)).toEqual(unticked)
+  })
+
   it('migrates an old full selection to the full current list', () => {
     const oldAll = [
       'Standard Definition', '1280 x 720', '1366 x 768', '1920 x 1080', '2560 x 1440', '3840 x 2160',

@@ -119,14 +119,14 @@ export function listLweAudioObjects(wallpaperPath: string): Promise<LweAudioObje
 //   	Value: impact
 //   Values:
 //   		segoe ui = ui_clock_font_4
-// combo values can contain spaces, split only on " = "
+// combo values can contain spaces, split only on " = ", and be empty; names can contain spaces too
 
 const PROPERTY_HEADER_RE =
-  /^(\S+) - (slider|boolean|color|combo|text|scene texture|file|textinput|usershortcut)$/
+  /^(\S.*) - (slider|boolean|color|combo|text|scene texture|file|textinput|usershortcut)$/
 
 const PROPERTY_DETAIL_RE = /^\t(Text|Value|Min|Max|Step): (.*)$/
 
-const PROPERTY_COMBO_OPTION_RE = /^\t\t(.+?) = (.*)$/
+const PROPERTY_COMBO_OPTION_RE = /^\t\t(.*?) = (.*)$/
 
 function parseLweProperties(output: string): LweProperty[] {
   const properties: LweProperty[] = []

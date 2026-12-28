@@ -5,7 +5,7 @@ import type { BrowserWindow } from 'electron'
 import { sendInstallProgress } from '../utils/notifyWindow'
 import { LWE_RELEASE_REPO } from '@shared/constants'
 import type { LweInstallProgress } from '@shared/types'
-import { elevateCommand } from '../utils/elevate'
+import { runElevated } from '../utils/elevate'
 import { isFlatpak } from '../utils/flatpak'
 import { downloadVerified, fetchReleaseByTag, type GithubAsset } from '../utils/github'
 import { detectDistro } from './lwe-deps'
@@ -82,8 +82,7 @@ export async function installLibnode(win: BrowserWindow): Promise<boolean> {
     })
 
     send({ stage: 'installing-deps', message: t('lwe.installingLibnode'), percentage: 75 })
-    const elevate = elevateCommand()
-    await execFileAsync(elevate, [PACKAGE_MANAGERS.arch.bin, ...pacmanFileArgs(file)], { timeout: 600_000 })
+    await runElevated([PACKAGE_MANAGERS.arch.bin, ...pacmanFileArgs(file)])
 
     send({ stage: 'done', message: t('lwe.libnodeInstalled'), percentage: 100 })
     return true

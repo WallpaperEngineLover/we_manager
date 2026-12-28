@@ -72,6 +72,8 @@ export interface LweInstance {
   span: string[] | null
   startedAt: number
   swappedAt: number | null
+  /** The switch (its swappedAt) that the engine said it could not make */
+  failedSwap?: number | null
   /** When the wallpaper it shows now started playing, moved on by the time it spent paused */
   shownAt?: number | null
   pausedAt?: number | null
@@ -116,7 +118,7 @@ export const HISTORY_LINES_KEPT = 5000
 let engineRenderer: string | undefined
 
 // a crash this soon after a launch or hotswap is blamed on it
-const CRASH_WINDOW_MS = 20_000
+export const CRASH_WINDOW_MS = 20_000
 
 export const CRASH_SIGNALS = new Set(['SIGSEGV', 'SIGABRT', 'SIGBUS', 'SIGFPE', 'SIGILL', 'SIGTRAP'])
 
@@ -348,6 +350,8 @@ export function liveInstance(screen: ScreenTarget): LweInstance | undefined {
   const inst = instances.get(screen)
   if (!inst) return undefined
   if (inst.child ? inst.child.exitCode === null && inst.child.signalCode === null : isEngineAlive(inst)) return inst
+  // the poll of the adopted ones reports that it left, and only finds what is still listed
+  if (!inst.child) return undefined
   instances.delete(screen)
   persistInstances()
   return undefined

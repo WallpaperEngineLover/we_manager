@@ -3,7 +3,8 @@ import type { CrashEvent, ScreenTarget, WallpaperMeta } from '@shared/types'
 import { getAllWallpapers, getWallpaper } from './library.service'
 import { applyWallpaperMeta } from './wallpaper.service'
 import { ALL_SCREENS } from './lwe-args'
-import type { LweExitInfo } from './lwe-instances'
+import { EngineCrashError, EngineStartError } from './lwe-errors'
+import { stopLwe, type LweExitInfo } from './lwe-instances'
 import { clearAssignment } from './wallpaper-state.service'
 import { t } from '../i18n'
 import { RELAUNCH_COOLDOWN_MS, hooks, lastAutoRelaunch, launchChecks, notifyCrash, patchCompat, send, watchLaunch } from './display-state'
@@ -25,7 +26,7 @@ function takeAutoRelaunch(screen: ScreenTarget): boolean {
   return true
 }
 
-async function relaunchFresh(wallpaper: WallpaperMeta, screen: ScreenTarget, span: string[] | null): Promise<boolean> {
+async function relaunchFresh(wallpaper: WallpaperMeta, screen: ScreenTarget, span: string[] | null): Promise<Error | null> {
   try {
     await applyWallpaperMeta(getWallpaper(wallpaper.id) ?? wallpaper, {
       screen,
@@ -34,11 +35,22 @@ async function relaunchFresh(wallpaper: WallpaperMeta, screen: ScreenTarget, spa
       dependencyPrompt: 'once',
       volume: hooks.volumeSource?.(screen, wallpaper.id)
     })
-    return true
+    return null
   } catch (err) {
     console.error('[Display] Fresh relaunch failed:', (err as Error).message)
-    return false
+    return err as Error
   }
+}
+
+// nothing was started, so the wallpaper is not to blame, and an engine that could not switch still draws the one before
+async function giveUpSwitch(wallpaper: WallpaperMeta, screen: ScreenTarget, reason: Error): Promise<void> {
+  const { hotswapCrash, lastCrash } = wallpaper.compat ?? {}
+  patchCompat(getWallpaper(wallpaper.id) ?? wallpaper, { hotswapCrash, lastCrash })
+  dropAssignment(screen)
+  const goesOn = !(reason instanceof EngineStartError) && (hooks.playlistRecovery?.(screen, wallpaper.id) ?? false)
+  if (!goesOn) await stopLwe(screen)
+  notifyCrash(wallpaper, screen, 'hotswap', t('crash.notShown', { error: reason.message }))
+  send(IpcChannels.EVENT_DISPLAY_CHANGED)
 }
 
 // any slot can be the one that crashed, so nothing is recorded on a wallpaper
@@ -79,8 +91,11 @@ export async function handleExit(info: LweExitInfo, showSplitScreen: SplitRelaun
   if (info.phase === 'hotswap') {
     patchCompat(wallpaper, { hotswapCrash: true, lastCrash: crash })
     // a fresh launch tells whether only the hotswap is the problem
-
-    if (!(await relaunchFresh(wallpaper, info.screen, info.span))) return
+    const failure = await relaunchFresh(wallpaper, info.screen, info.span)
+    if (failure) {
+      if (!(failure instanceof EngineCrashError)) await giveUpSwitch(wallpaper, info.screen, failure)
+      return
+    }
     notifyCrash(wallpaper, info.screen, 'hotswap', t('crash.hotswapTesting'))
     watchLaunch(wallpaper.id, info.screen, () => { notifyCrash(wallpaper, info.screen, 'hotswap', t('crash.hotswapFreshWorks')) }
     )
@@ -101,7 +116,7 @@ export async function handleExit(info: LweExitInfo, showSplitScreen: SplitRelaun
     notifyCrash(wallpaper, info.screen, 'runtime', t('crash.runtimeSkipped'))
     return
   }
-  if (takeAutoRelaunch(info.screen) && (await relaunchFresh(wallpaper, info.screen, info.span))) {
+  if (takeAutoRelaunch(info.screen) && !(await relaunchFresh(wallpaper, info.screen, info.span))) {
     notifyCrash(wallpaper, info.screen, 'runtime', t('crash.runtimeRestarted'))
     return
   }

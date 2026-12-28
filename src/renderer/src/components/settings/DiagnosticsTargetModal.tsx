@@ -1,16 +1,17 @@
 import { useMemo, useState } from 'react'
 import { Play } from 'lucide-react'
 import { compatStatus } from '@shared/compat'
-import type { ScreenTarget, WallpaperMeta } from '@shared/types'
+import { playsInEngine, type ScreenTarget, type WallpaperMeta } from '@shared/types'
 import { screenLabel } from '../../utils/screens'
 import { useDisplayTargets } from '../../hooks/useDisplayTargets'
 import { useWallpaperPicker } from '../../hooks/queries'
 import { PickerFrame, PickerSearch, PickerWallpapers } from '../common/PickerParts'
 import PrimaryButton from '../common/PrimaryButton'
 import { CompatStatusIcon } from '../common/CompatBadge'
+import { inputClass } from '../common/inputClass'
 import { t } from '../../i18n'
 
-const hasLocalFolder = (w: WallpaperMeta) => !!w.localPath
+const canRun = (w: WallpaperMeta) => !!w.localPath && playsInEngine(w.type)
 
 const CompatIcon = ({ wallpaper }: { wallpaper: WallpaperMeta }) => <CompatStatusIcon status={compatStatus(wallpaper.compat)} />
 
@@ -31,7 +32,7 @@ export default function DiagnosticsTargetModal({ seconds, onCollect, onClose }: 
   const { targets, perScreen } = useDisplayTargets()
   const [screen, setScreen] = useState<ScreenTarget | null>(null)
 
-  const { matches, isLoading } = useWallpaperPicker(search, hasLocalFolder)
+  const { matches, isLoading } = useWallpaperPicker(search, canRun)
   const filtered = useMemo(() => {
     const flagged = (w: (typeof matches)[number]) => (compatStatus(w.compat) === 'ok' ? 1 : 0)
     return [...matches].sort((a, b) => flagged(a) - flagged(b))
@@ -50,7 +51,7 @@ export default function DiagnosticsTargetModal({ seconds, onCollect, onClose }: 
             value={chosenScreen}
             onChange={(e) => { setScreen(e.target.value) }}
             title={t('common.screen')}
-            className="rounded-lg bg-fg/5 px-2 py-1.5 text-sm text-gray-200 outline-none"
+            className={inputClass}
           >
             {targets.map((target) => (
               <option key={target} value={target}>

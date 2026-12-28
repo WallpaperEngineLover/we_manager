@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Loader2, Lock, LockOpen } from 'lucide-react'
 import type { MessageKey } from '@shared/i18n'
+import { ipcMessage } from '@shared/ipcError'
 import type { WorkshopLockKind } from '@shared/types'
 import { useToast } from '../common/Toast'
 import { useBusy } from '../../hooks/useBusy'
@@ -33,7 +34,7 @@ export default function WorkshopLockNotice() {
         const next = await window.electronAPI.workshopLock.unlock()
         showToast(next.error ?? t('workshopLock.unlocked'), { warning: !!next.error, durationMs: next.error ? 8000 : 2000 })
       } catch (err) {
-        showToast((err as Error).message, { warning: true, durationMs: 8000 })
+        showToast(ipcMessage(err), { warning: true, durationMs: 8000 })
       } finally {
         void queryClient.invalidateQueries({ queryKey: ['library'] })
       }

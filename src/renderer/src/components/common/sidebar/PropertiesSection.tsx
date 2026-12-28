@@ -77,7 +77,7 @@ function PropertyRow({
         <select
           value={value}
           onChange={(e) => { onCommit(e.target.value) }}
-          className="rounded bg-fg/5 px-1.5 py-0.5 text-xs text-gray-300 outline-none"
+          className="rounded bg-fg/5 px-1.5 py-0.5 text-xs text-gray-300 outline-none focus:ring-1 focus:ring-accent-500"
         >
           {property.options?.map((opt) => (
             <option key={opt.value} value={opt.value}>
@@ -113,7 +113,7 @@ export default function PropertiesSection({ id, meta, localPath, stamp, lweInsta
         icon={SlidersHorizontal}
         title={t('detail.properties')}
         busy={propertiesLoading}
-        badge={live && <LiveBadge label={t('image.live')} />}
+        badge={live && <LiveBadge />}
         open={propertiesOpen}
         onToggle={() => { setPropertiesOpen((v) => !v) }}
       />
@@ -121,7 +121,7 @@ export default function PropertiesSection({ id, meta, localPath, stamp, lweInsta
         <div className="mt-1.5 space-y-0.5">
           {properties.map((prop) => (
             <PropertyRow
-              key={prop.name}
+              key={`${id}-${prop.name}`}
               property={prop}
               value={propertyCommits.values[prop.name] ?? prop.value}
               onCommit={(value) => { propertyCommits.commit(prop.name, value) }}

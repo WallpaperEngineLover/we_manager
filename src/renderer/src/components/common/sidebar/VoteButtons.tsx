@@ -60,6 +60,8 @@ export default function VoteButtons({ id, workshopId, unavailable }: Props) {
   const showDisliked = isDisliked && !isLiked
   const voting = isLiking || isDisliking
 
+  if (!workshopId) return null
+
   function handleVote(up: boolean) {
     if (unavailable || (up && isLiked)) return
     void vote(id, up)
@@ -97,32 +99,30 @@ export default function VoteButtons({ id, workshopId, unavailable }: Props) {
         >
           {showDisliked ? t('borders.disliked') : t('vote.dislike')}
         </VoteButton>
-        {workshopId && (
-          <button
-            onClick={() => void setFavorite(id, favoriteAdd)}
-            disabled={favoriteBlocked}
-            title={favoriteTitle}
-            aria-pressed={isFavorite}
-            className={clsx(
-              'flex w-9 items-center justify-center rounded-lg py-1.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-              favoriteFailure
-                ? 'bg-red-500/20 text-red-300 hover:bg-red-500/30'
-                : isFavorite
-                  ? 'bg-pink-500/20 text-pink-300 hover:bg-pink-500/30'
-                  : 'bg-fg/5 text-gray-300 hover:bg-fg/10'
-            )}
-          >
-            {isFavoritePending ? (
-              <Loader2 size={12} className="animate-spin" />
-            ) : favoriteFailure ? (
-              <HeartCrack size={12} />
-            ) : (
-              <Heart size={12} fill={isFavorite ? 'currentColor' : 'none'} />
-            )}
-          </button>
-        )}
+        <button
+          onClick={() => void setFavorite(id, favoriteAdd)}
+          disabled={favoriteBlocked}
+          title={favoriteTitle}
+          aria-pressed={isFavorite}
+          className={clsx(
+            'flex w-9 items-center justify-center rounded-lg py-1.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+            favoriteFailure
+              ? 'bg-red-500/20 text-red-300 hover:bg-red-500/30'
+              : isFavorite
+                ? 'bg-pink-500/20 text-pink-300 hover:bg-pink-500/30'
+                : 'bg-fg/5 text-gray-300 hover:bg-fg/10'
+          )}
+        >
+          {isFavoritePending ? (
+            <Loader2 size={12} className="animate-spin" />
+          ) : favoriteFailure ? (
+            <HeartCrack size={12} />
+          ) : (
+            <Heart size={12} fill={isFavorite ? 'currentColor' : 'none'} />
+          )}
+        </button>
       </div>
-      {workshopId && favoriteFailure && (
+      {favoriteFailure && (
         <p className="flex items-start gap-1.5 text-xs text-red-300">
           <HeartCrack size={12} className="mt-0.5 shrink-0" />
           <span>
@@ -137,7 +137,7 @@ export default function VoteButtons({ id, workshopId, unavailable }: Props) {
           </span>
         </p>
       )}
-      {workshopId && favoriteChecking && !favoriteFailure && (
+      {favoriteChecking && !favoriteFailure && (
         <p className="flex items-center gap-1.5 text-xs text-gray-500">
           <Loader2 size={11} className="animate-spin" />
           {t('detail.favoriteChecking')}

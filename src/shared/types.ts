@@ -21,7 +21,7 @@ export function playsInEngine(type: WallpaperType | undefined): boolean {
 
 export type XrayMode = 'normal' | 'full' | 'disabled'
 
-export type ScalingMode = 'default' | 'stretch' | 'fit' | 'fill' | 'center'
+export type ScalingMode = 'default' | 'stretch' | 'fit' | 'fill' | 'center' | 'free'
 
 export type WorkshopQueryType =
   | 'RankedByVote'
@@ -319,7 +319,8 @@ export interface SplitScreen {
 
 type PickedAction =
   | { type: 'wallpaper'; wallpaperId: string }
-  | { type: 'playlist'; playlistId: string }
+  /** the item and the pause only where a screen goes back to it */
+  | { type: 'playlist'; playlistId: string; itemId?: string; paused?: boolean }
   | { type: 'stop' }
 
 export type ScreenAction =
@@ -751,7 +752,6 @@ export interface AppConfigSnapshot {
   workshopPath: string | null
   defaultWorkshopPath: string
   extraLibraries: ExtraLibrary[]
-  isConfigured: boolean
   defaultFps: number | null
   recommendedFpsEnabled: boolean
   recommendedWebFpsEnabled: boolean
@@ -760,7 +760,6 @@ export interface AppConfigSnapshot {
   lweCmakeArgs: string | null
   defaultLweRepoUrl: string
   backupPath: string | null
-  isBackupConfigured: boolean
   autoUnsubscribeAfterBackup: boolean
   trayEnabled: boolean
   autostartSupported: boolean

@@ -13,12 +13,16 @@ import {
   loadTrendWindow,
   type PublishedRange,
   type TrendWindow,
+  assetsShown,
   effectiveTags,
   loadFilters,
   type WorkshopFilterState
 } from './workshopFilters'
 
 export type AssetRequest = { assets: 'asset' | 'script'; serial: number } | null
+
+// the request stays with the app, the view is made anew each time it is opened
+let takenRequest: AssetRequest = null
 
 export function useWorkshopFilters(creatorFilter: string | null, assetRequest: AssetRequest) {
   const [searchText, setSearchText] = useSessionState(`we-workshop-search:${creatorFilter ?? ''}`, '')
@@ -50,15 +54,15 @@ export function useWorkshopFilters(creatorFilter: string | null, assetRequest: A
   }
 
   const assetSerial = assetRequest?.serial
-  const assetKind = assetRequest?.assets
   useEffect(() => {
-    if (assetSerial === undefined) return
+    if (!assetRequest || assetRequest === takenRequest) return
+    takenRequest = assetRequest
     setSource('all')
     setFilters((prev) => ({
       ...prev,
       types: ['Asset'],
       showOnly: [],
-      assetTypes: assetKind === 'script' ? ['Script'] : [],
+      assetTypes: assetRequest.assets === 'script' ? ['Script'] : [],
       assetGenres: [],
       scriptTypes: []
     }))
@@ -90,7 +94,7 @@ export function useWorkshopFilters(creatorFilter: string | null, assetRequest: A
     setFilters((prev) => ({ ...DEFAULT_STATE, filterMode: prev.filterMode }))
   }
 
-  const assetSelected = filters.types.includes('Asset') || effective.types.length === 0
+  const assetSelected = assetsShown(filters)
 
   return {
     searchText,

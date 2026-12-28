@@ -1,23 +1,26 @@
 import { useState, type ReactNode } from 'react'
+import { saveConfig } from '../../hooks/queries'
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, Plus, Save, Trash2, TriangleAlert } from 'lucide-react'
-import { globalOnlyFlags } from '@shared/engineFlags'
+import { ENGINE_CHOICE_DEFAULTS, globalOnlyFlags, isChosen } from '@shared/engineFlags'
 import type { EngineFlagPreset, EngineFlags } from '@shared/types'
-import { BOOLEAN_FLAGS, CHOICE_FLAGS, FULLSCREEN_PAUSE_OPTIONS, optionLabel, presetName, isChanged } from '../../constants/engineFlags'
+import { BOOLEAN_FLAGS, CHOICE_FLAGS, FULLSCREEN_PAUSE_OPTIONS, optionLabel, presetName } from '../../constants/engineFlags'
 import { useTransientValue } from '../../hooks/useTransientFlag'
+import { inputClass } from '../common/inputClass'
 import { t, inSentence } from '../../i18n'
 import { Options } from '../common/FormFields'
 import ToggleRow from '../common/ToggleRow'
+import { RuleIconButton } from './RuleParts'
 import { textInputClass } from './SettingsCard'
 
 function describePreset(preset: EngineFlagPreset): string {
   const parts = BOOLEAN_FLAGS.filter((f) => preset.flags[f.key]).map((f) => inSentence(t(f.label)))
   const pause = FULLSCREEN_PAUSE_OPTIONS.find((o) => o.value === preset.flags.fullscreenPause)
   if (pause && pause.value !== 'default') parts.push(inSentence(t(pause.label)))
-  for (const { key, label, fallback, options } of CHOICE_FLAGS) {
+  for (const { key, label, options } of CHOICE_FLAGS) {
     const value = preset.flags[key]
     const option = options.find((o) => o.value === value)
-    if (isChanged(value, fallback) && option) {
+    if (isChosen(key, value) && option) {
       parts.push(`${inSentence(t(label))} ${inSentence(optionLabel(option.label))}`)
     }
   }
@@ -40,15 +43,15 @@ export function FlagSwitch({ on, onToggle, label, hint, children }: { on: boolea
 type ChoiceFlag = (typeof CHOICE_FLAGS)[number]
 
 export function ChoiceFlagRow({ flag, value, onChange }: { flag: ChoiceFlag; value: string | undefined; onChange: (value: string) => void }) {
-  const { label, hint, note, warning, fallback, options } = flag
+  const { key, label, hint, note, warning, options } = flag
   return (
     <div className={note || warning ? '-mx-3 rounded-lg bg-fg/5 px-3 py-2' : undefined}>
       <label className="flex items-center gap-3 text-sm text-gray-300" title={t(hint)}>
         <span>{t(label)}</span>
         <select
-          value={value ?? fallback}
+          value={value ?? ENGINE_CHOICE_DEFAULTS[key]}
           onChange={(e) => { onChange(e.target.value) }}
-          className="rounded-lg bg-fg/5 px-2 py-1.5 text-sm text-gray-200 outline-none"
+          className={inputClass}
         >
           <Options options={options} text={optionLabel} />
         </select>
@@ -83,12 +86,12 @@ function PresetRow({ preset, applied, onApply, onOverwrite, onDelete }: {
       </button>
       {!preset.builtIn && (
         <>
-          <button onClick={onOverwrite} title={t('perf.overwritePreset')} className="rounded p-1 text-gray-500 hover:text-gray-200">
+          <RuleIconButton onClick={onOverwrite} title={t('perf.overwritePreset')}>
             <Save size={13} />
-          </button>
-          <button onClick={onDelete} title={t('perf.deletePreset')} className="rounded p-1 text-gray-500 hover:text-red-400">
+          </RuleIconButton>
+          <RuleIconButton onClick={onDelete} title={t('perf.deletePreset')} danger>
             <Trash2 size={13} />
-          </button>
+          </RuleIconButton>
         </>
       )}
     </div>
@@ -100,10 +103,9 @@ interface PresetsProps {
   presets: EngineFlagPreset[]
   defaultFps: number | null
   saveFlags: (next: EngineFlags) => Promise<void>
-  onDefaultFpsChanged: (fps: number | null) => void
 }
 
-export function PresetsSection({ flags, presets, defaultFps, saveFlags, onDefaultFpsChanged }: PresetsProps) {
+export function PresetsSection({ flags, presets, defaultFps, saveFlags }: PresetsProps) {
   const queryClient = useQueryClient()
   const [newName, setNewName] = useState('')
   const [appliedId, flashAppliedId] = useTransientValue<string | null>(null, 2000)
@@ -116,10 +118,8 @@ export function PresetsSection({ flags, presets, defaultFps, saveFlags, onDefaul
   async function applyPreset(preset: EngineFlagPreset) {
     // one of the user's own is a copy of the settings, and what was not set then is not in it
     await saveFlags({ ...(preset.builtIn ? flags : globalOnlyFlags(flags)), ...preset.flags })
-    if (preset.fps !== undefined) {
-      await window.electronAPI.config.setDefaultFps(preset.fps)
-      onDefaultFpsChanged(preset.fps)
-    }
+    const { fps } = preset
+    if (fps !== undefined) await saveConfig(queryClient, { defaultFps: fps }, () => window.electronAPI.config.setDefaultFps(fps))
     flashAppliedId(preset.id)
   }
 

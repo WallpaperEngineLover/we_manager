@@ -8,6 +8,8 @@ import type { PlaylistItem, PlaylistMode, WallpaperMeta, PlaylistItemPatch } fro
 import { getPreviewSrc } from '../../utils/preview'
 import { t } from '../../i18n'
 import { formatMinute, minutesOf } from '@shared/schedule'
+import DraftInput from '../common/DraftInput'
+import VolumeSlider from './VolumeSlider'
 
 interface PlaylistItemRowProps {
   item: PlaylistItem
@@ -15,13 +17,9 @@ interface PlaylistItemRowProps {
   index: number
   isPlaying: boolean
   isCurrent: boolean
-  onDragStart: (index: number) => void
-  onDragEnd: () => void
-  onDragOver: (index: number) => void
-  onDrop: () => void
   onPlay: () => void
   onRemove: () => void
-  onUpdate: (patch: PlaylistItemPatch) => void
+  onUpdate: (patch: PlaylistItemPatch) => Promise<void>
   onContextMenu: (e: React.MouseEvent) => void
   onOpenDetail: () => void
   defaultDurationSec: number
@@ -38,10 +36,6 @@ export default function PlaylistItemRow({
   index,
   isPlaying,
   isCurrent,
-  onDragStart,
-  onDragEnd,
-  onDragOver,
-  onDrop,
   onPlay,
   onRemove,
   onUpdate,
@@ -60,17 +54,6 @@ export default function PlaylistItemRow({
 
   return (
     <div
-      draggable
-      onDragStart={() => { onDragStart(index) }}
-      onDragEnd={onDragEnd}
-      onDragOver={(e) => {
-        e.preventDefault()
-        onDragOver(index)
-      }}
-      onDrop={(e) => {
-        e.preventDefault()
-        onDrop()
-      }}
       onContextMenu={onContextMenu}
       className={clsx(
         'rounded-lg border transition-colors',
@@ -86,7 +69,7 @@ export default function PlaylistItemRow({
           className="group relative h-10 w-16 shrink-0 overflow-hidden rounded bg-sunken"
         >
           {previewSrc && (
-            <img src={previewSrc} alt="" className="h-full w-full object-cover" loading="lazy" />
+            <img src={previewSrc} alt="" draggable={false} className="h-full w-full object-cover" loading="lazy" />
           )}
           <CompatBadge compat={wallpaper?.compat} className="absolute bottom-0.5 left-0.5 z-10" />
           <div
@@ -139,18 +122,10 @@ export default function PlaylistItemRow({
           <label className="flex items-center gap-2 text-xs text-gray-400">
             <Volume2 size={12} />
             {t('playlist.volume')}
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={item.volume ?? defaultVolume}
-              onChange={(e) => { onUpdate({ volume: Number(e.target.value) }); }}
-              className="w-24 accent-accent-500"
-            />
-            <span className="w-8 text-gray-300">{item.volume ?? defaultVolume}</span>
+            <VolumeSlider value={item.volume ?? defaultVolume} onSave={(volume) => onUpdate({ volume })} />
             {item.volume !== undefined && (
               <button
-                onClick={() => { onUpdate({ volume: undefined }); }}
+                onClick={() => { void onUpdate({ volume: undefined }); }}
                 className="text-gray-600 hover:text-gray-300"
               >
                 {t('common.reset')}
@@ -161,15 +136,12 @@ export default function PlaylistItemRow({
             <label className="flex items-center gap-2 text-xs text-gray-400">
               <Clock size={12} />
               {t('playlist.durationSeconds')}
-              <input
+              <DraftInput
                 type="number"
                 min={1}
                 placeholder={String(defaultDurationSec)}
-                value={item.durationSec ?? ''}
-                onChange={(e) => {
-                  const v = e.target.value.trim()
-                  onUpdate({ durationSec: v === '' ? undefined : Math.max(1, Number(v)) })
-                }}
+                saved={String(item.durationSec ?? '')}
+                commit={(text) => void onUpdate({ durationSec: text === '' ? undefined : Math.max(1, Number(text)) })}
                 className={`w-20 ${compactInputClass}`}
               />
             </label>
@@ -178,21 +150,10 @@ export default function PlaylistItemRow({
             <label className="flex items-center gap-2 text-xs text-gray-400">
               <Clock size={12} />
               {t('playlist.until')}
-              <input
+              <DraftInput
                 type="time"
-                defaultValue={(item.endMinute ?? 0) > 0 ? formatMinute(item.endMinute ?? 0) : ''}
-                onChange={(e) => {
-                  const minute = minutesOf(e.target.value)
-                  if (minute) {
-                    onUpdate({ endMinute: minute })
-                  } else if (e.target.value === '00:00' && item.endMinute !== undefined) {
-                    e.target.value = ''
-                    onUpdate({ endMinute: undefined })
-                  }
-                }}
-                onBlur={(e) => {
-                  if (e.target.value === '' && item.endMinute !== undefined) onUpdate({ endMinute: undefined })
-                }}
+                saved={(item.endMinute ?? 0) > 0 ? formatMinute(item.endMinute ?? 0) : ''}
+                commit={(text) => void onUpdate({ endMinute: minutesOf(text) || undefined })}
                 className={compactInputClass}
               />
               {!isLast && earlierEnd > 0 && (item.endMinute ?? 0) > 0 && (item.endMinute ?? 0) <= earlierEnd ? (
@@ -204,7 +165,7 @@ export default function PlaylistItemRow({
           )}
           {dayNight && (
             <label className="flex items-center gap-2 text-xs text-gray-400">
-              <Toggle on={!!item.night} onClick={() => { onUpdate({ night: !item.night }) }} />
+              <Toggle on={!!item.night} onClick={() => { void onUpdate({ night: !item.night }) }} />
               <MoonStar size={12} />
               {t('playlist.nightItem')}
             </label>

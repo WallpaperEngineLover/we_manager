@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
 import { CheckCircle2, TriangleAlert } from 'lucide-react'
 import clsx from 'clsx'
 
@@ -13,8 +13,12 @@ interface ToastItem {
   warning: boolean
 }
 
+export const WARNING = { warning: true, durationMs: 6000 }
+
+export type ShowToast = (message: string, options?: ToastOptions) => void
+
 interface ToastContextValue {
-  showToast: (message: string, options?: ToastOptions) => void
+  showToast: ShowToast
 }
 
 const ToastContext = createContext<ToastContextValue | null>(null)
@@ -36,9 +40,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       setToasts((prev) => prev.filter((t) => t.id !== id))
     }, options.durationMs ?? 2000)
   }, [])
+  // every card uses this context, a toast coming or going must not draw them again
+  const context = useMemo(() => ({ showToast }), [showToast])
 
   return (
-    <ToastContext.Provider value={{ showToast }}>
+    <ToastContext.Provider value={context}>
       {children}
       <div className="pointer-events-none fixed bottom-4 right-4 z-[100] flex flex-col items-end gap-2">
         {toasts.map((t) => (

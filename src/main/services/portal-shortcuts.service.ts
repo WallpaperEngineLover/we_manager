@@ -18,16 +18,25 @@ function menuEntryFiles(env: NodeJS.ProcessEnv): { own: string; others: string[]
   return { own, others: rest.filter((file) => path.resolve(file) !== path.resolve(own)) }
 }
 
+function readOwnEntry(own: string): string | null {
+  try {
+    const text = fs.readFileSync(own, 'utf8')
+    return text.split('\n').includes(OWN_ENTRY) ? text : null
+  } catch {
+    return null
+  }
+}
+
 /** The hidden entry comes first in the search path: once a package brings one of the same name, it would hide that
  * one from the menu */
 export function dropShadowingMenuEntry(env: NodeJS.ProcessEnv = process.env): void {
   if (isFlatpak()) return
   const { own, others } = menuEntryFiles(env)
-  if (!others.some((file) => fs.existsSync(file))) return
+  if (!others.some((file) => fs.existsSync(file)) || readOwnEntry(own) === null) return
   try {
-    if (fs.readFileSync(own, 'utf8').split('\n').includes(OWN_ENTRY)) fs.rmSync(own, { force: true })
-  } catch {
-    // none of ours
+    fs.rmSync(own, { force: true })
+  } catch (err) {
+    console.warn('[Hotkeys] Could not remove the hidden menu entry:', err)
   }
 }
 
@@ -37,11 +46,15 @@ export function ensureMenuEntry(env: NodeJS.ProcessEnv = process.env, appImage =
   dropShadowingMenuEntry(env)
   if (!appImage) return
   const { own, others } = menuEntryFiles(env)
-  if ([own, ...others].some((file) => fs.existsSync(file))) return
-  const entry = ['[Desktop Entry]', 'Type=Application', 'Name=WE Manager', `Exec=${execWord(appImage)} %U`, 'Icon=we-manager', 'NoDisplay=true', OWN_ENTRY, '']
+  const lines = ['[Desktop Entry]', 'Type=Application', 'Name=WE Manager', `Exec=${execWord(appImage)} %U`, 'Icon=we-manager', 'NoDisplay=true', OWN_ENTRY, '']
+  const entry = lines.join('\n')
+  // desktops do not know an entry whose program is gone: ours follows an AppImage that got another name or folder
+  const current = readOwnEntry(own)
+  const foreign = current === null && fs.existsSync(own)
+  if (foreign || current === entry || others.some((file) => fs.existsSync(file))) return
   try {
     fs.mkdirSync(path.dirname(own), { recursive: true })
-    writeFileAtomicSync(own, entry.join('\n'))
+    writeFileAtomicSync(own, entry)
   } catch (err) {
     console.warn('[Hotkeys] Could not write the menu entry the portal needs:', err)
   }
@@ -91,7 +104,6 @@ const KEYSYMS: Record<string, string> = {
 
 const MODIFIERS: Record<string, string> = { Ctrl: 'CTRL', Alt: 'ALT', Shift: 'SHIFT', Super: 'LOGO' }
 
-/** An accelerator in the spelling of the XDG shortcuts specification */
 export function xdgTrigger(combo: string): string {
   const { modifiers, key } = splitCombo(combo)
   const name = KEYSYMS[key] ?? (/^[A-Z]$/.test(key) ? key.toLowerCase() : key)
@@ -115,10 +127,11 @@ function helperArgs(shortcuts: PortalShortcut[], askAgain: boolean): string[] {
   return askAgain ? [portalAppId(), list, '--ask-again'] : [portalAppId(), list]
 }
 
-/** Removes the keys an earlier portal session left with the desktop (KDE keeps grabbing them), once per run */
+/** Removes the keys an earlier portal session left with the desktop (KDE keeps grabbing them), once per run unless
+ * another one ran since */
 let forgotten = false
-export function forgetPortalShortcuts(): void {
-  if (forgotten) return
+export function forgetPortalShortcuts(again = false): void {
+  if (forgotten && !again) return
   forgotten = true
   try {
     const child = spawnHostPython(bundledScript('portal-shortcuts.py'), ['--forget', portalAppId()], { stdio: 'ignore' })

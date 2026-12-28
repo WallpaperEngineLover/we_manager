@@ -2,11 +2,11 @@ import * as fs from 'fs'
 import * as path from 'path'
 import type { WallpaperMeta } from '@shared/types'
 import { resolutionsFromTags } from '@shared/resolutions'
-import { containedPath } from '../utils/contained'
-import { findLocalWallpapers, localIdsByPath } from '../utils/localLibrary'
-import { getExtraLibraryRoots, getWorkshopPath } from '../utils/paths'
+import { findLocalWallpapers, isWorkshopId, localIdsByPath } from '../utils/localLibrary'
+import { getExtraLibraryRoots, getWorkshopPath, isListedLibrary } from '../utils/paths'
 import { forEachLimit } from '../utils/concurrency'
-import { readProjectJson, readProjectJsonSync, type ProjectJson } from '../utils/projectJson'
+import { exists, findIgnoringCase, isDir, isGone, looksUnmounted, samePlace } from '../utils/fsutil'
+import { readProjectJson, type ProjectJson } from '../utils/projectJson'
 import { pruneDurations } from '../utils/videoDurationCache'
 import { isInLockedWorkshop, isWorkshopLocked, removeDirUnlessLocked } from '../utils/workshopLockState'
 import { getSteamIdentity } from './config.service'
@@ -14,12 +14,14 @@ import { backupHoldsEverything, getDirSizeAsync, sizeRepairs } from './library-d
 import { cleanupFolders } from './library-folders'
 import { queueHdrCheck } from './library-backfill'
 import { sameTags, store } from './library-store'
-import { applyWallpaperChanges, recheckDuration } from './library-records'
+import { applyWallpaperChanges, dropThumbnail, recheckDuration } from './library-records'
 import {
   buildIncompleteMeta,
   buildLocalMeta,
   buildMeta,
   deriveRatingFromTags,
+  detailsOfFiles,
+  type ItemDetails,
   safeGetWorkshopDetails,
   stricterRating
 } from './library-meta'
@@ -42,6 +44,8 @@ interface ScanTally {
 interface WorkshopFolder {
   workshopPath: string
   mounted: boolean
+  /** the last item is gone, or this is a mount point without its drive */
+  empty: boolean
   ids: string[]
 }
 
@@ -58,18 +62,18 @@ interface ScanFindings {
 
 type LocalFolders = Awaited<ReturnType<typeof findLocalWallpapers>>['found']
 
-function readWorkshopFolder(): WorkshopFolder {
+async function readWorkshopFolder(): Promise<WorkshopFolder> {
   const workshopPath = getWorkshopPath()
   // unmounted drive must not empty the library
-  const mounted = fs.existsSync(workshopPath)
-  // dot folders are copies moved aside during a repair
-  const ids = mounted
-    ? fs
-        .readdirSync(workshopPath, { withFileTypes: true })
-        .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
-        .map((e) => e.name)
-    : []
-  return { workshopPath, mounted, ids }
+  const mounted = !(await looksUnmounted(workshopPath))
+  const ids: string[] = []
+  if (!mounted) return { workshopPath, mounted, empty: await isDir(workshopPath), ids }
+  for (const e of await fs.promises.readdir(workshopPath, { withFileTypes: true })) {
+    // dot folders are copies moved aside during a repair
+    if (e.name.startsWith('.')) continue
+    if (e.isDirectory() || (e.isSymbolicLink() && (await isDir(path.join(workshopPath, e.name))))) ids.push(e.name)
+  }
+  return { workshopPath, mounted, empty: false, ids }
 }
 
 async function readSubscriptions(): Promise<Subscriptions> {
@@ -95,47 +99,50 @@ async function checkLeftoverBackups(leftovers: Set<string>, workshopPath: string
   for (const id of leftovers) {
     const w = stored[id]
     const dir = path.join(workshopPath, id)
-    if ((w?.source !== 'backup' && w?.source !== 'workshop') || !w.backedUp || !w.backupDir || path.resolve(w.backupDir) === path.resolve(dir)) continue
+    if ((w?.source !== 'backup' && w?.source !== 'workshop') || !w.backedUp || !w.backupDir) continue
+    if (await samePlace(w.backupDir, dir).catch(() => true)) continue
     if (isInLockedWorkshop(dir)) continue
     backupComplete.set(id, await backupHoldsEverything(id, dir, w.backupDir))
   }
   return backupComplete
 }
 
-function backupEntryOf(w: WallpaperMeta): WallpaperMeta | null {
+async function backupEntryOf(w: WallpaperMeta, filesGone: boolean): Promise<WallpaperMeta | null> {
   const backupDir = w.backedUp ? w.backupDir : undefined
-  if (!backupDir || !fs.existsSync(path.join(backupDir, 'project.json'))) return null
-  const preview = containedPath(backupDir, readProjectJsonSync(backupDir)?.preview)
+  if (!backupDir) return null
+  // a backup on an unplugged drive is only not to be seen right now
+  if (!(await exists(path.join(backupDir, 'project.json'))) && !(filesGone && (await looksUnmounted(path.dirname(backupDir))))) return null
+  const preview = await findIgnoringCase(backupDir, (await readProjectJson(backupDir))?.preview)
   return {
     ...w,
     source: 'backup',
     localPath: backupDir,
-    previewLocal: preview && fs.existsSync(preview) ? preview : w.previewLocal,
+    previewLocal: preview ?? w.previewLocal,
     subscribed: false,
     downloading: false,
     downloadFailed: false
   }
 }
 
-function settleUnsubscribed(
+async function settleUnsubscribed(
   wallpapers: WallpaperMap,
   folder: WorkshopFolder,
   onDisk: Set<string>,
   subscriptions: Subscriptions,
   tally: ScanTally
-): void {
+): Promise<void> {
   for (const [id, w] of Object.entries(wallpapers)) {
     if (w.source !== 'workshop' || subscriptions.ids.has(id)) continue
     const missing = folder.mounted && !onDisk.has(id)
-    if (!missing && !subscriptions.known) continue
-    const backup = backupEntryOf(w)
+    if (!missing && !subscriptions.known && !folder.empty) continue
+    const backup = await backupEntryOf(w, missing)
     if (backup) {
       wallpapers[id] = backup
       tally.resynced = true
     } else if (missing) {
       delete wallpapers[id]
       tally.removed++
-    } else if (w.subscribed) {
+    } else if (w.subscribed && subscriptions.known) {
       wallpapers[id] = { ...w, subscribed: false }
       tally.resynced = true
     }
@@ -154,13 +161,13 @@ async function removeBackedUpLeftovers(
   for (const id of leftovers) {
     const w = wallpapers[id]
     const dir = path.join(workshopPath, id)
-    if (w?.source !== 'backup' || !w.backedUp || !w.backupDir || path.resolve(w.backupDir) === path.resolve(dir)) continue
+    if (w?.source !== 'backup' || !w.backedUp || !w.backupDir) continue
     if (!backupComplete.get(id)) continue
     if (isInLockedWorkshop(dir)) continue
     if (subscribedNow === undefined) {
       subscribedNow = await getSubscribedItems().then((ids) => new Set(ids)).catch(() => null)
     }
-    if (!subscribedNow || subscribedNow.has(id)) continue
+    if (!subscribedNow || subscribedNow.has(id) || (await samePlace(w.backupDir, dir).catch(() => true))) continue
     backedUpLeftovers.add(id)
     try {
       if (await removeDirUnlessLocked(dir)) console.log(`[Library] Removed ${dir}, ${id} is unsubscribed and backed up`)
@@ -171,13 +178,12 @@ async function removeBackedUpLeftovers(
   return backedUpLeftovers
 }
 
-function hasCompleteEntry(existing: WallpaperMeta | undefined, localPath: string): boolean {
+function hasCompleteEntry(existing: WallpaperMeta | undefined, localPath: string, previewExists: boolean): boolean {
   return (
     existing?.localPath === localPath &&
     !existing.downloading &&
     !existing.downloadFailed &&
-    existing.previewLocal !== undefined &&
-    fs.existsSync(existing.previewLocal) &&
+    previewExists &&
     existing?.contentRating !== undefined &&
     existing?.fileSize !== undefined
   )
@@ -193,16 +199,22 @@ async function parseWorkshopFolders(
   const found: ScanFindings = { incomplete: [], toRebuild: [], cacheHits: [] }
   const ids = folder.ids.filter((id) => !backedUpLeftovers.has(id) && !(leftovers.has(id) && wallpapers[id]?.source === 'backup'))
   const projects = new Map<string, ProjectJson | null>()
+  const withPreview = new Set<string>()
   await forEachLimit(ids, PROJECT_READS, async (id) => {
-    projects.set(id, await readProjectJson(path.join(folder.workshopPath, id)))
+    const dir = path.join(folder.workshopPath, id)
+    const pj = await readProjectJson(dir)
+    projects.set(id, pj)
+    const preview = wallpapers[id]?.previewLocal
+    // without a picture to find there is none to wait for, and it would be taken in anew every time
+    if (preview === undefined ? !(await findIgnoringCase(dir, pj?.preview)) : await exists(preview)) withPreview.add(id)
   })
 
   for (const id of ids) {
     const localPath = path.join(folder.workshopPath, id)
     const pj = projects.get(id)
     if (!pj) {
-      if (!leftovers.has(id)) found.incomplete.push({ id, localPath })
-    } else if (hasCompleteEntry(wallpapers[id], localPath)) {
+      if (!leftovers.has(id) && isWorkshopId(id)) found.incomplete.push({ id, localPath })
+    } else if (hasCompleteEntry(wallpapers[id], localPath, withPreview.has(id))) {
       found.cacheHits.push(id)
       tally.skipped++
     } else {
@@ -242,10 +254,13 @@ async function findLocalChanges(
   }
   const localFound = found.filter((f) => !claimed.has(f.id))
   const localIds = new Set(localFound.map((f) => f.id))
+  const foundPaths = new Set(found.map((f) => f.localPath))
   for (const [id, w] of Object.entries(wallpapers)) {
     if (w.source !== 'local' || localIds.has(id) || claimed.has(id)) continue
     const root = path.dirname(path.resolve(w.localPath ?? ''))
-    if (roots.includes(root) && !mounted.includes(root)) continue
+    if (roots.includes(root) ? !mounted.includes(root) : isListedLibrary(root)) continue
+    // its project.json is damaged or cannot be read right now
+    if (roots.includes(root) && !foundPaths.has(w.localPath!) && !(await isGone(path.join(w.localPath!, 'project.json')))) continue
     delete wallpapers[id]
     tally.removed++
   }
@@ -265,6 +280,8 @@ async function mergeIncomplete(
 ): Promise<void> {
   for (const { id, localPath } of incomplete) {
     const existing = wallpapers[id]
+    // the copy in the library or the backup plays on until the Workshop one is there
+    if (existing && existing.source !== 'workshop') continue
     const meta = await buildIncompleteMeta(id, localPath, existing, details.get(id))
     if (!existing) {
       wallpapers[id] = meta
@@ -301,9 +318,14 @@ async function mergeRebuilt(
   details: Map<string, WorkshopDetails>,
   tally: ScanTally
 ): Promise<void> {
+  const sizes = new Map<string, number>()
+  const current = new Map<string, ItemDetails | undefined>()
+  await forEachLimit(toRebuild, PROJECT_READS, async ({ id, localPath }) => {
+    sizes.set(id, await getDirSizeAsync(localPath))
+    current.set(id, await detailsOfFiles(id, details.get(id)))
+  })
   for (const { id, localPath, pj } of toRebuild) {
-    const fileSize = await getDirSizeAsync(localPath)
-    wallpapers[id] = buildMeta(id, localPath, pj, fileSize, wallpapers[id], details.get(id))
+    wallpapers[id] = buildMeta(id, localPath, pj, sizes.get(id) ?? 0, wallpapers[id], current.get(id))
     tally.rebuilt.push(id)
     tally.imported++
   }
@@ -315,8 +337,11 @@ async function mergeLocal(
   details: Map<string, WorkshopDetails>,
   tally: ScanTally
 ): Promise<void> {
-  for (const { id, localPath } of localToBuild) {
-    const meta = await buildLocalMeta(id, localPath, wallpapers[id], details.get(id))
+  const built = new Map<string, WallpaperMeta | null>()
+  await forEachLimit(localToBuild, PROJECT_READS, async ({ id, localPath }) => {
+    built.set(id, await buildLocalMeta(id, localPath, wallpapers[id], details.get(id)))
+  })
+  for (const [id, meta] of built) {
     if (!meta) continue
     wallpapers[id] = meta
     tally.imported++
@@ -327,7 +352,7 @@ async function mergeLocal(
 async function rebuiltFromProject(
   id: string,
   current: WallpaperMeta,
-  details: WorkshopDetails | undefined
+  details: ItemDetails | undefined
 ): Promise<WallpaperMeta | null> {
   const localPath = current.localPath
   if (details?.timeUpdated === undefined || current.updatedAt === details.timeUpdated * 1000 || !localPath) return null
@@ -346,7 +371,7 @@ function ratingPatch(current: WallpaperMeta, live: string[] | undefined): Partia
 
 function cachePatch(
   current: WallpaperMeta,
-  details: WorkshopDetails | undefined,
+  details: ItemDetails | undefined,
   inSubscriptions: boolean
 ): Partial<WallpaperMeta> {
   const live = details?.tags
@@ -371,7 +396,9 @@ async function mergeCacheHits(
 ): Promise<void> {
   for (const id of cacheHits) {
     const current = wallpapers[id]
-    const live = details.get(id)
+    const known = details.get(id)
+    const isNewer = known?.timeUpdated !== undefined && current.updatedAt !== known.timeUpdated * 1000
+    const live = isNewer ? await detailsOfFiles(id, known) : known
 
     const rebuilt = await rebuiltFromProject(id, current, live)
     if (rebuilt) {
@@ -425,6 +452,7 @@ function mergeIntoLibrary(start: WallpaperMap, scanned: WallpaperMap): Wallpaper
 
 function finishScan(start: WallpaperMap, scanned: WallpaperMap, tally: ScanTally): void {
   const wallpapers = mergeIntoLibrary(start, scanned)
+  for (const id of Object.keys(start)) if (!wallpapers[id]) dropThumbnail(start[id])
   if (tally.imported > 0 || tally.removed > 0 || tally.resynced) {
     store.set('wallpapers', wallpapers)
   }
@@ -449,7 +477,7 @@ function finishScan(start: WallpaperMap, scanned: WallpaperMap, tally: ScanTally
 }
 
 export async function scanLibrary(): Promise<{ imported: number; skipped: number; removed: number }> {
-  const folder = readWorkshopFolder()
+  const folder = await readWorkshopFolder()
   const subscriptions = await readSubscriptions()
   const leftovers = new Set(
     subscriptions.known
@@ -463,7 +491,7 @@ export async function scanLibrary(): Promise<{ imported: number; skipped: number
   const wallpapers = { ...start }
   const tally: ScanTally = { imported: 0, skipped: 0, removed: 0, resynced: false, rebuilt: [] }
 
-  settleUnsubscribed(wallpapers, folder, onDisk, subscriptions, tally)
+  await settleUnsubscribed(wallpapers, folder, onDisk, subscriptions, tally)
   const backedUpLeftovers = await removeBackedUpLeftovers(wallpapers, leftovers, backupComplete, folder.workshopPath)
 
   const found = await parseWorkshopFolders(wallpapers, folder, leftovers, backedUpLeftovers, tally)
@@ -474,7 +502,7 @@ export async function scanLibrary(): Promise<{ imported: number; skipped: number
     ...found.incomplete.map((i) => i.id),
     ...found.toRebuild.map((r) => r.id),
     ...found.cacheHits,
-    ...localToBuild.map((f) => f.id).filter((id) => /^\d+$/.test(id))
+    ...localToBuild.map((f) => f.id)
   ])
 
   await mergeIncomplete(wallpapers, found.incomplete, details, tally)

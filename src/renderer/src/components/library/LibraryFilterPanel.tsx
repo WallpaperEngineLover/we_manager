@@ -9,7 +9,7 @@ import { CheckItem, FilterPanel, FilterSection, ResolutionFilterSection, TagFilt
 import { ReorderableSections } from '../common/Reorderable'
 import type { MessageKey } from '@shared/i18n'
 import { t, tagLabel } from '../../i18n'
-import { LIBRARY_TYPES, SOURCES, type FlagKey, type FilterControls } from './libraryFilters'
+import { LIBRARY_TYPES, SOURCES, resolutionsPicked, type FlagKey, type FilterControls } from './libraryFilters'
 import type { useLibraryItems } from './useLibraryItems'
 
 interface FlagRow<L> {
@@ -157,6 +157,7 @@ export default function LibraryFilterPanel({ controls, items }: Props) {
           <ResolutionFilterSection
             selected={filterState.resolutions}
             allTags={ALL_RESOLUTION_TAGS}
+            activeCount={resolutionsPicked(filterState).length}
             counts={resolutionCounts}
             onChange={(resolutions) => { setFilter('resolutions', resolutions) }}
           />

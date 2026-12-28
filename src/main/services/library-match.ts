@@ -1,6 +1,7 @@
 import * as path from 'path'
 import type { WallpaperMeta } from '@shared/types'
 import type { IncomingItem } from '@shared/playlistFile'
+import { isWorkshopId } from '../utils/localLibrary'
 
 const WORKSHOP_FILE = /\/431960\/(\d+)\//
 const WE_PROJECT = /\/wallpaper_engine\/projects\/[^/]+\/([^/]+)\//i
@@ -11,7 +12,7 @@ const toUnix = (file: string): string => file.replace(/\\/g, '/').replace(/^z:/i
 
 export function workshopIdOf({ wallpaperId, file }: IncomingItem): string | undefined {
   const id = wallpaperId ?? WORKSHOP_FILE.exec(toUnix(file ?? ''))?.[1]
-  return id && /^\d+$/.test(id) ? id : undefined
+  return id && isWorkshopId(id) ? id : undefined
 }
 
 export function noteUnmatched(item: IncomingItem, report: { missingIds: string[]; unmatched: number }): void {

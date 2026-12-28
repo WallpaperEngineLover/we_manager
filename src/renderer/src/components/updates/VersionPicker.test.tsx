@@ -98,6 +98,16 @@ describe('VersionPicker', () => {
     expect(fake.api.updates.restart).toHaveBeenCalled()
   })
 
+  it('shows how an install goes on and ends when no update is pending', async () => {
+    const { rerender } = renderWithProviders(<VersionPicker target="app" status={status({ appProgress: { stage: 'downloading', percentage: 40, version: 'v1.1.0' } })} />)
+    expect(document.body.textContent).toContain(t('update.downloading', { percent: 40 }))
+    rerender(<VersionPicker target="app" status={status({ appProgress: { stage: 'error', percentage: 0, message: 'not authorized', version: 'v1.1.0' } })} />)
+    expect(document.body.textContent).toContain('not authorized')
+    rerender(<VersionPicker target="app" status={status({ appProgress: { stage: 'ready', percentage: 100, version: 'v1.1.0' } })} />)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: t('update.restart') })) })
+    expect(fake.api.updates.restart).toHaveBeenCalled()
+  })
+
   it('leaves the progress of the pending update to the update notice', () => {
     renderWithProviders(<VersionPicker target="app" status={status({ app: { version: '2.0.0' } as never, appProgress: { stage: 'downloading', percentage: 40, version: '2.0.0' } as never })} />)
     expect(document.body.textContent).not.toContain(t('update.downloading', { percent: 40 }))

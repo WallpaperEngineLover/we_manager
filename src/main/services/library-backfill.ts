@@ -3,13 +3,14 @@ import type { WallpaperMeta } from '@shared/types'
 import { resolutionsFromTags } from '@shared/resolutions'
 import { detectFeatures, type WallpaperFeatures } from '../utils/hdr'
 import { forEachLimit } from '../utils/concurrency'
+import { isWorkshopId } from '../utils/localLibrary'
 import { sendToRenderer } from '../utils/notifyWindow'
 import { isSteamRunning } from './steam.service'
 import { getWorkshopDetails, type WorkshopDetails } from './workshop.service'
 import { sameTags, store } from './library-store'
 
 function isFromWorkshop(w: WallpaperMeta): boolean {
-  return w.source === 'workshop' || (w.source === 'local' && /^\d+$/.test(w.id))
+  return (w.source === 'workshop' || w.source === 'local') && isWorkshopId(w.id)
 }
 
 // bump when resolutionsFromTags() changes

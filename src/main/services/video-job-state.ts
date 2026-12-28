@@ -2,6 +2,7 @@ import type { ChildProcess } from 'child_process'
 import type { BrowserWindow } from 'electron'
 import { IpcChannels } from '@shared/ipc-channels'
 import type { OptimizeProgress, VideoInfo } from '@shared/video-tools'
+import { notifyWindow } from '../utils/notifyWindow'
 
 export interface Job {
   id: string
@@ -51,7 +52,5 @@ export function downloadedFfmpegBusy(): boolean {
 }
 
 export function progressSender(win: BrowserWindow, id: string): (progress: Omit<OptimizeProgress, 'itemId'>) => void {
-  return (progress) => {
-    if (!win.isDestroyed()) win.webContents.send(IpcChannels.EVENT_VIDEO_TOOLS_PROGRESS, { itemId: id, ...progress })
-  }
+  return (progress) => { notifyWindow(win, IpcChannels.EVENT_VIDEO_TOOLS_PROGRESS, { itemId: id, ...progress }) }
 }

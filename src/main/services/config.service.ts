@@ -147,10 +147,6 @@ export function setConfiguredWorkshopPath(p: string): void {
   store.set('workshopPath', p)
 }
 
-export function isWorkshopPathConfigured(): boolean {
-  return store.get('workshopPath') !== null
-}
-
 export function getExtraLibraries(): ExtraLibrary[] {
   return store
     .get('extraLibraryPaths')
@@ -167,10 +163,6 @@ export function getConfiguredBackupPath(): string | null {
 
 export function setConfiguredBackupPath(p: string): void {
   store.set('backupPath', p)
-}
-
-export function isBackupPathConfigured(): boolean {
-  return store.get('backupPath') !== null
 }
 
 export function getAutoUnsubscribeAfterBackup(): boolean {

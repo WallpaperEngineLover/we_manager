@@ -62,6 +62,18 @@ describe('probeFile', () => {
     expect(info).toMatchObject({ fps: 25, bitDepth: 10, size: 4, duration: 0, hasAudio: false, codec: '' })
   })
 
+  it('turns the size of a video stored on its side, and knows no frame rate for a bare time base', async () => {
+    const size = async (rotation: number) => {
+      m.out = JSON.stringify({ streams: [{ codec_type: 'video', width: 1920, height: 1080, avg_frame_rate: '1000/1', r_frame_rate: '1000/1', side_data_list: [{ rotation }] }], format: { size: '1' } })
+      const info = await probe.probeFile('/v.mp4')
+      expect(info.fps).toBe(0)
+      return [info.width, info.height]
+    }
+    expect(await size(-90)).toEqual([1080, 1920])
+    expect(await size(270)).toEqual([1080, 1920])
+    expect(await size(180)).toEqual([1920, 1080])
+  })
+
   it('needs ffprobe, and a video stream in the file', async () => {
     m.ffprobe = null
     await expect(probe.probeFile('/v')).rejects.toThrow('optimize.errNoFfmpeg')

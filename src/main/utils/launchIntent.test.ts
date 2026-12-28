@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { holdLaunchIntent, parseLaunchIntent, takeLaunchIntent } from './launchIntent'
+import { holdLaunchIntent, parseLaunchIntent, pullLaunchIntent, rendererTakesIntents, restartArgs, takeLaunchIntent } from './launchIntent'
 
 describe('parseLaunchIntent', () => {
   it('knows nothing of an ordinary start', () => {
@@ -39,6 +39,15 @@ describe('parseLaunchIntent', () => {
   })
 })
 
+describe('restartArgs', () => {
+  it('leaves out what was only meant for the first start', () => {
+    expect(restartArgs(['--minimized', '--no-sandbox'])).toEqual(['--no-sandbox'])
+    expect(restartArgs(['.', '--apply', '--ozone-platform=x11', '/a'])).toEqual(['.', '--ozone-platform=x11'])
+    expect(restartArgs(['--publish=/a', '--delete-uploads'])).toEqual([])
+    expect(restartArgs(['--browse-assets', 'script'])).toEqual([])
+  })
+})
+
 describe('held launch intent', () => {
   beforeEach(() => { holdLaunchIntent(null) })
 
@@ -47,5 +56,14 @@ describe('held launch intent', () => {
     expect(takeLaunchIntent('editor')).toBeNull()
     expect(takeLaunchIntent('publish')).toEqual({ kind: 'publish', folder: '/x' })
     expect(takeLaunchIntent('publish')).toBeNull()
+  })
+
+  it('keeps one of each kind, and events take over once the renderer asked', () => {
+    holdLaunchIntent({ kind: 'apply', folder: '/a' })
+    holdLaunchIntent({ kind: 'publish', folder: '/p' })
+    expect(rendererTakesIntents()).toBe(false)
+    expect(pullLaunchIntent('publish')).toEqual({ kind: 'publish', folder: '/p' })
+    expect(rendererTakesIntents()).toBe(true)
+    expect(takeLaunchIntent('apply')).toEqual({ kind: 'apply', folder: '/a' })
   })
 })

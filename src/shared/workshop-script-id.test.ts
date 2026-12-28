@@ -28,6 +28,18 @@ describe('withWorkshopId', () => {
     expect(withWorkshopId(stale, '2')).toBe(stale)
   })
 
+  it('does not follow a use strict line inside a function', () => {
+    const inner = "export function update(v) {\n\t'use strict';\n\treturn v;\n}\n"
+    expect(withWorkshopId(inner, '4')).toBe(`${NOTE}export let __workshopId = '4';\n${inner}`)
+  })
+
+  it('looks past comments and blank lines at the start', () => {
+    const head = "/* by * me **/\r\n\r\n// moves it\r\n'use strict';\r\n"
+    const stamped = withWorkshopId(`${head}let a;\r\n`, '4')
+    expect(stamped).toBe(`${head}${NOTE}export let __workshopId = '4';\nlet a;\r\n`)
+    expect(withWorkshopId(stamped, '4')).toBe(stamped)
+  })
+
   it('keeps carriage returns of a Windows script and stamps only the first use strict line', () => {
     expect(withWorkshopId("'use strict';\r\nx\r\n'use strict';\r\n", '5')).toBe(
       `'use strict';\r\n${NOTE}export let __workshopId = '5';\nx\r\n'use strict';\r\n`

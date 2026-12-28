@@ -15,6 +15,10 @@ const h = vi.hoisted(() => ({
   splitRunning: [] as string[],
   plainRunning: [] as string[],
   ownVolume: [] as string[],
+  ownFps: [] as string[],
+  web: [] as string[],
+  alignment: undefined as unknown,
+  slots: [] as unknown[],
   pushed: [] as unknown[],
   clearOnFail: () => {}
 }))
@@ -36,9 +40,11 @@ vi.mock('./dependency.service', () => ({ ensureDependencyInstalled: async () => 
 const stubWallpaper = (id: string) => ({
   id,
   title: id,
-  type: 'scene',
+  type: h.web.includes(id) ? 'web' : 'scene',
   localPath: path.join(h.dir, id),
-  volumeOverride: h.ownVolume.includes(id) ? 40 : undefined
+  volumeOverride: h.ownVolume.includes(id) ? 40 : undefined,
+  fpsOverride: h.ownFps.includes(id) ? 24 : undefined,
+  alignment: h.alignment
 })
 vi.mock('./library.service', () => ({ getWallpaper: stubWallpaper, getAllWallpapers: () => [] }))
 vi.mock('./library-store', () => ({ getWallpaper: stubWallpaper }))
@@ -49,8 +55,9 @@ vi.mock('./config.service', () => ({
   getGlobalEngineFlags: () => ({}),
   getSplitScreens: () => ({ 'DP-1': { layout: 'aspect', slots: [{ wallpaperId: 'w1' }, { wallpaperId: 'w2' }] } })
 }))
-const applyWallpaperMeta = vi.fn<(wallpaper: { id: string }, options: unknown) => Promise<string>>(async () => '')
-vi.mock('./wallpaper.service', () => ({ applyWallpaperMeta, defaultVolumeArg: () => undefined, isAnimatedWallpaper: () => true, usesEngine: () => h.engine }))
+const applyWallpaperMeta = vi.fn<(wallpaper: { id: string }, options: unknown) => Promise<string | null>>(async () => '')
+const liveFpsOf = vi.fn<(wallpaper: { type: string }) => Promise<number | null>>(async ({ type }) => (type === 'web' ? null : 144))
+vi.mock('./wallpaper.service', () => ({ applyWallpaperMeta, liveFpsOf, defaultVolumeArg: () => undefined, isAnimatedWallpaper: () => true, usesEngine: () => h.engine }))
 vi.mock('./lwe-args', () => ({
   ALL_SCREENS: '*',
   getActiveScreens: () => h.screens,
@@ -75,8 +82,9 @@ vi.mock('./lwe-hotswap', () => ({
   liveEngineFlagOptions: () => ({})
 }))
 vi.mock('./lwe-launch', () => ({
-  launchLweAsync: async () => {
+  launchLweAsync: async (_path: string, options: { split?: { slots: unknown[] } }) => {
     h.launched++
+    h.slots = options.split?.slots ?? []
     if (h.launches.shift() === 'fail') {
       h.clearOnFail()
       throw new Error('linux-wallpaperengine failed')
@@ -89,6 +97,7 @@ const display = await import('./display.service')
 const restoring = await import('./display-restore')
 const state = await import('./wallpaper-state.service')
 const { hooks } = await import('./display-state')
+const { isScreenClaimed } = await import('./display-claims')
 
 beforeAll(() => {
   h.dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-restore-'))
@@ -119,6 +128,9 @@ beforeEach(() => {
   h.splitRunning = []
   h.plainRunning = []
   h.ownVolume = []
+  h.ownFps = []
+  h.web = []
+  h.alignment = undefined
   h.pushed = []
   applyWallpaperMeta.mockClear()
   state.clearAssignment()
@@ -184,6 +196,29 @@ describe('a launch that a newer one overtook', () => {
 
     expect(state.getAssignments()['DP-1']).toBe('w3')
     expect(state.isSplitActive('DP-1')).toBe(false)
+  })
+
+  it('is told so before it launches, and is not recorded', async () => {
+    let worked: () => void = () => {}
+    const launched: string[] = []
+    applyWallpaperMeta.mockImplementationOnce(async (wallpaper, options) => {
+      await new Promise<void>((resolve) => { worked = resolve })
+      if ((options as { overtaken: () => boolean }).overtaken()) return null
+      launched.push(wallpaper.id)
+      return ''
+    })
+    const slow = display.showWallpaper(wallpaperW(2), 'DP-1')
+    let finish: (value: string) => void = () => {}
+    applyWallpaperMeta.mockImplementationOnce(() => new Promise<string>((resolve) => { finish = resolve }))
+    const newer = display.showWallpaper(wallpaperW(3), 'DP-1')
+    worked()
+    await expect(slow).resolves.toBe(false)
+    expect(launched).toEqual([])
+    expect(state.getAssignments()['DP-1']).toBe('w1')
+
+    finish('')
+    await newer
+    expect(state.getAssignments()['DP-1']).toBe('w3')
   })
 
   it('still assigns when the newer caller was a stop', async () => {
@@ -257,13 +292,16 @@ describe('a split somebody asked for, overtaken during its prompts', () => {
   })
 })
 
-describe('isShownOn', () => {
-  it('is true only for the screens of the call', async () => {
+describe('what showWallpaper reports', () => {
+  it('releases the screens of the call first and says whether the wallpaper is on them', async () => {
     h.screens = ['DP-1', 'DP-2']
-    state.setAssignment('DP-1', 'w3')
+    const released: string[][] = []
+    await expect(display.showWallpaper(wallpaperW(3), 'DP-2', { beforeLaunch: (screens) => { released.push(screens) } })).resolves.toBe(true)
+    expect(released).toEqual([['DP-2']])
+    expect(state.getAssignments()).toMatchObject({ 'DP-1': 'w1', 'DP-2': 'w3' })
 
-    expect(display.isShownOn('w3', 'DP-1')).toBe(true)
-    expect(display.isShownOn('w3', 'DP-2')).toBe(false)
+    h.live = []
+    await expect(display.showWallpaper(wallpaperW(2), 'DP-1')).resolves.toBe(false)
   })
 })
 
@@ -298,6 +336,18 @@ describe('a launch on its way', () => {
       ['w3', 'DP-2']
     ])
     expect(state.getAssignments()['DP-2']).toBe('w3')
+  })
+
+  it('counts for the screens it has still ahead too, until it is done', async () => {
+    h.screens = ['DP-1', 'DP-2']
+    let finish: (value: string) => void = () => {}
+    applyWallpaperMeta.mockImplementationOnce(() => new Promise<string>((resolve) => { finish = resolve }))
+    const all = display.showWallpaper(wallpaperW(3), '*')
+    expect(['DP-1', 'DP-2', 'DP-3'].map(isScreenClaimed)).toEqual([true, true, false])
+
+    finish('')
+    await all
+    expect(['DP-1', 'DP-2'].map(isScreenClaimed)).toEqual([false, false])
   })
 
   it('lets an older call reach a later screen when the newer call aborted on an earlier one', async () => {
@@ -522,6 +572,44 @@ describe('quitting', () => {
 
     expect(h.launched).toBe(0)
     expect(applyWallpaperMeta).not.toHaveBeenCalled()
+  })
+})
+
+it('hands the alignment of each wallpaper to its slot', async () => {
+  h.alignment = { position: 50, x: 0, y: 50, zoom: 150 }
+  await display.showSplitScreen('DP-1')
+  expect(h.slots).toEqual([expect.objectContaining({ alignment: h.alignment }), expect.objectContaining({ alignment: h.alignment })])
+})
+
+describe('a changed default FPS limit', () => {
+  it('reaches running engines, but no wallpaper with a limit of its own and none that needs a new start for it', async () => {
+    h.screens = ['DP-1', 'DP-2', 'DP-3', 'DP-4']
+    state.setAssignment('DP-2', 'w2')
+    state.setAssignment('DP-3', 'w3')
+    state.setAssignment('DP-4', 'w4')
+    h.ownFps = ['w1', 'w3']
+    h.web = ['w4']
+    h.splitRunning = ['DP-1']
+
+    await display.pushToEngines({ fps: true })
+
+    expect(h.pushed).toEqual([
+      { options: { fps: 144 }, target: { screens: ['DP-1'] } },
+      { options: { fps: 144 }, target: { screens: ['DP-2'] } }
+    ])
+    expect(applyWallpaperMeta).not.toHaveBeenCalled()
+    expect(h.launched).toBe(0)
+  })
+
+  it('is not taken back by an earlier push that was still looking up the rate of a video', async () => {
+    h.screens = ['DP-1']
+    let lookedUp: (fps: number) => void = () => {}
+    liveFpsOf.mockImplementationOnce(() => new Promise((resolve) => { lookedUp = resolve }))
+    const older = display.pushToEngines({ fps: true })
+    await display.pushToEngines({ fps: true })
+    lookedUp(24)
+    await older
+    expect(h.pushed.map((push) => (push as { options: unknown }).options)).toEqual([{ fps: 144 }])
   })
 })
 

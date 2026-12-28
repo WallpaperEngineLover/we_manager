@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Music2 } from 'lucide-react'
 import { useKeyedCommits } from '../../../hooks/useKeyedCommits'
+import { useConfig } from '../../../hooks/queries'
 import { useFileQuery } from '../../../hooks/useWallpaperStamp'
 import { t } from '../../../i18n'
 import { LiveBadge, SectionHeader } from './SidebarSection'
@@ -20,6 +21,7 @@ export default function AudioReactivitySection({ id, meta, localPath, stamp, lwe
     if (existing) existing.properties.push(p.property)
     else audioObjects.push({ objectId: p.objectId, objectName: p.objectName, properties: [p.property] })
   }
+  const defaultSensitivity = useConfig()?.defaultAudioSensitivity ?? 1
   const audioSensitivity = meta?.audioSensitivity ?? {}
 
   const audioCommits = useKeyedCommits<number>(id, audioSensitivity, (next) =>
@@ -34,7 +36,7 @@ export default function AudioReactivitySection({ id, meta, localPath, stamp, lwe
         icon={Music2}
         title={t('detail.audioReactivity')}
         busy={audioObjectsLoading}
-        badge={live && <LiveBadge label={t('image.live')} />}
+        badge={live && <LiveBadge />}
         open={audioOpen}
         onToggle={() => { setAudioOpen((v) => !v) }}
       />
@@ -48,7 +50,7 @@ export default function AudioReactivitySection({ id, meta, localPath, stamp, lwe
               min={0}
               max={200}
               step={5}
-              value={Math.round((audioCommits.values[obj.objectId] ?? 1) * 100)}
+              value={Math.round((audioCommits.values[obj.objectId] ?? defaultSensitivity) * 100)}
               text={(percent) => (percent === 0 ? t('detail.locked') : `${percent}%`)}
               onCommit={(percent) => { audioCommits.commit(obj.objectId, percent / 100) }}
             />

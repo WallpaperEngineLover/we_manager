@@ -30,7 +30,7 @@ describe('background optimize', () => {
 
   it('shows the error of a failed job', async () => {
     const view = renderHook(() => mod.useBackgroundOptimize())
-    await act(async () => { mod.detachOptimize('7', Promise.reject(new Error('boom'))); await Promise.resolve() })
+    await act(async () => { mod.detachOptimize('7', Promise.reject(new Error("Error invoking remote method 'video:start': Error: boom"))); await Promise.resolve() })
     await vi.waitFor(() => { expect(view.result.current.error).toBe('boom') })
     expect(view.result.current.phase).toBeNull()
     act(() => { mod.dismissBackgroundError() })

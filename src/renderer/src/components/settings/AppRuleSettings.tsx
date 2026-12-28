@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AppWindow, Music } from 'lucide-react'
 import type { AppRule, AppRuleCondition } from '@shared/types'
 import { parseProcessNames } from '@shared/appRules'
-import { RuleDraftArea, RuleRow, reportActionProblem } from './RuleParts'
+import { RuleDraftArea, RuleRow, enabledNow, reportActionProblem } from './RuleParts'
 import { inputClass } from '../common/inputClass'
 import { useToast } from '../common/Toast'
 import ToggleRow from '../common/ToggleRow'
@@ -67,6 +67,7 @@ export default function AppRuleSettings() {
     if (reportActionProblem(draft.action, showToast)) return
     await window.electronAPI.appRules.save({
       ...draft,
+      enabled: enabledNow(rules, draft),
       condition,
       name: draft.name.trim() || describeCondition(condition)
     })
@@ -81,6 +82,7 @@ export default function AppRuleSettings() {
 
   async function remove(id: string) {
     await window.electronAPI.appRules.delete(id)
+    setDraft((d) => (d?.id === id ? null : d))
     refresh()
   }
 

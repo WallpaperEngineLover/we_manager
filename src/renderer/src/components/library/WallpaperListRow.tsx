@@ -1,7 +1,8 @@
-import { Loader2, Download, Archive, RotateCw, WifiOff } from 'lucide-react'
+import { Download, Archive, WifiOff } from 'lucide-react'
 import CompatBadge from '../common/CompatBadge'
 import { CardPreview, PlayButton } from '../common/GridCard'
 import { hasBackup, hasDamagedFiles, verifyProblemLabel } from '../../utils/wallpaper'
+import { RedownloadButton } from './CardActionButtons'
 import { t, tagLabel } from '../../i18n'
 import type { CardViewProps } from './cardViewProps'
 
@@ -14,7 +15,7 @@ export default function WallpaperListRow({
   actionButtons,
   playBlocked
 }: CardViewProps) {
-  const { error, downloadPercentage, isRedownloading, handleRedownload, isApplying, handleApply } = card
+  const { error, downloadPercentage, isApplying, handleApply } = card
 
   const issue = wallpaper.downloadFailed || hasDamagedFiles(wallpaper)
   return (
@@ -49,15 +50,11 @@ export default function WallpaperListRow({
           </span>
         )}
         {issue && (
-          <button
-            onClick={(e) => void handleRedownload(e)}
-            disabled={isRedownloading}
+          <RedownloadButton
+            wallpaper={wallpaper}
+            card={card}
             title={wallpaper.downloadFailed ? t('subscribe.downloadFailed') : verifyProblemLabel(wallpaper.verifyProblem!)}
-            className="flex items-center gap-1 rounded bg-accent-600/80 px-2 py-1 text-xs text-white transition-colors hover:bg-accent-600 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {isRedownloading ? <Loader2 size={11} className="animate-spin" /> : <RotateCw size={11} />}
-            {wallpaper.downloadFailed ? t('subscribe.redownload') : t('verify.repair')}
-          </button>
+          />
         )}
         {featureBadges}
         {backupProgress == null && hasBackup(wallpaper) && <Archive size={12} className="text-accent-300" />}

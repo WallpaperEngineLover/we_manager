@@ -49,11 +49,14 @@ export function dueTimeRules(rules: ScheduleRule[], from: Date, to: Date): Sched
   }
   fired.sort((a, b) => a.at - b.at)
 
+  // a profile has screens of its own: only a later rule for all screens makes up for it, and it for no other rule
+  const slotOf = (rule: ScheduleRule): string => (rule.action.type === 'profile' ? `profile ${rule.id}` : rule.screen)
   const latest = new Map<string, ScheduleRule>()
   for (const { rule } of fired) {
-    if (rule.screen === '*') latest.clear()
-    else latest.delete(rule.screen)
-    latest.set(rule.screen, rule)
+    const slot = slotOf(rule)
+    if (slot === '*') latest.clear()
+    else latest.delete(slot)
+    latest.set(slot, rule)
   }
   return [...latest.values()]
 }

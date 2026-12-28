@@ -1,4 +1,4 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
+import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react'
 import { readStored, writeStored } from '../utils/storage'
 
 const sessionValues = new Map<string, unknown>()
@@ -26,13 +26,20 @@ export function usePersistentState<T>(
 }
 
 export function useSessionState<T>(key: string, initial: T): [T, Dispatch<SetStateAction<T>>] {
-  const [value, setValue] = useState<T>(() => (sessionValues.has(key) ? (sessionValues.get(key) as T) : initial))
+  const load = () => ({ key, value: sessionValues.has(key) ? (sessionValues.get(key) as T) : initial })
+  const [held, setHeld] = useState(load)
+  const current = held.key === key ? held : load()
+  if (current !== held) setHeld(current)
 
   useEffect(() => {
-    sessionValues.set(key, value)
-  }, [key, value])
+    sessionValues.set(current.key, current.value)
+  }, [current])
 
-  return [value, setValue]
+  const setValue = useCallback((next: SetStateAction<T>) => {
+    setHeld((prev) => ({ ...prev, value: typeof next === 'function' ? (next as (value: T) => T)(prev.value) : next }))
+  }, [])
+
+  return [current.value, setValue]
 }
 
 export const PAGE_SIZES = [50, 100, 200]

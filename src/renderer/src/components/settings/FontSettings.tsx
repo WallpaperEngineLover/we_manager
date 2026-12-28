@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronUp, Type, X } from 'lucide-react'
+import { ipcMessage } from '@shared/ipcError'
 import { useFontAdd } from '../../hooks/useFontAdd'
+import { ToolbarButton } from '../common/GridControls'
 import { t } from '../../i18n'
 import { SectionTitle } from './SettingsCard'
 
@@ -17,8 +19,12 @@ export default function FontSettings() {
   const { status, setStatus, add, refresh } = useFontAdd((count) => t('fonts.added', { count }))
 
   async function handleRemove(name: string) {
-    await window.electronAPI.fonts.remove(name)
-    setStatus(null)
+    try {
+      await window.electronAPI.fonts.remove(name)
+      setStatus(null)
+    } catch (err) {
+      setStatus(ipcMessage(err))
+    }
     await refresh()
   }
 
@@ -55,13 +61,9 @@ export default function FontSettings() {
           {expanded ? t('fonts.showLess') : t('fonts.more', { count: hidden })}
         </button>
       )}
-      <button
-        onClick={() => void add()}
-        className="mt-3 flex items-center gap-2 rounded-lg bg-fg/5 px-3 py-2 text-sm text-gray-300 hover:bg-fg/10"
-      >
-        <Type size={16} />
+      <ToolbarButton onClick={() => void add()} icon={<Type size={16} />} className="mt-3">
         {t('fonts.add')}
-      </button>
+      </ToolbarButton>
       {status && <p className="mt-2 text-xs text-gray-500">{status}</p>}
     </div>
   )

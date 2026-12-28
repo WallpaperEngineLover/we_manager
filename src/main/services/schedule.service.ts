@@ -34,8 +34,17 @@ export function getScheduleRules(): ScheduleRule[] {
   return store.get('rules')
 }
 
+const hasTimeRules = (): boolean => store.get('rules').some((r) => r.enabled && r.trigger.type === 'time')
+
+// without a time rule nothing reads it, and each write is a disk write every half minute
+function noteTick(now: number): void {
+  if (hasTimeRules()) store.set('lastTick', now)
+}
+
 export function saveScheduleRule(rule: Omit<ScheduleRule, 'id'> & { id?: string }): ScheduleRule {
   const saved: ScheduleRule = { ...rule, id: rule.id ?? randomUUID() }
+  // the first time rule must not catch up on the time before it
+  if (!hasTimeRules()) store.set('lastTick', Date.now())
   store.set('rules', upsertById(store.get('rules'), saved))
   return saved
 }
@@ -67,7 +76,7 @@ function dueRules(now: number): ScheduleRule[] {
 function tick(): void {
   const now = Date.now()
   const due = dueRules(now)
-  store.set('lastTick', now)
+  noteTick(now)
   void runAll(due)
   void followTheme()
 }
@@ -94,7 +103,7 @@ function checkTheme(): void {
 
 export function takeCatchUp(now = Date.now()): ScheduleRule[] {
   const due = dueRules(now)
-  store.set('lastTick', now)
+  noteTick(now)
   return due
 }
 

@@ -83,9 +83,20 @@ export async function frameColor(
 
 let scratchSweep: Promise<void> | null = null
 
+export async function changedWithin(file: string, ms: number): Promise<boolean> {
+  const stat = await fs.promises.stat(file).catch(() => null)
+  return !!stat && Date.now() - stat.mtimeMs < ms
+}
+
+// another process of the headless tool can be using the folder right now
+const SCRATCH_AGE_MS = 60 * 60 * 1000
+
 async function sweepScratch(dir: string): Promise<void> {
-  const stale = await fs.promises.readdir(dir).catch(() => [])
-  await Promise.all(stale.map((name) => fs.promises.rm(path.join(dir, name), { recursive: true, force: true }).catch(() => undefined)))
+  const names = await fs.promises.readdir(dir).catch(() => [])
+  await Promise.all(names.map(async (name) => {
+    const file = path.join(dir, name)
+    if (!(await changedWithin(file, SCRATCH_AGE_MS))) await fs.promises.rm(file, { recursive: true, force: true }).catch(() => undefined)
+  }))
 }
 
 /**

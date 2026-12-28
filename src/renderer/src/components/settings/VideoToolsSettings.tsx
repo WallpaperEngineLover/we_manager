@@ -1,39 +1,44 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { Download, Loader2, Trash2 } from 'lucide-react'
+import { ipcMessage } from '@shared/ipcError'
 import { ENCODER_LABELS, type OptimizeProgress, type VideoToolsStatus } from '@shared/video-tools'
 import SettingsCard from './SettingsCard'
 import { ProgressBar } from '../common/GridCard'
-import { useBusy } from '../../hooks/useBusy'
+import { createStore } from '../../hooks/externalStore'
 import { t } from '../../i18n'
 
-export default function VideoToolsSettings() {
-  const [status, setStatus] = useState<VideoToolsStatus | null>(null)
-  const [busy, runBusy] = useBusy()
-  const [progress, setProgress] = useState<OptimizeProgress | null>(null)
-  const [error, setError] = useState('')
+// a download goes on while another page is open
+const store = createStore<{ status: VideoToolsStatus | null; busy: boolean; progress: OptimizeProgress | null; error: string }>({
+  status: null, busy: false, progress: null, error: ''
+})
 
-  function refresh() {
-    void window.electronAPI.videoTools.status().then(setStatus).catch(console.error)
+function refresh() {
+  window.electronAPI.videoTools.status().then((status) => { store.update({ status }) }).catch(console.error)
+}
+
+async function act(action: () => Promise<unknown>) {
+  store.update({ busy: true, progress: null, error: '' })
+  try {
+    await action()
+  } catch (err) {
+    store.update({ error: ipcMessage(err) })
+  } finally {
+    store.update({ busy: false })
+    refresh()
   }
+}
+
+export default function VideoToolsSettings() {
+  const { status, busy, progress, error } = store.use()
 
   useEffect(() => {
-    void window.electronAPI.videoTools.status().then(setStatus).catch(console.error)
-    return window.electronAPI.on.videoToolsProgress((p) => { if (p.itemId === 'ffmpeg') setProgress(p) })
+    refresh()
+    const off = window.electronAPI.on.videoToolsProgress((p) => { if (p.itemId === 'ffmpeg') store.update({ progress: p }) })
+    return () => {
+      off()
+      if (!store.get().busy) store.update({ error: '' })
+    }
   }, [])
-
-  async function act(action: () => Promise<unknown>) {
-    setError('')
-    setProgress(null)
-    await runBusy(async () => {
-      try {
-        await action()
-      } catch (err) {
-        setError((err as Error).message)
-      } finally {
-        refresh()
-      }
-    })
-  }
 
   return (
     <SettingsCard title={t('optimize.settingsTitle')} hint={t('optimize.settingsHint')}>

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import type { EngineFlags } from './types'
 import {
+  BUILT_IN_PRESETS,
   engineFlagArgs,
   filterSupportedArgs,
   hasEngineFlags,
@@ -173,6 +175,23 @@ describe("Wallpaper Engine's own transitions", () => {
     expect(withSupportedTransition({ transition: 'we-random' }, false).transition).toBe('fade')
     expect(withSupportedTransition({ transition: 'zoom' }, false).transition).toBe('zoom')
     expect(withSupportedTransition({}, false)).toEqual({})
+  })
+})
+
+describe('built-in presets', () => {
+  const args = (...ids: string[]) =>
+    engineFlagArgs(Object.assign({}, ...ids.map((id) => BUILT_IN_PRESETS.find((preset) => preset.id === id)!.flags)) as EngineFlags)
+
+  it('undo what another one turned on', () => {
+    expect(args('builtin-quality', 'builtin-battery')).toEqual(args('builtin-battery'))
+    expect(args('builtin-quality', 'builtin-steam-deck').join(' ')).not.toMatch(/ultra|pcss|msaa/)
+    expect(args('builtin-steam-deck', 'builtin-quality').join(' ')).not.toMatch(/idle|battery/)
+  })
+
+  it('leave no pause on after "Never pause"', () => {
+    const paused = { pauseOnFocus: true, pauseOnMaximized: true, batteryFps: 'pause', idlePause: '5' } as const
+    const { flags } = BUILT_IN_PRESETS.find((preset) => preset.id === 'builtin-always-on')!
+    expect(engineFlagArgs({ ...paused, ...flags })).toEqual(['--no-fullscreen-pause'])
   })
 })
 

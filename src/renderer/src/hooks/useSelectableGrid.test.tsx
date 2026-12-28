@@ -13,12 +13,13 @@ function Grid({ onOpen }: { onOpen?: (id: string) => void }) {
         {IDS.map((id) => (
           <div key={id} data-card={id} data-testid={id} onClick={(e) => { grid.handleCardSelect(id, e) }} />
         ))}
+        <button>next page</button>
       </div>
       <output data-testid="selected">{[...grid.selectedIds].sort().join(',')}</output>
       <button onClick={() => { grid.clearSelection() }}>clear</button>
       <button onClick={() => { screen.getByTestId('menu').textContent = grid.selectForContextMenu('c').join(',') }}>menu</button>
       <output data-testid="menu" />
-      <output data-testid="marquee">{grid.marqueeRect ? 'drawing' : ''}</output>
+      <output data-testid="marquee">{grid.marquee.use().drawn ? 'drawing' : ''}</output>
     </div>
   )
 }
@@ -60,6 +61,28 @@ describe('useSelectableGrid', () => {
     fireEvent.keyDown(window, { key: 'a', ctrlKey: true })
     expect(selected()).toBe('')
     input.remove()
+  })
+
+  it('leaves the keys to an open dialog', () => {
+    render(<><Grid /><div role="dialog" /></>)
+    fireEvent.click(screen.getByTestId('b'))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.keyDown(window, { key: 'a', ctrlKey: true })
+    expect(selected()).toBe('b')
+  })
+
+  it('keeps the selection when a button in the grid or its scrollbar is pressed', () => {
+    render(<Grid />)
+    fireEvent.click(screen.getByTestId('b'))
+    fireEvent.mouseDown(screen.getByText('next page'), { button: 0 })
+    expect(selected()).toBe('b')
+    const grid = screen.getByTestId('grid')
+    Object.defineProperties(grid, { offsetWidth: { value: 400 }, clientWidth: { value: 392 } })
+    grid.getBoundingClientRect = () => new DOMRect(0, 0, 400, 100)
+    fireEvent.mouseDown(grid, { button: 0, clientX: 395 })
+    expect(selected()).toBe('b')
+    fireEvent.mouseDown(grid, { button: 0, clientX: 300 })
+    expect(selected()).toBe('')
   })
 
   it('keeps the selection for a right click inside it and replaces it outside', () => {

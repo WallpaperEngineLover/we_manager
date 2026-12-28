@@ -36,6 +36,21 @@ export function NewFolderInput({ tree, depth }: { tree: FolderTree; depth: numbe
   )
 }
 
+export function RenameFolderInput({ tree, id, className }: { tree: FolderTree; id: string; className: string }) {
+  const { renameValue, setRenameValue, handleRename, setRenamingId } = tree
+
+  return (
+    <InlineNameInput
+      value={renameValue}
+      onChange={setRenameValue}
+      onCommit={() => void handleRename(id)}
+      onCancel={() => { setRenamingId(null) }}
+      stopClick
+      className={className}
+    />
+  )
+}
+
 interface Props {
   tree: FolderTree
   folderCounts: Map<string, number>
@@ -50,9 +65,6 @@ export default function FolderPanel({ tree, folderCounts, unsortedCount, onDrop:
     activeFolder,
     openFolders,
     renamingId,
-    setRenamingId,
-    renameValue,
-    setRenameValue,
     creatingIn,
     importStatus,
     startCreatingFolder,
@@ -61,7 +73,6 @@ export default function FolderPanel({ tree, folderCounts, unsortedCount, onDrop:
     importing,
     handleImportWEConfig,
     handleCleanupFolders,
-    handleRename,
     openFolderMenu,
     openBlankMenu
   } = tree
@@ -99,14 +110,7 @@ export default function FolderPanel({ tree, folderCounts, unsortedCount, onDrop:
             )}
             {activeFolder === folder.id ? <FolderOpen size={14} className="shrink-0" /> : <Folder size={14} className="shrink-0" />}
             {renamingId === folder.id ? (
-              <InlineNameInput
-                value={renameValue}
-                onChange={setRenameValue}
-                onCommit={() => void handleRename(folder.id)}
-                onCancel={() => { setRenamingId(null) }}
-                stopClick
-                className="min-w-0 flex-1 bg-transparent text-xs text-gray-200 outline-none"
-              />
+              <RenameFolderInput tree={tree} id={folder.id} className="min-w-0 flex-1 bg-transparent text-xs text-gray-200 outline-none" />
             ) : (
               <span className="flex-1 truncate text-left">{folder.title}</span>
             )}

@@ -25,7 +25,7 @@ export interface PublishForm {
   genres: string
   rating: string
   resolution: string
-  visibility: PublishVisibility
+  visibility: PublishVisibility | ''
   changeNote: string
 }
 
@@ -80,10 +80,12 @@ export function ProblemList({ problems }: { problems: PublishProblem[] }) {
 export function PublishFields({
   form,
   isAsset,
+  canKeepVisibility,
   onChange
 }: {
   form: PublishForm
   isAsset: boolean
+  canKeepVisibility: boolean
   onChange: (patch: Partial<PublishForm>) => void
 }) {
   return (
@@ -108,7 +110,8 @@ export function PublishFields({
       </div>
       <div className="grid grid-cols-2 gap-3">
         <Field label={t('publish.visibility')}>
-          <Select value={form.visibility} onChange={(visibility) => { onChange({ visibility: visibility as PublishVisibility }) }}>
+          <Select value={form.visibility} onChange={(visibility) => { onChange({ visibility: visibility as PublishForm['visibility'] }) }}>
+            {canKeepVisibility && <option value="">{t('publish.vKeep')}</option>}
             <Options options={VISIBILITIES} text={t} />
           </Select>
         </Field>

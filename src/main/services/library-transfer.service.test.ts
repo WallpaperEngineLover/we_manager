@@ -3,6 +3,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import type { WallpaperMeta } from '@shared/types'
+import { fakeMounts } from '../test-utils/fakeMounts'
 
 let roots: string[] = []
 let onScreen: string[] = []
@@ -21,6 +22,7 @@ vi.mock('./display.service', () => ({
 vi.mock('./steam.service', () => ({ unsubscribeFromItem: (id: bigint) => unsubscribe(id) }))
 vi.mock('./library.service', () => ({
   getWallpaper: (id: string) => wallpapers.get(id) ?? null,
+  getAllWallpapers: () => [...wallpapers.values()],
   updateWallpaper: (id: string, patch: Partial<WallpaperMeta>) =>
     wallpapers.set(id, { ...wallpapers.get(id)!, ...patch }),
   dropWallpaper: (id: string) => wallpapers.delete(id),
@@ -29,6 +31,7 @@ vi.mock('./library.service', () => ({
   normalizeRating: () => 'everyone'
 }))
 
+const { state: videoState } = await import('./video-job-state')
 const { deleteLocalWallpapers, transferWallpapers } = await import('./library-transfer.service')
 const { setLockedRoot } = await import('../utils/workshopLockState')
 
@@ -72,6 +75,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   setLockedRoot(null)
   fs.rmSync(tmp, { recursive: true, force: true })
 })
@@ -193,6 +197,75 @@ describe('transferWallpapers', () => {
     expect(await transferWallpapers(['777'], target, 'move', win)).toMatchObject({ done: 1, failed: [] })
     expect(fs.existsSync(src)).toBe(false)
     expect(wallpapers.get('777')!.localPath).toBe(path.join(target, '777'))
+  })
+
+  it('never takes another path to the same folder for a second copy', async () => {
+    const real = path.join(tmp, 'steam')
+    addWallpaper('111', path.join(real, '111'), 'workshop')
+    const alias = path.join(tmp, 'alias')
+    fs.symlinkSync(real, alias)
+    roots = [alias]
+    expect(await transferWallpapers(['111'], alias, 'move', win)).toEqual({ done: 0, alreadyThere: 1, failed: [] })
+    expect(unsubscribe).not.toHaveBeenCalled()
+    expect(fs.existsSync(path.join(real, '111', 'project.json'))).toBe(true)
+  })
+
+  it('takes the base of a preset along and does not take one away from its presets', async () => {
+    const ssd = path.join(tmp, 'ssd')
+    addWallpaper('100', path.join(ssd, '100'), 'local')
+    fs.writeFileSync(path.join(ssd, '100', 'project.json'), '{"file":"preview.jpg"}')
+    addWallpaper('200', path.join(ssd, '200'), 'local')
+    fs.writeFileSync(path.join(ssd, '200', 'project.json'), '{"dependency":"100"}')
+
+    expect((await transferWallpapers(['100'], target, 'move', win)).failed.map((f) => f.reason)).toEqual(['transfer.neededByPreset'])
+    expect(await transferWallpapers(['200'], target, 'move', win)).toMatchObject({ done: 1, failed: [] })
+    expect(fs.existsSync(path.join(target, '100', 'preview.jpg'))).toBe(true)
+    expect(fs.existsSync(path.join(ssd, '100'))).toBe(true)
+    expect(await transferWallpapers(['100'], target, 'move', win)).toMatchObject({ done: 1, failed: [] })
+  })
+
+  it('leaves a wallpaper with a link or an optimized video waiting for an answer where it is', async () => {
+    const src = path.join(tmp, 'ssd', 'linked')
+    addWallpaper('linked', src, 'local')
+    fs.symlinkSync('preview.jpg', path.join(src, 'now.jpg'))
+    addWallpaper('staged', path.join(tmp, 'ssd', 'staged'), 'local')
+    videoState.staged = { id: 'staged' } as never
+    try {
+      const { failed } = await transferWallpapers(['linked', 'staged'], target, 'move', win)
+      expect(failed.map((f) => f.reason)).toEqual(['transfer.hasLink', 'transfer.videoPending'])
+    } finally {
+      videoState.staged = null
+    }
+    expect(fs.readdirSync(target)).toEqual([])
+    expect(fs.existsSync(src)).toBe(true)
+  })
+
+  it('does not copy into the empty mount point of a library', async () => {
+    fakeMounts([target])
+    addWallpaper('111', path.join(tmp, 'ssd', '111'), 'local')
+    await expect(transferWallpapers(['111'], target, 'move', win)).rejects.toThrow(/drive mounted/)
+    expect(fs.readdirSync(target)).toEqual([])
+  })
+
+  it('copies into a library whose wallpapers were deleted by hand', async () => {
+    fakeMounts([])
+    addWallpaper('there', path.join(target, 'there'), 'local')
+    fs.rmSync(path.join(target, 'there'), { recursive: true })
+    addWallpaper('111', path.join(tmp, 'ssd', '111'), 'local')
+    expect(await transferWallpapers(['111'], target, 'copy', win)).toMatchObject({ done: 1, failed: [] })
+  })
+
+  it.each([['base', 'preset'], ['preset', 'base']])('moves a preset and its base in one go, selected as %s and %s', async (...ids) => {
+    const from = path.join(tmp, 'ssd')
+    addWallpaper('100', path.join(from, '100'), 'local')
+    addWallpaper('200', path.join(from, '200'), 'local')
+    fs.writeFileSync(path.join(from, '100', 'project.json'), '{"file":"a.mp4"}')
+    fs.writeFileSync(path.join(from, '200', 'project.json'), '{"dependency":"100"}')
+    wallpapers.get('100')!.file = 'a.mp4'
+    const result = await transferWallpapers(ids.map((id) => (id === 'base' ? '100' : '200')), target, 'move', win)
+    expect(result.failed).toEqual([])
+    expect(fs.readdirSync(from)).toEqual([])
+    expect(fs.readdirSync(target).sort()).toEqual(['100', '200'])
   })
 
   it('counts wallpapers already in that library and rejects unknown folders', async () => {

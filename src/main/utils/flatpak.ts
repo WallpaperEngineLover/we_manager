@@ -48,6 +48,15 @@ export function isHostCommandAvailable(cmd: string): boolean {
   return found
 }
 
+export function isHostProcessRunning(name: string): boolean {
+  try {
+    execFileSync(...hostCommand('pgrep', ['-x', name]), { stdio: 'ignore', timeout: 5000 })
+    return true
+  } catch {
+    return false
+  }
+}
+
 let infoCache: string | undefined
 
 function flatpakInfo(): string {

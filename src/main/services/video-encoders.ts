@@ -9,7 +9,6 @@ import {
   type VideoToolsStatus
 } from '@shared/video-tools'
 import { invalidateHostCommandCache } from '../utils/flatpak'
-import { invalidateCommandCache } from '../utils/platform'
 import { assetPattern, frameColor, hasSource, renderDevices, run, scratchDir, type Source } from './video-ffmpeg'
 
 export type ProbeVerdict = 'ok' | 'wrong' | 'error'
@@ -106,10 +105,7 @@ function encodersOf(source: Source): Promise<EncoderProbe> {
   const cached = encoderCache.get(source)
   if (cached) return cached
   if (source === 'system') {
-    for (const tool of ['ffmpeg', 'ffprobe']) {
-      invalidateCommandCache(tool)
-      invalidateHostCommandCache(tool)
-    }
+    for (const tool of ['ffmpeg', 'ffprobe']) invalidateHostCommandCache(tool)
   }
   if (!hasSource(source)) return Promise.resolve({ working: [], wrong: [] })
   const probing = workingEncoders(source).then(

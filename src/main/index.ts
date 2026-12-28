@@ -9,7 +9,7 @@ import { startWatcher } from './services/watcher.service'
 import { initWorkshopLock, checkSteamChanges, retryUnfinished } from './services/workshop-lock.service'
 import { checkOutdatedBackups, recoverInterruptedCopiesIn } from './services/backup.service'
 import { registerAllHandlers } from './ipc'
-import { holdLaunchIntent, parseLaunchIntent, takeLaunchIntent, type LaunchIntent } from './utils/launchIntent'
+import { holdLaunchIntent, parseLaunchIntent, rendererTakesIntents, takeLaunchIntent, type LaunchIntent } from './utils/launchIntent'
 import { applyEditorWallpaper } from './services/editor-apply.service'
 import { installVideoCli, VIDEO_CLI_NAME } from './utils/editorTools'
 import { flushDurationCache } from './utils/videoDurationCache'
@@ -18,7 +18,7 @@ import { ffprobeSource, run } from './services/video-ffmpeg'
 import { initDesktopIcons, cleanupDesktopIcons } from './services/desktop-icons.service'
 import { getTrayEnabled, getAutostartEnabled, getAutostartMinimized, getAutostartPlaylistId, getKillLweOnQuit, getConfiguredBackupPath, getSteamBlocked, getWeConfigPath } from './services/config.service'
 import { refreshAutostartExec } from './services/autostart.service'
-import { createTray } from './services/tray.service'
+import { createTray, refreshTray } from './services/tray.service'
 import { initHotkeys } from './services/hotkeys.service'
 import { initPlaylistPlayer, playlistRestoreSkipScreens, startPlaylist } from './services/playlist-player.service'
 import { initPlaylistPause, setWallpapersPaused } from './services/playlist-pause.service'
@@ -79,9 +79,10 @@ app.on('second-instance', (_event, argv, workingDirectory) => {
   win.focus()
 })
 
-// on a start the renderer pulls a publish folder or editor command itself (launch-intent handlers) once it is up
+// until it is up the renderer pulls a publish folder or editor command itself (launch-intent handlers)
 function runLaunchIntent(intent: LaunchIntent): void {
   if (intent.kind === 'apply') void applyFromEditor(intent.folder)
+  else if (!rendererTakesIntents()) holdLaunchIntent(intent)
   else if (intent.kind === 'publish') sendToRenderer(IpcChannels.EVENT_OPEN_PUBLISH, intent.folder)
   else sendToRenderer(IpcChannels.EVENT_EDITOR_COMMAND, intent.command)
 }
@@ -202,6 +203,11 @@ function createWindow(): BrowserWindow {
   win.webContents.on('will-navigate', (event) => { keepOnApp(event, true) })
   win.webContents.on('will-redirect', (event) => { keepOnApp(event, false) })
 
+  win.on('show', refreshTray)
+  win.on('hide', refreshTray)
+  win.on('minimize', refreshTray)
+  win.on('restore', refreshTray)
+
   win.on('close', (event) => {
     if (getTrayEnabled() && !isQuitting && hasStatusNotifierHost()) {
       event.preventDefault()
@@ -282,9 +288,9 @@ function startAutostartPlaylist(resumed: boolean, targets: string[]): string[] {
 }
 
 function restoreScreensOnStart(targets: string[], skipped: string[][]): void {
-  const playlistScreens = playlistRestoreSkipScreens().flatMap((screen) => expandScreen(screen, targets))
+  const playlistScreens = playlistRestoreSkipScreens(targets).flatMap((screen) => expandScreen(screen, targets))
   const skip = mergeSkipScreens(playlistScreens, ...skipped)
-  void restoreAssignedWallpapers(skip)
+  void restoreAssignedWallpapers(skip, targets)
     .catch((err: unknown) => { console.error('[Display] Restore failed:', err) })
     .finally(() => {
       const apply = takeLaunchIntent('apply')
@@ -316,8 +322,8 @@ app.whenReady().then(async () => {
   initDisplay()
   initPlaylistPause()
   noteLanRole()
-  const resumed = initPlaylistPlayer()
   const targets = getDisplayTargets()
+  const resumed = initPlaylistPlayer(targets)
 
   if (getTrayEnabled()) createTray()
   initHotkeys()

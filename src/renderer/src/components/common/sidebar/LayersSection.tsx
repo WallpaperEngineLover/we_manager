@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import { CloudFog, Layers, Loader2 } from 'lucide-react'
+import { CloudFog, Layers } from 'lucide-react'
 import clsx from 'clsx'
 import { t } from '../../../i18n'
 import { LiveBadge, SectionHeader } from './SidebarSection'
 import { VisibilityRow, afterToggle, objectState } from './VisibilityRow'
-import { useBusy } from '../../../hooks/useBusy'
 import { useSceneObjects } from './useSceneObjects'
 import type { SceneSectionProps } from './sidebarPersist'
+import { useDraftCommit } from './useDraftCommit'
 
 interface ObjectLists {
   disabledObjects: string[]
@@ -27,46 +27,33 @@ function afterFogToggle({ disabledObjects, enabledObjects }: ObjectLists, fogIds
   return { disabledObjects: [...disabled], enabledObjects: [...enabled] }
 }
 
-function FogButton({ fogDisabled, busy, onToggle }: { fogDisabled: boolean; busy: boolean; onToggle: () => void }) {
+function FogButton({ fogDisabled, onToggle }: { fogDisabled: boolean; onToggle: () => void }) {
   return (
     <button
       onClick={onToggle}
-      disabled={busy}
       title={fogDisabled ? t('detail.fogDisabled') : t('detail.fogEnabled')}
       className={clsx(
-        'flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium normal-case transition-colors disabled:opacity-40',
+        'flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium normal-case transition-colors',
         fogDisabled ? 'bg-fg/5 text-gray-500' : 'bg-fg/10 text-gray-300 hover:bg-fg/15'
       )}
     >
-      {busy ? <Loader2 size={10} className="animate-spin" /> : <CloudFog size={10} />}
+      <CloudFog size={10} />
       {t('detail.fog')}
     </button>
   )
 }
 
-export default function LayersSection({ meta, localPath, stamp, lweInstalled, live, persist }: SceneSectionProps) {
+export default function LayersSection({ id, meta, localPath, stamp, lweInstalled, live, persist }: SceneSectionProps) {
   const [layersOpen, setLayersOpen] = useState(false)
-  const [togglingObjectId, setTogglingObjectId] = useState<string | null>(null)
-  const [togglingFog, runFogToggle] = useBusy()
   const { data: objects = [], isLoading: objectsLoading } = useSceneObjects(localPath, stamp, lweInstalled)
-  const lists: ObjectLists = { disabledObjects: meta?.disabledObjects ?? [], enabledObjects: meta?.enabledObjects ?? [] }
+  const edit = useDraftCommit<ObjectLists>(id, { disabledObjects: meta?.disabledObjects ?? [], enabledObjects: meta?.enabledObjects ?? [] }, persist)
+  const lists = edit.value
   const fogIds = objects.filter((o) => /fog/i.test(o.name)).map((o) => o.id)
-  const fogDisabled = fogIds.length > 0 && fogIds.every((id) => lists.disabledObjects.includes(id))
+  const fogDisabled = fogIds.length > 0 && fogIds.every((fogId) => lists.disabledObjects.includes(fogId))
 
-  async function toggleObject(objId: string) {
-    if (togglingObjectId) return
+  function toggleObject(objId: string) {
     const { disabled, enabled } = afterToggle(lists.disabledObjects, lists.enabledObjects, objId)
-    setTogglingObjectId(objId)
-    try {
-      await persist({ disabledObjects: disabled, enabledObjects: enabled })
-    } finally {
-      setTogglingObjectId(null)
-    }
-  }
-
-  async function toggleFog() {
-    if (togglingFog || fogIds.length === 0) return
-    await runFogToggle(() => persist(afterFogToggle(lists, fogIds, fogDisabled)))
+    edit.commit({ disabledObjects: disabled, enabledObjects: enabled })
   }
 
   if (!(localPath && lweInstalled && (objectsLoading || objects.length > 0))) return null
@@ -77,12 +64,12 @@ export default function LayersSection({ meta, localPath, stamp, lweInstalled, li
         <SectionHeader
           icon={Layers}
           title={t('detail.layers')}
-          busy={objectsLoading}
-          badge={live && <LiveBadge label={t('image.live')} />}
+          busy={objectsLoading || edit.committing}
+          badge={live && <LiveBadge />}
           open={layersOpen}
           onToggle={() => { setLayersOpen((v) => !v) }}
         />
-        {fogIds.length > 0 && <FogButton fogDisabled={fogDisabled} busy={togglingFog} onToggle={() => void toggleFog()} />}
+        {fogIds.length > 0 && <FogButton fogDisabled={fogDisabled} onToggle={() => { edit.commit(afterFogToggle(lists, fogIds, fogDisabled)) }} />}
       </div>
       {layersOpen && (
         <div className="mt-1.5 space-y-0.5">
@@ -91,10 +78,9 @@ export default function LayersSection({ meta, localPath, stamp, lweInstalled, li
               key={obj.id}
               name={obj.name}
               state={objectState(obj.id, lists.disabledObjects, lists.enabledObjects)}
-              busy={togglingObjectId === obj.id}
               visibleTitle={t('detail.layerVisible')}
               hiddenTitle={t('detail.layerHidden')}
-              onToggle={() => void toggleObject(obj.id)}
+              onToggle={() => { toggleObject(obj.id) }}
             >
               <span className="shrink-0 text-gray-600">{obj.type}</span>
             </VisibilityRow>

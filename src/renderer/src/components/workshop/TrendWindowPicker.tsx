@@ -2,7 +2,7 @@ import { useRef } from 'react'
 import { CalendarDays } from 'lucide-react'
 import { t } from '../../i18n'
 import { CALENDAR_BUTTON_CLASS, CUSTOM, DAY_SELECT_CLASS, TrendDayOptions, formatDay } from './dayPickerParts'
-import { isoDate, parseIsoDate, type TrendDays, type TrendWindow } from './workshopFilters'
+import { earliestTrendDate, isoDate, parseIsoDate, type TrendDays, type TrendWindow } from './workshopFilters'
 
 interface Props {
   value: TrendWindow
@@ -17,6 +17,7 @@ export default function TrendWindowPicker({ value, onChange }: Props) {
     const input = dateRef.current
     if (!input) return
     input.max = isoDate(new Date())
+    input.min = earliestTrendDate()
     try {
       input.showPicker()
     } catch {

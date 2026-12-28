@@ -17,12 +17,9 @@ const SECONDARY_BUTTON = 'flex items-center gap-2 rounded-lg bg-fg/5 px-4 py-2 t
 export default function LweSourceBuild({ lwe }: { lwe: LweSettings }) {
   const {
     lweStatus,
-    lweRepoUrl,
-    setLweRepoUrl,
-    lweRepoBranch,
-    setLweRepoBranch,
-    lweCmakeArgs,
-    setLweCmakeArgs,
+    repoUrl,
+    repoBranch,
+    cmakeArgs,
     defaultLweRepo,
     repoSaved,
     setRepoSaved,
@@ -38,8 +35,8 @@ export default function LweSourceBuild({ lwe }: { lwe: LweSettings }) {
   } = lwe
   const knownDistro = !!distro && distro !== 'unknown'
 
-  const edit = (set: (value: string) => void) => (e: { target: { value: string } }) => {
-    set(e.target.value)
+  const edit = (field: typeof repoUrl) => (e: { target: { value: string } }) => {
+    field.edit(e.target.value)
     setRepoSaved(false)
   }
 
@@ -49,16 +46,16 @@ export default function LweSourceBuild({ lwe }: { lwe: LweSettings }) {
       <p className="text-xs text-gray-600">{t('settings.sourceRepoHint')}</p>
       <input
         type="text"
-        value={lweRepoUrl}
-        onChange={edit(setLweRepoUrl)}
+        value={repoUrl.text}
+        onChange={edit(repoUrl)}
         placeholder={defaultLweRepo}
         className={`w-full ${textInputClass}`}
       />
       <div className="flex gap-2 items-center">
         <input
           type="text"
-          value={lweRepoBranch}
-          onChange={edit(setLweRepoBranch)}
+          value={repoBranch.text}
+          onChange={edit(repoBranch)}
           placeholder={t('settings.branchPlaceholder')}
           className={`w-44 ${textInputClass}`}
         />
@@ -71,8 +68,8 @@ export default function LweSourceBuild({ lwe }: { lwe: LweSettings }) {
       <p className="text-xs text-gray-600">{t('settings.cmakeArgsHint')}</p>
       <input
         type="text"
-        value={lweCmakeArgs}
-        onChange={edit(setLweCmakeArgs)}
+        value={cmakeArgs.text}
+        onChange={edit(cmakeArgs)}
         placeholder="-DDISABLE_KDE_FEATURES=ON"
         className={`w-full ${textInputClass} font-mono`}
       />

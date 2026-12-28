@@ -14,6 +14,10 @@ describe('editor command line', () => {
     expect(editorCommandFromArgv(['we-manager', '--browse-assets', '--minimized'])).toEqual({ kind: 'browse-assets', assets: 'asset' })
   })
 
+  it('finds the kind behind a switch Chromium moved in between', () => {
+    expect(editorCommandFromArgv(['we-manager', '--browse-assets', '--ozone-platform=x11', 'script'])).toEqual({ kind: 'browse-assets', assets: 'script' })
+  })
+
   it('reads the deletion of uploads', () => {
     expect(editorCommandFromArgv(['we-manager', '--delete-uploads'])).toEqual({ kind: 'delete-uploads' })
   })

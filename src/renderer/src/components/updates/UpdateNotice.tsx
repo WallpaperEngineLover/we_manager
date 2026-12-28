@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { BellOff, Download, ExternalLink, Loader2, RefreshCw, RotateCw, X } from 'lucide-react'
 import type { AppInstallKind, AppUpdateProgress, AvailableUpdate, UpdateStatus, UpdateTarget } from '@shared/types'
 import type { MessageKey } from '@shared/i18n'
-import { UPDATE_STATUS_KEY, useLweInstallProgress, useUpdateStatus } from '../../hooks/queries'
+import { UPDATE_STATUS_KEY, useEngineInstall, useUpdateStatus } from '../../hooks/queries'
 import { t } from '../../i18n'
 
 const APP_HINTS: Record<Exclude<AppInstallKind, 'appimage' | 'deb'>, MessageKey> = {
@@ -82,20 +82,6 @@ export function progressText(progress: AppUpdateProgress): string {
     case 'error':
       return t('update.installFailed', { error: progress.message ?? '' })
   }
-}
-
-export function useEngineInstall() {
-  const { progress, run } = useLweInstallProgress()
-
-  function install(tag?: string) {
-    return run(
-      { stage: 'downloading', message: t('lwe.startingDownload'), percentage: 0 },
-      () => window.electronAPI.lwe.installPrebuilt(tag),
-      'lwe.installFailed'
-    )
-  }
-
-  return { progress, busy: progress !== null && progress.stage !== 'done' && progress.stage !== 'error', install }
 }
 
 export function AppAction({ status }: { status: UpdateStatus }) {

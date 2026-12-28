@@ -5,6 +5,7 @@ import { openStore } from '../utils/safeStore'
 import { listFilesWithSizes } from '../utils/fsutil'
 import { backupMatchesSource, hasBackupFiles } from './backup.service'
 import { forEachLimit, serialQueue } from '../utils/concurrency'
+import type { WallpaperPatch } from './library-records'
 
 const SIZE_CHECK_CONCURRENCY = 4
 
@@ -57,17 +58,15 @@ async function newestEntryMtime(dir: string, folderMtimeMs: number, depth = NEWE
   return newest
 }
 
-type SizePatches = { id: string; patch: Partial<WallpaperMeta> }[]
-
 // scans and backup scans can overlap, one run at a time keeps them from repeating the walk and overwriting each other's cache
 const inSizeQueue = serialQueue()
 
-export function sizeRepairs(list: WallpaperMeta[], pruneUnlisted = false): Promise<SizePatches> {
+export function sizeRepairs(list: WallpaperMeta[], pruneUnlisted = false): Promise<WallpaperPatch[]> {
   return inSizeQueue(() => measureSizes(list, pruneUnlisted))
 }
 
-async function measureSizes(list: WallpaperMeta[], pruneUnlisted: boolean): Promise<SizePatches> {
-  const patches: SizePatches = []
+async function measureSizes(list: WallpaperMeta[], pruneUnlisted: boolean): Promise<WallpaperPatch[]> {
+  const patches: WallpaperPatch[] = []
   const measured = list.filter((w) => w.source !== 'workshop' && !w.downloading && w.localPath)
   let cacheChanged = false
   if (pruneUnlisted) {

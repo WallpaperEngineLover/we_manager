@@ -29,6 +29,7 @@ export default function WallpaperContextMenu({
   const favoriteIds = useFavoriteIds()
   const workshopLock = useWorkshopLock()
   const targets = menuTargets(wallpapers, !!workshopLock?.locked)
+  const workshopIds = ids.filter(isWorkshopId)
   const { hasFolder, moveTargets } = menuState(ids)
 
   function run(action: () => unknown) {
@@ -44,13 +45,17 @@ export default function WallpaperContextMenu({
 
       <ManageItems targets={targets} run={run} />
 
-      <MenuSeparator />
-      <VoteMenuItems onVote={(up) => { run(() => batchVote(ids, up))() }} />
-      <FavoriteMenuItems
-        ids={ids.filter(isWorkshopId)}
-        favorites={favoriteIds}
-        onFavorite={(favIds, add) => { run(() => batchFavorite(favIds, add))() }}
-      />
+      {workshopIds.length > 0 && (
+        <>
+          <MenuSeparator />
+          <VoteMenuItems onVote={(up) => { run(() => batchVote(workshopIds, up))() }} />
+          <FavoriteMenuItems
+            ids={workshopIds}
+            favorites={favoriteIds}
+            onFavorite={(favIds, add) => { run(() => batchFavorite(favIds, add))() }}
+          />
+        </>
+      )}
 
       <MenuSeparator />
       <ReachItems ids={ids} wallpapers={wallpapers} targets={targets} run={run} onBrowseCreator={onBrowseCreator} />

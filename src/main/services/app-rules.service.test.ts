@@ -24,6 +24,7 @@ vi.mock('../utils/flatpak', () => ({
 }))
 vi.mock('./lwe-instances', () => ({ getRunningInstances: () => [], isLweRunning: () => false }))
 vi.mock('./profile.service', () => ({ captureScreens: () => ({}) }))
+vi.mock('./playlist-player.service', () => ({ getPlaybackStates: () => [] }))
 vi.mock('./library.service', () => ({ getWallpaper: () => undefined }))
 vi.mock('./rule-actions.service', () => ({ actionScreens: () => [], runAction: async () => {}, runScreenAction: async () => {} }))
 

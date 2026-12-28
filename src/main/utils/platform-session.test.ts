@@ -397,18 +397,12 @@ describe.skipIf(process.platform !== 'linux')('isCommandAvailable', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wem-path-'))
   const tool = `tool-${process.pid}`
 
-  afterEach(() => { platform.invalidateCommandCache(tool) })
-
-  it('searches PATH for an executable file and remembers the answer', () => {
+  it('searches PATH for an executable file every time, a tool can be installed while the app runs', () => {
     vi.stubEnv('PATH', dir)
     expect(platform.isCommandAvailable(tool)).toBe(false)
     fs.writeFileSync(path.join(dir, tool), '#!/bin/sh\n', { mode: 0o755 })
-    expect(platform.isCommandAvailable(tool)).toBe(false)
-    platform.invalidateCommandCache(tool)
     expect(platform.isCommandAvailable(tool)).toBe(true)
     fs.rmSync(path.join(dir, tool))
-    expect(platform.isCommandAvailable(tool)).toBe(true)
-    platform.invalidateCommandCache(tool)
     expect(platform.isCommandAvailable(tool)).toBe(false)
   })
 
@@ -426,27 +420,28 @@ describe.skipIf(process.platform !== 'linux')('isCommandAvailable', () => {
 
   it('asks where(1) on Windows', () => {
     asPlatform('win32')
-    answer({ 'where wintool': '' })
+    answer({ 'where wintool': 'C:\\wintool.exe\r\n' })
     expect(platform.isCommandAvailable('wintool')).toBe(true)
     answer({})
     expect(platform.isCommandAvailable('othertool')).toBe(false)
-    platform.invalidateCommandCache('wintool')
-    platform.invalidateCommandCache('othertool')
   })
 })
 
-describe('whichCommand', () => {
-  it('returns the trimmed path of the program', () => {
-    answer({ 'which git': '/usr/bin/git\n' })
-    expect(platform.whichCommand('git')).toBe('/usr/bin/git')
-    expect(execSync.mock.calls[0][0]).toBe('which git')
+describe('findCommand', () => {
+  it.skipIf(process.platform !== 'linux')('takes the first program on the PATH, not a folder of that name', () => {
+    const [first, second] = ['a', 'b'].map((name) => fs.mkdtempSync(path.join(os.tmpdir(), `wem-find-${name}-`)))
+    fs.mkdirSync(path.join(first, 'wem-tool'))
+    fs.writeFileSync(path.join(second, 'wem-tool'), '#!/bin/sh\n', { mode: 0o755 })
+    vi.stubEnv('PATH', `${first}:${second}`)
+    expect(platform.findCommand('wem-tool')).toBe(path.join(second, 'wem-tool'))
+    for (const dir of [first, second]) fs.rmSync(dir, { recursive: true })
   })
 
   it('uses where(1) on Windows and gives undefined when nothing is found', () => {
     asPlatform('win32')
     answer({ 'where git': 'C:\\git.exe\r\n' })
-    expect(platform.whichCommand('git')).toBe('C:\\git.exe')
+    expect(platform.findCommand('git')).toBe('C:\\git.exe')
     answer({})
-    expect(platform.whichCommand('git')).toBeUndefined()
+    expect(platform.findCommand('git')).toBeUndefined()
   })
 })

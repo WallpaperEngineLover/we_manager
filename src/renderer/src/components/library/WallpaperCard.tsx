@@ -2,7 +2,7 @@ import { memo } from 'react'
 import type { WallpaperMeta } from '@shared/types'
 import type { CardBorders } from '@shared/cardBorders'
 import type { CardBadges } from '@shared/cardBadges'
-import type { CardSteamState } from '../../hooks/useCardBorders'
+import { sameCardProps, type CardSteamState } from '../../hooks/useCardBorders'
 import type { PreviewSize } from '../../hooks/usePreviewSize'
 import { GridCard } from '../common/GridCard'
 import { getPreviewSrc } from '../../utils/preview'
@@ -29,23 +29,7 @@ interface WallpaperCardProps {
   onContextMenu: (id: string, e: React.MouseEvent) => void
 }
 
-function steamEqual(a: CardSteamState, b: CardSteamState): boolean {
-  return (
-    a.isLiked === b.isLiked &&
-    a.isDisliked === b.isDisliked &&
-    a.isFavorite === b.isFavorite &&
-    a.voteError === b.voteError &&
-    a.favoriteError === b.favoriteError
-  )
-}
-
-// the grid builds a fresh `steam` object per card on every render, the rest is compared by reference
-function sameProps(prev: WallpaperCardProps, next: WallpaperCardProps): boolean {
-  if (!steamEqual(prev.steam, next.steam)) return false
-  return (Object.keys(next) as (keyof WallpaperCardProps)[]).every((key) => key === 'steam' || Object.is(prev[key], next[key]))
-}
-
-export default memo(WallpaperCard, sameProps)
+export default memo(WallpaperCard, sameCardProps)
 
 function WallpaperCard({
   wallpaper,
@@ -95,7 +79,6 @@ function WallpaperCard({
       draggable
       onDragStart={(e) => {
         e.dataTransfer.setData('text/wallpaper-id', wallpaper.id)
-        e.dataTransfer.setData('text/wallpaper-selected', 'true')
         e.dataTransfer.effectAllowed = 'copy'
       }}
       onClick={(e) => { onSelect(wallpaper.id, e) }}

@@ -3,26 +3,24 @@ import { t } from '../../../i18n'
 import { blurOnEnter } from '../../../utils/dom'
 
 const TIME_INPUT_CLASS =
-  'w-16 rounded bg-fg/5 px-1 py-0.5 text-right text-gray-300 outline-none focus:ring-1 focus:ring-accent-500 disabled:opacity-50'
+  'w-16 rounded bg-fg/5 px-1 py-0.5 text-right text-gray-300 outline-none focus:ring-1 focus:ring-accent-500'
 
 interface TimeInputProps {
   text: string | undefined
   value: number | null
   placeholder: string
-  disabled: boolean
   onFocus: () => void
   onType: (text: string) => void
   onCommit: (text: string) => void
   onCancel: () => void
 }
 
-export function TrimTimeInput({ text, value, placeholder, disabled, onFocus, onType, onCommit, onCancel }: TimeInputProps) {
+export function TrimTimeInput({ text, value, placeholder, onFocus, onType, onCommit, onCancel }: TimeInputProps) {
   return (
     <input
       type="text"
       value={text ?? (value === null ? '' : formatVideoTimeExact(value))}
       placeholder={placeholder}
-      disabled={disabled}
       onFocus={onFocus}
       onChange={(e) => { onType(e.target.value) }}
       onKeyDown={(e) => {

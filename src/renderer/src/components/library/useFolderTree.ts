@@ -102,6 +102,12 @@ export function useFolderTree() {
     setActiveFolder(id)
   }
 
+  function startRenaming(folder: WallpaperFolder) {
+    if (folder.parentId) revealFolder(folder.parentId)
+    setRenameValue(folder.title)
+    setRenamingId(folder.id)
+  }
+
   async function handleRename(id: string) {
     setRenamingId(null)
     if (!renameValue.trim()) return
@@ -154,6 +160,7 @@ export function useFolderTree() {
     setNewFolderName,
     importStatus,
     startCreatingFolder,
+    startRenaming,
     handleCreateFolderSubmit,
     toggleFolderOpen,
     selectFolder,

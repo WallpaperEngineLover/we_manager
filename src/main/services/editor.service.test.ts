@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   flatpak: false,
   packaged: false,
   which: undefined as string | undefined,
+  appImage: undefined as string | undefined,
   spawned: [] as { file: string; args: string[]; env: NodeJS.ProcessEnv }[],
   spawnMode: 'ok' as 'ok' | 'error' | 'real',
   unref: vi.fn<() => void>()
@@ -20,7 +21,6 @@ vi.mock('child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('child_process')>()
   return {
     ...actual,
-    // spawnDetached: bash --norc -c <script> <file> <args>
     spawn: (bash: string, [norc, flag, script, file, ...args]: string[], opts: { env: NodeJS.ProcessEnv }) => {
       if (m.spawnMode === 'real') return actual.spawn(bash, [norc, flag, script, file, ...args], opts)
       m.spawned.push({ file, args, env: opts.env })
@@ -33,7 +33,7 @@ vi.mock('child_process', async (importOriginal) => {
 })
 vi.mock('./lwe-binary', () => ({ findLweBinary: () => m.engine, findWeAssetsDir: () => m.assets }))
 vi.mock('../utils/flatpak', () => ({ isFlatpak: () => m.flatpak }))
-vi.mock('../utils/platform', () => ({ whichCommand: () => m.which }))
+vi.mock('../utils/platform', () => ({ findCommand: () => m.which, runningAppImage: () => m.appImage }))
 
 const editor = await import('./editor.service')
 
@@ -49,7 +49,6 @@ function makeEditor(where: string): string {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  editor.forgetEditorLookup()
   process.env = { ...envBefore }
   delete process.env.APPIMAGE
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ed-'))
@@ -59,6 +58,7 @@ beforeEach(() => {
   m.flatpak = false
   m.packaged = false
   m.which = undefined
+  m.appImage = undefined
   m.spawned = []
   m.spawnMode = 'ok'
 })
@@ -111,7 +111,7 @@ describe('launchEditor', () => {
   it('starts it detached with the engine and assets, and lets it find this program', async () => {
     const file = makeEditor(dir)
     m.assets = '/assets'
-    process.env.APPIMAGE = '/apps/we.AppImage'
+    m.appImage = '/apps/we.AppImage'
     process.env.ELECTRON_RUN_AS_NODE = '1'
     await expect(editor.launchEditor()).resolves.toEqual({ ok: true })
     expect(m.spawned[0].file).toBe(file)
@@ -128,6 +128,7 @@ describe('launchEditor', () => {
     expect(m.spawned[0].env.LWE_WE_MANAGER).toBe('/mine')
     delete process.env.LWE_WE_MANAGER
     m.packaged = true
+    process.env.APPIMAGE = '/apps/terminal.AppImage'
     await editor.launchEditor()
     expect(m.spawned[1].env.LWE_WE_MANAGER).toBe(process.execPath)
   })

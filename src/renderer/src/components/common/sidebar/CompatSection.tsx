@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { Bug, FlaskConical, Loader2, Undo2 } from 'lucide-react'
 import type { WallpaperCompat, WallpaperMeta } from '@shared/types'
 import { COMPAT_LABELS, compatStatus } from '@shared/compat'
+import { ipcMessage } from '@shared/ipcError'
 import { CompatStatusIcon } from '../CompatBadge'
-import { useToast } from '../Toast'
+import { WARNING, useToast } from '../Toast'
 import { useBusy } from '../../../hooks/useBusy'
 import { screenLabel } from '../../../utils/screens'
 import { t, currentLanguage } from '../../../i18n'
@@ -48,7 +49,7 @@ export default function CompatSection({ wallpaper, canTest, onChange, onTest }: 
       await onTest()
       showToast(t('compat.testStarted'))
     } catch (err) {
-      showToast((err as Error).message, { warning: true, durationMs: 6000 })
+      showToast(ipcMessage(err), WARNING)
     }
   }
 

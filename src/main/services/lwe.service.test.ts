@@ -1,3 +1,6 @@
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp' } }))
@@ -52,6 +55,22 @@ describe('buildLweEnvVars loader settings', () => {
   it('turns the prefetches off and passes the thread count', () => {
     Object.assign(loaderSettings, { textures: false, shaders: false, threads: 4 })
     expect(loaderVars()).toEqual(['LWE_NO_TEXTURE_PREFETCH=1', 'LWE_NO_SHADER_WARM=1', 'LWE_PREFETCH_THREADS=4'])
+  })
+})
+
+describe('findLweBinary', () => {
+  it('takes no folder of that name for the engine', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wem-home-'))
+    const built = (...parent: string[]) => path.join(home, 'projects', ...parent, 'linux-wallpaperengine', 'build', 'output', 'linux-wallpaperengine')
+    fs.mkdirSync(built('private'), { recursive: true })
+    fs.mkdirSync(path.dirname(built()), { recursive: true })
+    fs.writeFileSync(built(), '', { mode: 0o755 })
+    vi.stubEnv('HOME', home)
+    vi.resetModules()
+    const { findLweBinary } = await import('./lwe-binary')
+    expect(findLweBinary()).toBe(built())
+    vi.unstubAllEnvs()
+    fs.rmSync(home, { recursive: true })
   })
 })
 

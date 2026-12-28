@@ -1,6 +1,6 @@
-import { execFileSync, type ChildProcess } from 'child_process'
+import { type ChildProcess } from 'child_process'
 import { setTimeout as sleep } from 'timers/promises'
-import { hostCommand, isHostCommandAvailable } from '../utils/flatpak'
+import { hostCommand, isHostCommandAvailable, isHostProcessRunning } from '../utils/flatpak'
 import { runHost } from '../utils/hostRun'
 import { spawnDetached } from '../utils/spawnDetached'
 
@@ -113,15 +113,6 @@ export async function applySwaybg(imagePath: string, start: DaemonStarter = star
 
 export function hasHyprpaper(has: (cmd: string) => boolean = isHostCommandAvailable): boolean {
   return has('hyprpaper') && has('hyprctl')
-}
-
-function isHostProcessRunning(name: string): boolean {
-  try {
-    execFileSync(...hostCommand('pgrep', ['-x', name]), { stdio: 'ignore', timeout: 5000 })
-    return true
-  } catch {
-    return false
-  }
 }
 
 export function prefersHyprpaper(

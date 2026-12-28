@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Languages } from 'lucide-react'
 import { LANGUAGES, resolveLanguage, type LanguagePreference } from '@shared/i18n'
 import { useConfig } from '../../hooks/queries'
+import { inputClass } from '../common/inputClass'
 import { t } from '../../i18n'
 
 export default function LanguageSelect() {
@@ -23,7 +24,7 @@ export default function LanguageSelect() {
         value={preference}
         onChange={(e) => void change(e.target.value as LanguagePreference)}
         title={t('language.title')}
-        className="rounded-lg bg-fg/5 px-2 py-1.5 text-sm text-gray-200 outline-none"
+        className={inputClass}
       >
         <option value="system">{t('language.system', { language: systemName ?? 'English' })}</option>
         {LANGUAGES.map((l) => (

@@ -28,7 +28,6 @@ export function afterToggle(disabledIds: string[], enabledIds: string[], id: str
 export function VisibilityRow({
   name,
   state,
-  busy,
   visibleTitle,
   hiddenTitle,
   onToggle,
@@ -36,7 +35,6 @@ export function VisibilityRow({
 }: {
   name: string
   state: ObjectState
-  busy: boolean
   visibleTitle: string
   hiddenTitle: string
   onToggle: () => void
@@ -45,10 +43,9 @@ export function VisibilityRow({
   return (
     <button
       onClick={onToggle}
-      disabled={busy}
       title={state === 'default' ? visibleTitle : state === 'hidden' ? hiddenTitle : t('detail.forcedVisible')}
       className={clsx(
-        'flex w-full items-center gap-2 rounded px-1.5 py-1 text-left text-xs transition-colors hover:bg-fg/5 disabled:opacity-40',
+        'flex w-full items-center gap-2 rounded px-1.5 py-1 text-left text-xs transition-colors hover:bg-fg/5',
         state === 'hidden' ? 'text-gray-600' : 'text-gray-300'
       )}
     >

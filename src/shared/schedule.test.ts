@@ -60,6 +60,20 @@ describe('dueTimeRules', () => {
     expect(dueTimeRules([left, all, right], at(21, 6), at(21, 8)).map((r) => r.id).sort()).toEqual(['all', 'right'])
   })
 
+  it('takes a profile for all screens, whatever screen its rule still holds', () => {
+    const profile = rule('profile', '08:00', { action: { type: 'profile', profileId: 'p' }, screen: 'DP-1' })
+    const left = rule('left', '09:00', { screen: 'DP-1' })
+    const early = rule('early', '07:00', { screen: 'DP-2' })
+    expect(dueTimeRules([left, profile, early], at(21, 6), at(21, 10)).map((r) => r.id)).toEqual(['early', 'profile', 'left'])
+  })
+
+  it('runs what came before a profile too, each rule once, and nothing from before a rule for all screens', () => {
+    const profile = rule('profile', '08:00', { action: { type: 'profile', profileId: 'p' } })
+    const all = rule('all', '07:00')
+    expect(dueTimeRules([all, profile], at(21, 6), at(23, 7, 30)).map((r) => r.id)).toEqual(['all'])
+    expect(dueTimeRules([all, profile], at(21, 6), at(23, 10)).map((r) => r.id)).toEqual(['all', 'profile'])
+  })
+
   it('skips disabled rules', () => {
     expect(dueTimeRules([rule('a', '08:00', { enabled: false })], at(21, 7), at(21, 9))).toEqual([])
   })

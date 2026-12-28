@@ -177,6 +177,9 @@ export function scaleFilter(
   return `scale=${size.width}:${size.height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${size.width}:${size.height}`
 }
 
+/** What an optimization writes next to the video until its result is taken or discarded */
+export const OPTIMIZE_TEMP = /(?:^|[\\/])\.[^\\/]+\.optimizing\.[^.\\/]+$/
+
 export const FPS_TARGETS = [60, 30, 24, 15]
 export const FPS_MAX = 240
 

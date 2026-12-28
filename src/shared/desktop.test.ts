@@ -58,7 +58,7 @@ describe('compositorAutostartLine', () => {
     expect(compositorAutostartLine('niri', '/usr/bin/we-manager')).toBe(
       'spawn-at-startup "/usr/bin/we-manager" "--minimized"'
     )
-    expect(compositorAutostartLine('river', '/usr/bin/we-manager')).toBe('/usr/bin/we-manager --minimized')
+    expect(compositorAutostartLine('river', '/usr/bin/we-manager')).toBe('/usr/bin/we-manager --minimized &')
   })
 
   it('quotes a path with spaces for the shell and for KDL', () => {
@@ -92,9 +92,9 @@ describe('compositorAutostartLine', () => {
     expect(compositorAutostartLine('niri', 'a"b\\c')).toBe('spawn-at-startup "a\\"b\\\\c" "--minimized"')
   })
 
-  it('gives labwc and wayfire the bare command', () => {
-    expect(compositorAutostartLine('labwc', ['/x y', 'z'])).toBe(`'/x y' z --minimized`)
-    expect(compositorAutostartLine('wayfire', '/x')).toBe('/x --minimized')
+  it('does not hold up the start script of labwc, and names the command for wayfire', () => {
+    expect(compositorAutostartLine('labwc', ['/x y', 'z'])).toBe(`'/x y' z --minimized &`)
+    expect(compositorAutostartLine('wayfire', '/x')).toBe('[autostart]\nwe_manager = /x --minimized')
   })
 
   it('has nothing for sessions that run the autostart entry themselves', () => {

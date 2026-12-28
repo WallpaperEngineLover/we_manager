@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { ipcMessage } from '@shared/ipcError'
 import {
   SCALE_TARGETS,
   targetSize,
@@ -56,6 +57,7 @@ export function useOptimizeSession(id: string, onClose: () => void) {
   const form = useOptimizeForm()
   // the job's promise and the unmount cleanup read the phase outside a render, so it is kept beside the state
   const phaseRef = useRef<Phase>('loading')
+  const filledIn = useRef(false)
   const jobRef = useRef<Promise<OptimizeResult> | null>(null)
 
   function enter(next: Phase) {
@@ -77,10 +79,12 @@ export function useOptimizeSession(id: string, onClose: () => void) {
       ])
       setProbe(pr)
       setTrimMode(defaults.trimMode)
-      form.applyDefaults(defaults, st, pr)
+      // a download loads again, what was entered by then stays
+      if (!filledIn.current) form.applyDefaults(defaults, st, pr)
+      filledIn.current = true
       enter('ready')
     } catch (err) {
-      setError((err as Error).message)
+      setError(ipcMessage(err))
       enter('error')
     }
   }
@@ -117,7 +121,7 @@ export function useOptimizeSession(id: string, onClose: () => void) {
       enter('review')
     } catch (err) {
       if (phaseRef.current === 'background') return
-      setError((err as Error).message)
+      setError(ipcMessage(err))
       enter('ready')
     }
   }
@@ -141,7 +145,7 @@ export function useOptimizeSession(id: string, onClose: () => void) {
       enter('ready')
       onClose()
     } catch (err) {
-      setError((err as Error).message)
+      setError(ipcMessage(err))
     } finally {
       setFinishing(false)
     }
@@ -156,7 +160,7 @@ export function useOptimizeSession(id: string, onClose: () => void) {
       setError('')
       await load()
     } catch (err) {
-      setError((err as Error).message)
+      setError(ipcMessage(err))
     } finally {
       setDownloading(false)
     }

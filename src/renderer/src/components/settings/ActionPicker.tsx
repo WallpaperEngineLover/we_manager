@@ -36,6 +36,13 @@ export function actionProblem(action: ScheduleAction): MessageKey | null {
   return null
 }
 
+// an option of its own: a select without one for its value shows the first of the others as chosen, and a click on that
+// one changes nothing
+function MissingOption({ id, options, missing, pick }: { id: string; options: { id: string }[]; missing: MessageKey; pick: MessageKey }) {
+  if (options.some((option) => option.id === id)) return null
+  return <option value={id}>{t(id ? missing : pick)}</option>
+}
+
 interface Props {
   action: ScheduleAction
   screen: ScreenTarget
@@ -91,6 +98,7 @@ export default function ActionPicker({ action, screen, onAction, onScreen }: Pro
           onChange={(e) => { onAction({ type: 'playlist', playlistId: e.target.value }) }}
           className={`${inputClass} w-full`}
         >
+          <MissingOption id={action.playlistId} options={playlists} missing="schedule.missingPlaylist" pick="schedule.pickPlaylist" />
           {playlists.map((p) => (
             <option key={p.id} value={p.id}>
               {p.title}
@@ -105,7 +113,7 @@ export default function ActionPicker({ action, screen, onAction, onScreen }: Pro
           onChange={(e) => { onAction({ type: 'profile', profileId: e.target.value }) }}
           className={`${inputClass} w-full`}
         >
-          {profiles.length === 0 && <option value="">{t('profiles.none')}</option>}
+          <MissingOption id={action.profileId} options={profiles} missing="profiles.missing" pick={profiles.length === 0 ? 'profiles.none' : 'profiles.pick'} />
           {profiles.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
@@ -128,6 +136,7 @@ export default function ActionPicker({ action, screen, onAction, onScreen }: Pro
             size={6}
             className={`${inputClass} w-full`}
           >
+            <MissingOption id={action.wallpaperId} options={wallpaperOptions} missing="schedule.missingWallpaper" pick="schedule.pickWallpaper" />
             {wallpaperOptions.map((w) => (
               <option key={w.id} value={w.id}>
                 {w.title}

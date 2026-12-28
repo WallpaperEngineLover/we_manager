@@ -40,21 +40,12 @@ describe('usePlaylistEdits', () => {
     expect(fake.api.playlist.addItems).not.toHaveBeenCalled()
   })
 
-  it('reorders by dragging an item onto another', async () => {
+  it('moves an item before or after another', async () => {
     const { result } = setup()
-    act(() => { result.current.dragStart(0) })
-    act(() => { result.current.dragOver(2) })
-    await act(async () => { await result.current.drop() })
-    expect(fake.api.playlist.reorderItems).toHaveBeenCalledWith('pl', ['b', 'c', 'a'])
-  })
-
-  it('does not reorder a drop on the same place or without a drag', async () => {
-    const { result } = setup()
-    act(() => { result.current.dragStart(1) })
-    act(() => { result.current.dragOver(1) })
-    await act(async () => { await result.current.drop() })
-    await act(async () => { await result.current.drop() })
-    expect(fake.api.playlist.reorderItems).not.toHaveBeenCalled()
+    await act(async () => { await result.current.moveItem('a', 'c', true) })
+    expect(fake.api.playlist.reorderItems).toHaveBeenLastCalledWith('pl', ['b', 'c', 'a'])
+    await act(async () => { await result.current.moveItem('c', 'b', false) })
+    expect(fake.api.playlist.reorderItems).toHaveBeenLastCalledWith('pl', ['a', 'c', 'b'])
   })
 })
 
@@ -100,6 +91,15 @@ describe('usePlaylistPlayback', () => {
     expect(result.current.error).toBe('empty playlist')
   })
 
+  it('shows a failure only for its own playlist', async () => {
+    fake.api.playlist.start.mockRejectedValueOnce(new Error('no screen'))
+    const { result, rerender } = renderHookWithProviders(({ p }: { p: Playlist }) => usePlaylistPlayback(p, '*', []), { initialProps: { p: playlist } })
+    await act(async () => { await result.current.play() })
+    expect(result.current.error).toBe('no screen')
+    rerender({ p: { ...playlist, id: 'other' } })
+    expect(result.current.error).toBeNull()
+  })
+
   it('does not start without a playlist', async () => {
     const { result } = setup([], '*', null)
     await act(async () => { await result.current.play(); await result.current.playItem('a') })
@@ -120,6 +120,12 @@ describe('usePlaylistPlayback', () => {
     const { result } = setup([], 'DP-1')
     await act(async () => { await result.current.playItem('b') })
     expect(fake.api.playlist.playItem).toHaveBeenCalledWith('pl', 'b', 'DP-1')
+  })
+
+  it('plays an item only on the chosen screen of a playlist that runs on several', async () => {
+    const { result } = setup([state(), state({ screen: 'DP-2', isPlaying: false })], 'DP-2')
+    await act(async () => { await result.current.playItem('b') })
+    expect(fake.api.playlist.playItem).toHaveBeenCalledWith('pl', 'b', 'DP-2')
   })
 
   it('pauses, resumes, skips and stops on every screen it plays on', async () => {

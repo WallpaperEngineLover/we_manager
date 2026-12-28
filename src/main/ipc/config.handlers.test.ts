@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
 import { IpcChannels } from '@shared/ipc-channels'
 
 type Handler = (...args: unknown[]) => unknown
@@ -45,12 +48,14 @@ vi.mock('../utils/paths', () => auto())
 vi.mock('../utils/platform', () => auto())
 vi.mock('../i18n', () => auto({ t: (k: string) => k }))
 
+const paths = await import('../utils/paths')
 const cfg = await import('../services/config.service')
 const display = await import('../services/display.service')
 const lwe = await import('../services/lwe-hotswap')
 const playlist = await import('../services/playlist-player.service')
 const watcher = await import('../services/watcher.service')
 const tray = await import('../services/tray.service')
+const autostart = await import('../services/autostart.service')
 const appearance = await import('../services/appearance.service')
 const playlistTransfer = await import('../services/playlist-transfer.service')
 const steam = await import('../services/steam.service')
@@ -64,6 +69,10 @@ registerConfigHandlers()
 beforeEach(() => {
   vi.clearAllMocks()
   spy(cfg.getDisplayMode).mockReturnValue('shared')
+  spy(cfg.getExtraLibraries).mockReturnValue([])
+  spy(cfg.getConfiguredBackupPath).mockReturnValue(null)
+  spy(cfg.getConfiguredWorkshopPath).mockReturnValue(null)
+  spy(paths.getWorkshopPath).mockReturnValue('/ws')
   spy(cfg.getGlobalEngineFlags).mockReturnValue({})
   spy(display.resetDisplays).mockResolvedValue(undefined)
   spy(display.pushToEngines).mockResolvedValue(undefined)
@@ -90,7 +99,6 @@ describe('simple setters', () => {
     [IpcChannels.CONFIG_SET_FRESH_PROCESS_ON_PATH_CHANGE, 'setFreshProcessOnPathChange', false],
     [IpcChannels.CONFIG_SET_STOP_PLAYLISTS_ON_KILL_ALL, 'setStopPlaylistsOnKillAll', true],
     [IpcChannels.CONFIG_SET_FORGET_ON_KILL_ALL, 'setForgetOnKillAll', true],
-    [IpcChannels.CONFIG_SET_BACKUP_PATH, 'setConfiguredBackupPath', '/b'],
     [IpcChannels.CONFIG_SET_AUTO_UNSUBSCRIBE, 'setAutoUnsubscribeAfterBackup', true],
     [IpcChannels.CONFIG_SET_DEFAULT_FPS, 'setDefaultFps', 30],
     [IpcChannels.CONFIG_SET_RECOMMENDED_FPS, 'setRecommendedFpsEnabled', true],
@@ -158,6 +166,18 @@ describe('tray, autostart and appearance', () => {
     await call(IpcChannels.CONFIG_SET_AUTOSTART, true, false, 'pl')
     expect(cfg.setAutostart).toHaveBeenCalledWith(true, false)
     expect(cfg.setAutostartPlaylistId).toHaveBeenCalledWith('pl')
+    expect(autostart.setAutostartEnabled).toHaveBeenCalledWith(true, false)
+  })
+
+  it('leaves the autostart as it was when its entry cannot be written, a playlist needs no entry', async () => {
+    spy(cfg.getAutostartEnabled).mockReturnValue(false)
+    spy(cfg.getAutostartMinimized).mockReturnValue(false)
+    spy(autostart.setAutostartEnabled).mockImplementation(() => { throw new Error('EACCES') })
+    await expect(call(IpcChannels.CONFIG_SET_AUTOSTART, true, false, null)).rejects.toThrow('EACCES')
+    expect(cfg.setAutostart).not.toHaveBeenCalled()
+    await expect(call(IpcChannels.CONFIG_SET_AUTOSTART, false, false, 'pl')).resolves.toEqual({ ok: true })
+    expect(cfg.setAutostartPlaylistId).toHaveBeenLastCalledWith('pl')
+    spy(autostart.setAutostartEnabled).mockReset()
   })
 
   it('applies a new look live and returns it', async () => {
@@ -200,6 +220,27 @@ describe('display mode and engine flags', () => {
     expect(display.pushToEngines).toHaveBeenCalledWith({ volume: 128 })
     expect(await call(IpcChannels.CONFIG_SET_DEFAULT_WALLPAPER_VOLUME, 'loud')).toEqual({ ok: false })
     expect(cfg.setDefaultWallpaperVolume).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    [IpcChannels.CONFIG_SET_DEFAULT_FPS, 'setDefaultFps', 30],
+    [IpcChannels.CONFIG_SET_RECOMMENDED_FPS, 'setRecommendedFpsEnabled', false],
+    [IpcChannels.CONFIG_SET_RECOMMENDED_WEB_FPS, 'setRecommendedWebFpsEnabled', true]
+  ] as const)('brings the FPS limit of %s to the running engines', async (channel, name, value) => {
+    await call(channel, value)
+    expect(display.pushToEngines).toHaveBeenCalledWith({ fps: true })
+    expect(display.pushToEngines).toHaveBeenCalledAfter(spy(cfg[name]))
+  })
+
+  it('sends the FPS limit with a reset that changed it', async () => {
+    spy(cfg.getDefaultFps).mockReturnValueOnce(30).mockReturnValue(null)
+    await call(IpcChannels.CONFIG_RESET_ENGINE_SETTINGS)
+    expect(display.pushToEngines).toHaveBeenCalledWith(expect.objectContaining({ fps: true }))
+
+    spy(display.pushToEngines).mockClear()
+    spy(cfg.getRecommendedFpsEnabled).mockReturnValueOnce(false).mockReturnValue(true)
+    await call(IpcChannels.CONFIG_RESET_ENGINE_SETTINGS)
+    expect(display.pushToEngines).toHaveBeenCalledWith(expect.objectContaining({ fps: true }))
   })
 
   it('resets the engine settings and sends flags, volume and audio as one push', async () => {
@@ -245,6 +286,35 @@ describe('paths and libraries', () => {
       { path: '/c', name: 'C' }
     ])
     expect(watcher.restartWatcher).toHaveBeenCalled()
+  })
+
+  it('expands ~ and refuses folders that already have another job', async () => {
+    spy(await import('../services/workshop-lock.service').then((m) => m.onWorkshopPathChanged)).mockResolvedValue(undefined)
+    await call(IpcChannels.CONFIG_SET_WORKSHOP_PATH, '~/not-there-yet')
+    expect(cfg.setConfiguredWorkshopPath).toHaveBeenCalledWith(path.join(os.homedir(), 'not-there-yet'))
+    await expect(call(IpcChannels.CONFIG_SET_WORKSHOP_PATH, 'Steam')).rejects.toThrow('folderChoice.notAbsolute')
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wem-choice-'))
+    const [real, alias, other] = ['real', 'alias', 'other'].map((name) => path.join(tmp, name))
+    fs.mkdirSync(real)
+    fs.mkdirSync(other)
+    fs.symlinkSync(real, alias)
+    spy(paths.getWorkshopPath).mockReturnValue(alias)
+    await expect(call(IpcChannels.CONFIG_SET_BACKUP_PATH, real)).rejects.toThrow('folderChoice.isWorkshop')
+    await expect(call(IpcChannels.CONFIG_SET_BACKUP_PATH, os.homedir())).rejects.toThrow('folderChoice.tooBroad')
+    await expect(call(IpcChannels.CONFIG_SET_BACKUP_PATH, path.join(tmp, 'nope'))).rejects.toThrow('folderChoice.missing')
+    spy(cfg.getExtraLibraries).mockReturnValue([{ path: other, name: 'o' }])
+    await expect(call(IpcChannels.CONFIG_SET_BACKUP_PATH, other)).rejects.toThrow('folderChoice.isLibrary')
+    spy(cfg.getExtraLibraries).mockReturnValue([])
+    await call(IpcChannels.CONFIG_SET_BACKUP_PATH, other)
+    expect(cfg.setConfiguredBackupPath).toHaveBeenCalledWith(other)
+
+    spy(cfg.getConfiguredBackupPath).mockReturnValue(other)
+    await expect(call(IpcChannels.CONFIG_SET_EXTRA_LIBRARIES, [{ path: other, name: 'o' }])).rejects.toThrow('folderChoice.isBackup')
+    spy(cfg.getExtraLibraries).mockReturnValue([{ path: other, name: 'o' }])
+    await call(IpcChannels.CONFIG_SET_EXTRA_LIBRARIES, [{ path: other, name: 'renamed' }])
+    expect(cfg.setExtraLibraries).toHaveBeenLastCalledWith([{ path: other, name: 'renamed' }])
+    fs.rmSync(tmp, { recursive: true, force: true })
   })
 
   it('returns the picked folder or null', async () => {

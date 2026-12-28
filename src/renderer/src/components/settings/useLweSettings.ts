@@ -1,28 +1,32 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import type { AppConfigSnapshot as AppConfig, EditorStatus, LwePrebuiltTarget, LinuxDistro } from '@shared/types'
-import { lweStatusQuery, useLweInstallProgress } from '../../hooks/queries'
+import type { LwePrebuiltTarget, LinuxDistro } from '@shared/types'
+import { ipcMessage } from '@shared/ipcError'
+import { invalidateEngine, lweStatusQuery, useConfig, useEngineInstall, useLweInstallProgress } from '../../hooks/queries'
 import { t } from '../../i18n'
-import { useBoolSetting } from '../../hooks/useBoolSetting'
+import { useConfigToggle } from '../../hooks/useConfigToggle'
 import { useBusy } from '../../hooks/useBusy'
 import { useTransientFlag } from '../../hooks/useTransientFlag'
+import { useDraft } from './useSavedText'
 
 export function useLweSettings() {
   const queryClient = useQueryClient()
   const { data: lweStatus = null } = useQuery({ ...lweStatusQuery, staleTime: 0 })
-  const [editorStatus, setEditorStatus] = useState<EditorStatus | null>(null)
+  const { data: editorStatus = null } = useQuery({ queryKey: ['editor-status'], queryFn: () => window.electronAPI.editor.status(), staleTime: 0 })
   const [editorMsg, setEditorMsg] = useState<string | null>(null)
-  const [lweRepoUrl, setLweRepoUrl] = useState('')
-  const [lweRepoBranch, setLweRepoBranch] = useState('')
-  const [lweCmakeArgs, setLweCmakeArgs] = useState('')
-  const [defaultLweRepo, setDefaultLweRepo] = useState('')
+  const config = useConfig()
+  const [savingRepo, runSaveRepo] = useBusy()
+  const repoUrl = useDraft(config?.lweRepoUrl ?? '', savingRepo)
+  const repoBranch = useDraft(config?.lweRepoBranch ?? '', savingRepo)
+  const cmakeArgs = useDraft(config?.lweCmakeArgs ?? '', savingRepo)
   const [repoSaved, flashRepoSaved, setRepoSaved] = useTransientFlag(2000)
-  const { progress: lweProgress, run: runLweInstall } = useLweInstallProgress()
+  const { progress: lweProgress, setProgress: setLweProgress, run: runLweInstall } = useLweInstallProgress()
+  const { install: installPrebuilt } = useEngineInstall()
   const lweInstalling = lweProgress !== null && !['done', 'error', 'installing-deps'].includes(lweProgress.stage)
   const depsInstalling = lweProgress?.stage === 'installing-deps'
   const [distro, setDistro] = useState<LinuxDistro | null>(null)
   const { data: libnodeNeeded = false } = useQuery<boolean>({
-    queryKey: ['lwe-libnode-needed', lweProgress?.stage],
+    queryKey: ['lwe-libnode-needed'],
     queryFn: () => window.electronAPI.lwe.libnodeNeeded()
   })
   const [prebuiltTarget, setPrebuiltTarget] = useState<LwePrebuiltTarget | null>(null)
@@ -33,37 +37,17 @@ export function useLweSettings() {
   const [uninstallMsg, setUninstallMsg] = useState<string | null>(null)
   const [killingLwe, runKill] = useBusy()
   const [killMsg, setKillMsg] = useState<string | null>(null)
-  const killLweOnQuit = useBoolSetting((value) => window.electronAPI.config.setKillLweOnQuit(value))
-  const skipPlaylistResume = useBoolSetting((value) => window.electronAPI.config.setSkipPlaylistResume(value))
-  const pauseWallpaperWithPlaylist = useBoolSetting((value) => window.electronAPI.config.setPauseWallpaperWithPlaylist(value))
-  const freshProcessOnPathChange = useBoolSetting((value) => window.electronAPI.config.setFreshProcessOnPathChange(value))
-  const stopPlaylistsOnKillAll = useBoolSetting((value) => window.electronAPI.config.setStopPlaylistsOnKillAll(value))
-  const forgetOnKillAll = useBoolSetting((value) => window.electronAPI.config.setForgetOnKillAll(value))
-
-  function applyConfig(cfg: AppConfig) {
-    setLweRepoUrl(cfg.lweRepoUrl ?? '')
-    setLweRepoBranch(cfg.lweRepoBranch ?? '')
-    setLweCmakeArgs(cfg.lweCmakeArgs ?? '')
-    setDefaultLweRepo(cfg.defaultLweRepoUrl)
-    killLweOnQuit.set(cfg.killLweOnQuit)
-    skipPlaylistResume.set(cfg.skipPlaylistResume)
-    pauseWallpaperWithPlaylist.set(cfg.pauseWallpaperWithPlaylist)
-    freshProcessOnPathChange.set(cfg.freshProcessOnPathChange)
-    stopPlaylistsOnKillAll.set(cfg.stopPlaylistsOnKillAll)
-    forgetOnKillAll.set(cfg.forgetOnKillAll)
-  }
+  const killLweOnQuit = useConfigToggle('killLweOnQuit', (value) => window.electronAPI.config.setKillLweOnQuit(value))
+  const skipPlaylistResume = useConfigToggle('skipPlaylistResume', (value) => window.electronAPI.config.setSkipPlaylistResume(value))
+  const pauseWallpaperWithPlaylist = useConfigToggle('pauseWallpaperWithPlaylist', (value) => window.electronAPI.config.setPauseWallpaperWithPlaylist(value))
+  const freshProcessOnPathChange = useConfigToggle('freshProcessOnPathChange', (value) => window.electronAPI.config.setFreshProcessOnPathChange(value))
+  const stopPlaylistsOnKillAll = useConfigToggle('stopPlaylistsOnKillAll', (value) => window.electronAPI.config.setStopPlaylistsOnKillAll(value))
+  const forgetOnKillAll = useConfigToggle('forgetOnKillAll', (value) => window.electronAPI.config.setForgetOnKillAll(value))
 
   useEffect(() => {
-    window.electronAPI.editor.status().then(setEditorStatus).catch(console.error)
     window.electronAPI.lwe.detectDistro().then(setDistro).catch(console.error)
     window.electronAPI.lwe.prebuiltTarget().then(setPrebuiltTarget).catch(console.error)
   }, [])
-
-  useEffect(() => {
-    if (lweProgress?.stage === 'done' || lweProgress?.stage === 'error') {
-      window.electronAPI.editor.status().then(setEditorStatus).catch(console.error)
-    }
-  }, [lweProgress])
 
   function handleInstallDeps() {
     return runLweInstall(
@@ -81,10 +65,12 @@ export function useLweSettings() {
     )
   }
 
-  async function saveRepo() {
-    await window.electronAPI.config.setLweRepo(lweRepoUrl.trim() || null, lweRepoBranch.trim() || null)
-    await window.electronAPI.config.setLweCmakeArgs(lweCmakeArgs.trim() || null)
-  }
+  const saveRepo = () => runSaveRepo(async () => {
+    await window.electronAPI.config.setLweRepo(repoUrl.text.trim() || null, repoBranch.text.trim() || null)
+    await window.electronAPI.config.setLweCmakeArgs(cmakeArgs.text.trim() || null)
+    await queryClient.invalidateQueries({ queryKey: ['config'] })
+    for (const field of [repoUrl, repoBranch, cmakeArgs]) field.drop()
+  })
 
   async function handleSaveRepo() {
     await saveRepo()
@@ -102,14 +88,6 @@ export function useLweSettings() {
     )
   }
 
-  function handleInstallPrebuilt() {
-    return runLweInstall(
-      { stage: 'downloading', message: t('lwe.startingDownload'), percentage: 0 },
-      () => window.electronAPI.lwe.installPrebuilt(),
-      'lwe.installFailed'
-    )
-  }
-
   async function handleUninstallLwe() {
     if (!confirm(t('lwe.uninstallConfirm'))) return
     setUninstallMsg(null)
@@ -117,9 +95,11 @@ export function useLweSettings() {
       try {
         const result = await window.electronAPI.lwe.uninstall()
         setUninstallMsg(result.message)
-        void queryClient.invalidateQueries({ queryKey: lweStatusQuery.queryKey })
+        // the line of an earlier install would go on saying that it is there
+        if (result.ok) setLweProgress(null)
+        invalidateEngine(queryClient)
       } catch (err) {
-        setUninstallMsg(t('lwe.uninstallFailed', { error: (err as Error).message }))
+        setUninstallMsg(t('lwe.uninstallFailed', { error: ipcMessage(err) }))
       }
     })
   }
@@ -137,7 +117,7 @@ export function useLweSettings() {
         const result = await window.electronAPI.lwe.killAll()
         setKillMsg(result.message)
       } catch (err) {
-        setKillMsg(t('setup.failed', { error: (err as Error).message }))
+        setKillMsg(t('setup.failed', { error: ipcMessage(err) }))
       }
     })
   }
@@ -145,17 +125,13 @@ export function useLweSettings() {
   const isBusy = lweInstalling || depsInstalling || uninstalling
 
   return {
-    applyConfig,
     lweStatus,
     editorStatus,
     editorMsg,
-    lweRepoUrl,
-    setLweRepoUrl,
-    lweRepoBranch,
-    setLweRepoBranch,
-    lweCmakeArgs,
-    setLweCmakeArgs,
-    defaultLweRepo,
+    repoUrl,
+    repoBranch,
+    cmakeArgs,
+    defaultLweRepo: config?.defaultLweRepoUrl ?? '',
     repoSaved,
     setRepoSaved,
     lweProgress,
@@ -182,7 +158,7 @@ export function useLweSettings() {
     handleInstallLibnode,
     handleSaveRepo,
     handleInstallLwe,
-    handleInstallPrebuilt,
+    handleInstallPrebuilt: () => installPrebuilt(),
     handleUninstallLwe,
     handleOpenEditor,
     handleKillAllLwe

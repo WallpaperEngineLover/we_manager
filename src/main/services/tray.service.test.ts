@@ -10,8 +10,10 @@ const m = vi.hoisted(() => ({
   playlists: [] as { id: string; title: string }[],
   editor: undefined as string | undefined,
   listeners: [] as (() => void)[],
+  playlistListeners: [] as (() => void)[],
   quit: vi.fn<() => void>(),
-  toggle: vi.fn<() => void>(),
+  pause: vi.fn<() => void>(),
+  resume: vi.fn<() => void>(),
   next: vi.fn<() => Promise<void>>(() => Promise.resolve()),
   message: vi.fn<(options: { message: string }) => Promise<void>>(() => Promise.resolve()),
   launch: vi.fn<() => Promise<{ ok: boolean; message?: string }>>(() => Promise.resolve({ ok: true }))
@@ -37,23 +39,30 @@ vi.mock('electron', () => {
 vi.mock('./playlist-player.service', () => ({
   getPlaybackState: () => m.state,
   getPlaybackStates: () => [m.state],
-  togglePlayback: m.toggle,
+  togglePlayback: () => undefined,
   nextItem: m.next,
   previousItem: () => undefined,
-  pausePlaylist: () => undefined,
-  resumePlaylist: () => undefined,
+  pausePlaylist: m.pause,
+  resumePlaylist: m.resume,
   onPlaybackStateChanged: (cb: () => void) => { m.listeners.push(cb); return () => { m.listeners.splice(m.listeners.indexOf(cb), 1) } }
 }))
 vi.mock('./playlist-pause.service', () => ({ setWallpapersPaused: () => undefined }))
-vi.mock('./playlist.service', () => ({ getAllPlaylists: () => m.playlists }))
+vi.mock('./playlist.service', () => ({
+  getAllPlaylists: () => m.playlists,
+  onPlaylistsChanged: (cb: () => void) => { m.playlistListeners.push(cb); return () => { m.playlistListeners.splice(m.playlistListeners.indexOf(cb), 1) } }
+}))
 vi.mock('./editor.service', () => ({ findEditorBinary: () => m.editor, launchEditor: m.launch }))
 vi.mock('../i18n', () => ({ t: (k: string, p?: { title?: string }) => (p?.title ? `${k}:${p.title}` : k) }))
 vi.mock('../../../resources/icon.png?asset', () => ({ default: '/icon.png' }))
 
 const svc = await import('./tray.service')
 const { setMainWindow } = await import('../utils/notifyWindow')
+const { setCommandForwarder } = await import('./playback-control')
 
-const win = (visible = true) => ({ isDestroyed: () => false, isVisible: () => visible, hide: vi.fn<() => void>(), show: vi.fn<() => void>() })
+const win = (visible = true, minimized = false) => ({
+  isDestroyed: () => false, isVisible: () => visible, isMinimized: () => minimized,
+  hide: vi.fn<() => void>(), show: vi.fn<() => void>(), restore: vi.fn<() => void>(), focus: vi.fn<() => void>()
+})
 function createTray(w = win()) {
   setMainWindow(w as never)
   svc.createTray()
@@ -95,6 +104,33 @@ describe('the tray', () => {
     expect(hidden.show).toHaveBeenCalledTimes(2)
   })
 
+  it('brings a minimized window back instead of hiding it', () => {
+    const w = createTray(win(true, true))
+    byLabel('tray.show').click!()
+    expect(w.hide).not.toHaveBeenCalled()
+    expect(w.restore).toHaveBeenCalled()
+    expect(w.show).toHaveBeenCalled()
+  })
+
+  it('names what the window entry does after a refresh', () => {
+    createTray(win(true))
+    setMainWindow(win(false) as never)
+    svc.refreshTray()
+    expect(byLabel('tray.show')).toBeTruthy()
+  })
+
+  it('keeps an ampersand in a playlist name and follows a new name', () => {
+    m.state = { playlistId: 'p', isPlaying: true }
+    m.playlists = [{ id: 'p', title: 'R&B' }]
+    createTray()
+    expect(byLabel('tray.playing:R&&B')).toBeTruthy()
+    m.playlists = [{ id: 'p', title: 'Soul' }]
+    m.playlistListeners[0]()
+    expect(byLabel('tray.playing:Soul')).toBeTruthy()
+    svc.destroyTray()
+    expect(m.playlistListeners).toHaveLength(0)
+  })
+
   it('shows what plays and enables the controls only with a playlist', () => {
     createTray()
     expect(byLabel('tray.noPlaylist').enabled).toBe(false)
@@ -107,18 +143,29 @@ describe('the tray', () => {
     expect(byLabel('tray.playing:Mix')).toBeTruthy()
     expect(byLabel('common.pause').enabled).toBe(true)
     byLabel('common.pause').click!()
-    expect(m.toggle).toHaveBeenCalled()
+    expect(m.pause).toHaveBeenCalled()
   })
 
   it('resumes a paused playlist and skips to the next item, then rebuilds the menu', async () => {
     m.state = { playlistId: 'p', isPlaying: false }
     createTray()
     byLabel('common.resume').click!()
-    expect(m.toggle).toHaveBeenCalled()
+    expect(m.resume).toHaveBeenCalled()
     const before = m.menus.length
     byLabel('tray.next').click!()
     await vi.waitFor(() => { expect(m.menus.length).toBeGreaterThan(before) })
     expect(m.next).toHaveBeenCalled()
+  })
+
+  it('asks a server for what the entry says, also when that does something else than this PC', () => {
+    const sent: string[] = []
+    setCommandForwarder((command) => sent.push(command), () => ({ playlistId: 'p', isPlaying: true, currentItemId: '1' }))
+    m.state = { playlistId: 'p', isPlaying: false }
+    createTray()
+    byLabel('common.resume').click!()
+    setCommandForwarder(null)
+    expect(sent).toEqual(['resume'])
+    expect(m.resume).toHaveBeenCalled()
   })
 
   it('rebuilds when the playback changes, and stops listening once destroyed', () => {

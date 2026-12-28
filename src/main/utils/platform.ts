@@ -7,6 +7,7 @@ import { execFileAsync } from './exec'
 import { hostCommand } from './flatpak'
 import { COMPOSITOR_VARS } from './compositorVars'
 import { runtimeDir } from './xdg'
+import { isExecutableFile } from './fsutil'
 
 function hostOutput(commandLine: string, timeout: number): string {
   const [program, ...args] = commandLine.split(' ')
@@ -229,36 +230,43 @@ export function getMirroredScreens(): string[] {
   }
 }
 
-/** Output names from the unindented lines of `wlr-randr` */
+/** Output names from the unindented lines of `wlr-randr`, a switched off one has `Enabled: no` below its name */
 export function parseWlrRandr(output: string): string[] {
   return output
-    .split('\n')
-    .filter((line) => /^[A-Za-z]/.test(line) && !line.startsWith(' '))
-    .map((line) => line.split(/\s+/)[0])
-    .filter(Boolean)
+    .split(/\n(?=\S)/)
+    .filter((block) => /^[A-Za-z]/.test(block) && !/^\s+Enabled: no\b/m.test(block))
+    .map((block) => block.split(/\s+/)[0])
 }
 
-/** Output names from the `Output: <id> <name>` lines of `kscreen-doctor --outputs` */
+/**
+ * Output names from the `Output: <id> <name>` lines of `kscreen-doctor --outputs`. `enabled` or `disabled` follows at once
+ * (Plasma 5) or after a uuid; further down HDR and others can be `disabled` too
+ */
 export function parseKscreenOutputs(output: string): string[] {
   const clean = output.replace(/\x1b\[[0-9;]*m/g, '')
   return clean
-    .split('\n')
-    .map((line) => line.match(/Output:\s+\d+\s+(\S+)/)?.[1] ?? null)
-    .filter((name): name is string => name !== null)
+    .split('Output:')
+    .slice(1)
+    .map((block) => block.trim().split(/\s+/))
+    .filter(([id, name, ...rest]) => /^\d+$/.test(id) && name && !rest.slice(0, 2).includes('disabled'))
+    .map(([, name]) => name)
 }
 
-/** gdbus prints Mutter's monitors as ('connector', 'vendor', 'product', 'serial') tuples */
+/**
+ * gdbus prints Mutter's monitors as ('connector', 'vendor', 'product', 'serial') tuples: all of them first, each in a
+ * tuple of its own, then in lists the ones that show something
+ */
 export function parseMutterConnectors(output: string): string[] {
-  return [...new Set([...output.matchAll(/\(\('([^']+)',\s*'[^']*',\s*'[^']*',\s*'[^']*'\)/g)].map((m) => m[1]))]
+  const monitors = [...output.matchAll(/(\(?)\('([^']+)',\s*'[^']*',\s*'[^']*',\s*'[^']*'\)/g)]
+  const showing = monitors.filter(([, own]) => !own)
+  return [...new Set((showing.length > 0 ? showing : monitors).map((m) => m[2]))]
 }
 
-/** The names of the `NAME connected ...` lines of xrandr */
+/** The names of the `NAME connected ...` lines of xrandr, without a geometry the output is switched off */
 export function parseXrandrConnected(output: string): string[] {
-  return output
-    .split('\n')
-    .filter((line) => / connected/i.test(line))
-    .map((line) => line.split(/\s+/)[0])
-    .filter(Boolean)
+  const connected = output.split('\n').filter((line) => /\S connected/i.test(line))
+  const showing = connected.filter((line) => /\d+x\d+\+\d+\+\d+/.test(line))
+  return (showing.length > 0 ? showing : connected).map((line) => line.split(/\s+/)[0])
 }
 
 const MUTTER_STATE_COMMAND =
@@ -400,41 +408,17 @@ export function refreshDesktopTheme(maxAgeMs = COLOR_SCHEME_REFRESH_MS): Promise
   })
 }
 
-const commandCache = new Map<string, boolean>()
-
-export function isCommandAvailable(cmd: string): boolean {
-  if (commandCache.has(cmd)) return commandCache.get(cmd)!
-  let found = false
+export function findCommand(cmd: string): string | undefined {
   if (process.platform === 'win32') {
     try {
-      execSync(`where ${cmd}`, { stdio: 'ignore' })
-      found = true
-    } catch { }
-  } else {
-    // a PATH search of our own: minimal systems (openSUSE) ship without which(1)
-    const dirs = [...(process.env.PATH ?? '').split(':'), '/usr/local/sbin', '/usr/sbin', '/sbin'].filter(Boolean)
-    found = dirs.some((dir) => {
-      try {
-        fs.accessSync(path.join(dir, cmd), fs.constants.X_OK)
-        return true
-      } catch {
-        return false
-      }
-    })
+      return execSync(`where ${cmd}`, { encoding: 'utf8' }).trim()
+    } catch {
+      return undefined
+    }
   }
-  commandCache.set(cmd, found)
-  return found
+  // a PATH search of our own: minimal systems (openSUSE) ship without which(1)
+  const dirs = [...(process.env.PATH ?? '').split(':'), '/usr/local/sbin', '/usr/sbin', '/sbin'].filter(Boolean)
+  return dirs.map((dir) => path.join(dir, cmd)).find(isExecutableFile)
 }
 
-export function invalidateCommandCache(cmd: string): void {
-  commandCache.delete(cmd)
-}
-
-export function whichCommand(cmd: string): string | undefined {
-  try {
-    const checker = process.platform === 'win32' ? 'where' : 'which'
-    return execSync(`${checker} ${cmd}`, { encoding: 'utf8' }).trim()
-  } catch {
-    return undefined
-  }
-}
+export const isCommandAvailable = (cmd: string): boolean => !!findCommand(cmd)

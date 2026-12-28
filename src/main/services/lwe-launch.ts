@@ -7,9 +7,11 @@ import { getFreshProcessOnPathChange } from './config.service'
 import { setTimeout as sleep } from 'timers/promises'
 import { ALL_SCREENS, type LweLaunchOptions, buildLweArgs } from './lwe-args'
 import { buildLweEnvVars, getLweBinaryPath, getLweStatus } from './lwe-binary'
+import { EngineCrashError, EngineStartError } from './lwe-errors'
 import { supports, supportsInputFile } from './lwe-features'
 import {
   CRASH_SIGNALS,
+  CRASH_WINDOW_MS,
   HISTORY_LINES_KEPT,
   LOG_LINES_KEPT,
   type LweInstance,
@@ -29,6 +31,7 @@ import {
   waitForExit
 } from './lwe-instances'
 import { canHotswapExisting, hotswapLweSettings, hotswapOptionsFor, launchKey } from './lwe-hotswap'
+import { keepNewest } from '../utils/collections'
 
 let launchesBlocked = false
 
@@ -102,9 +105,12 @@ function recordInstance(inst: LweInstance): void {
   }
 }
 
-function keepNewest(kept: string[], lines: string[], max: number): void {
-  kept.push(...lines)
-  if (kept.length > max) kept.splice(0, kept.length - max)
+// an engine that can't load the next wallpaper goes on with the one it had, a fresh start tells what is wrong with it
+function noteFailedSwap(inst: LweInstance): void {
+  const { swappedAt } = inst
+  if (swappedAt === null || inst.stopping || inst.failedSwap === swappedAt || Date.now() - swappedAt >= CRASH_WINDOW_MS) return
+  inst.failedSwap = swappedAt
+  emitExit(inst, true, 'the wallpaper switch failed')
 }
 
 function collectEngineOutput(inst: LweInstance, stream: 'stdout' | 'stderr') {
@@ -118,6 +124,9 @@ function collectEngineOutput(inst: LweInstance, stream: 'stdout' | 'stderr') {
     const renderer = /OpenGL renderer: (.+)/.exec(msg)
     if (renderer) noteEngineRenderer(renderer[1])
     if (/First frame drawn on|Hotswapping wallpaper to/.test(msg)) noteShown(inst)
+    const failed = /Hotswap failed(?:, invalid wallpaper at (.+)| for screen .+)/.exec(msg)
+    // the answer to an earlier switch can come after the next one was sent
+    if (failed && (failed[1] ?? inst.wallpaperPath) === inst.wallpaperPath) noteFailedSwap(inst)
   }
 }
 
@@ -145,6 +154,9 @@ function spawnEngine(
   return inst
 }
 
+// what env and the loader end with when the program itself can't start (a missing library), no wallpaper is to blame
+const NOT_STARTED = new Set([126, 127])
+
 const isCrash = (code: number | null, signal: NodeJS.Signals | null): boolean =>
   (signal !== null && CRASH_SIGNALS.has(signal)) || (code !== null && code !== 0)
 
@@ -158,9 +170,12 @@ function waitForEngineStart(inst: LweInstance, options: LweLaunchOptions): Promi
       const current = instances.get(screen) === inst
       dropInstance(screen, inst)
 
-      const crashed = isCrash(code, signal)
+      const notStarted = NOT_STARTED.has(code ?? 0)
+      const crashed = isCrash(code, signal) && !notStarted
       const description = signal ? `killed by ${signal}` : `exit code ${code}`
-      if (crashed) reject(new Error(`linux-wallpaperengine failed: ${inst.log.length ? inst.log.slice(-3).join('\n') : description}`))
+      const message = `linux-wallpaperengine failed: ${inst.log.length ? inst.log.slice(-3).join('\n') : description}`
+      if (notStarted) reject(new EngineStartError(message))
+      else if (crashed) reject(new EngineCrashError(message))
       else resolve()
 
       if (current && !inst.stopping) emitExit(inst, crashed, description)

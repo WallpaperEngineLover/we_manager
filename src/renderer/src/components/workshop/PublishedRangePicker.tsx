@@ -4,7 +4,7 @@ import { CalendarDays } from 'lucide-react'
 import { ContextMenu } from '../common/ContextMenu'
 import { t } from '../../i18n'
 import { CALENDAR_BUTTON_CLASS, CUSTOM, DAY_SELECT_CLASS, TrendDayOptions, formatDay } from './dayPickerParts'
-import type { PublishedRange, TrendDays } from './workshopFilters'
+import { isRealDate, type PublishedRange, type TrendDays } from './workshopFilters'
 
 interface Props {
   value: PublishedRange
@@ -20,7 +20,8 @@ function customLabel(range: { from: string; to: string }): string {
 export default function PublishedRangePicker({ value, onChange }: Props) {
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
   const custom = typeof value === 'object' ? value : null
-  const draft = custom ?? { from: '', to: '' }
+  const range = custom ?? { from: '', to: '' }
+  const [draft, setDraft] = useState(range)
 
   function toggleCalendar(button: HTMLElement) {
     if (anchor) {
@@ -28,11 +29,14 @@ export default function PublishedRangePicker({ value, onChange }: Props) {
       return
     }
     const rect = button.getBoundingClientRect()
+    setDraft(range)
     setAnchor({ x: rect.left, y: rect.bottom + 4 })
   }
 
   function setEnd(key: 'from' | 'to', day: string) {
-    const next = { ...draft, [key]: day }
+    setDraft((prev) => ({ ...prev, [key]: day }))
+    if (day && !isRealDate(day)) return
+    const next = { ...range, [key]: day }
     onChange(next.from || next.to ? next : 'any')
   }
 
@@ -74,8 +78,8 @@ export default function PublishedRangePicker({ value, onChange }: Props) {
                   <input
                     type="date"
                     value={draft[end]}
-                    min={(end === 'to' && draft.from) || undefined}
-                    max={(end === 'from' && draft.to) || undefined}
+                    min={(end === 'to' && range.from) || undefined}
+                    max={(end === 'from' && range.to) || undefined}
                     onChange={(e) => { setEnd(end, e.target.value) }}
                     className="rounded-lg bg-card px-2 py-1 text-sm text-gray-200 outline-none focus:ring-1 focus:ring-accent-500"
                   />
@@ -84,7 +88,10 @@ export default function PublishedRangePicker({ value, onChange }: Props) {
               <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => { onChange('any') }}
+                  onClick={() => {
+                    setDraft({ from: '', to: '' })
+                    onChange('any')
+                  }}
                   className="rounded-lg bg-fg/5 px-3 py-1 text-sm hover:bg-fg/10"
                 >
                   {t('common.clear')}

@@ -6,13 +6,13 @@ import {
   expandScreen,
   getDisplayTargets,
   getScreenAssignments,
-  isShownOn,
   showSpan,
   showSplitScreen,
   showWallpaper,
   testFreshLaunch
 } from '../services/display.service'
 import type { ApplyWallpaperOptions, ScreenTarget, SplitScreen, WallpaperMeta } from '@shared/types'
+import { refreshWallpaper } from '../services/wallpaper-refresh.service'
 import { setSplitScreen } from '../services/config.service'
 import { deleteThumbnail, generateThumbnail, useThumbnailFile } from '../services/thumbnail.service'
 import { pickThumbnail } from './pickThumbnail'
@@ -23,6 +23,8 @@ function requireWallpaper(id: string): WallpaperMeta {
   return wallpaper
 }
 
+const releasePlaylistScreens = (screens: ScreenTarget[]): void => { for (const screen of screens) releasePlaylistScreen(screen) }
+
 export function registerWallpaperHandlers(): void {
   ipcMain.handle(IpcChannels.WALLPAPER_GET_ASSIGNMENTS, () => getScreenAssignments())
 
@@ -32,14 +34,12 @@ export function registerWallpaperHandlers(): void {
     const wallpaper = requireWallpaper(options.wallpaperId)
 
     // a playlist would replace it again on its next switch
-    for (const target of expandScreen(options.screen)) releasePlaylistScreen(target)
-
-    const appliedPath = await showWallpaper(wallpaper, options.screen)
-
-    if (isShownOn(options.wallpaperId, options.screen)) countApplied(wallpaper.id)
-
-    return { ok: true, appliedPath }
+    const shown = await showWallpaper(wallpaper, options.screen, { beforeLaunch: releasePlaylistScreens })
+    if (shown) countApplied(wallpaper.id)
+    return { ok: true }
   })
+
+  ipcMain.handle(IpcChannels.WALLPAPER_REFRESH, (_e, id: string, patch: Partial<WallpaperMeta>) => refreshWallpaper(id, patch))
 
   ipcMain.handle(IpcChannels.WALLPAPER_SET_SPLIT, (_e, screen: ScreenTarget, split: SplitScreen | null) => {
     setSplitScreen(screen, split)
@@ -53,7 +53,7 @@ export function registerWallpaperHandlers(): void {
 
   ipcMain.handle(IpcChannels.WALLPAPER_SHOW_SPAN, async (_e, wallpaperId: string, screens: ScreenTarget[]) => {
     const wallpaper = requireWallpaper(wallpaperId)
-    const shown = await showSpan(wallpaper, screens, { beforeLaunch: (group) => { for (const s of group) releasePlaylistScreen(s) } })
+    const shown = await showSpan(wallpaper, screens, { beforeLaunch: releasePlaylistScreens })
     if (!shown) return { ok: false }
     countApplied(wallpaper.id)
     return { ok: true }

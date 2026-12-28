@@ -92,6 +92,34 @@ describe('SteamListCache', () => {
     await vi.waitFor(() => { expect(cache.list()).toEqual(['z']) })
   })
 
+  it('tries again soon when the first crawl of another account fails', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    let account = 1
+    let fails = false
+    const src = source([['a'], ['z']])
+    const crawl = src.crawl
+    src.getAccountId = async () => account
+    src.crawl = async (...args) => {
+      if (fails) throw new Error('window hidden')
+      return crawl(...args)
+    }
+    const cache = new SteamListCache('Test', 'test', src)
+    cache.maybeSync()
+    await vi.advanceTimersByTimeAsync(5000)
+    account = 2
+    fails = true
+    cache.maybeSync()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect((cache as unknown as { store: { store: { up: string[] } } }).store.store.up).toEqual([])
+    fails = false
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    cache.maybeSync()
+    await vi.advanceTimersByTimeAsync(10)
+    expect(cache.list()).toEqual(['z'])
+    vi.useRealTimers()
+  })
+
   describe('read-back', () => {
     afterEach(() => {
       vi.useRealTimers()
@@ -135,6 +163,18 @@ describe('SteamListCache', () => {
       await vi.advanceTimersByTimeAsync(6 * 60_000)
       expect(onVerified).toHaveBeenCalledWith('gone', false, false)
       expect(cache.has('gone')).toBe(true)
+    })
+
+    it('reports a refused change when the list already shows what Steam has', async () => {
+      vi.useFakeTimers()
+      for (const [listed, up] of [[[], true], [['x'], false]] as const) {
+        const cache = new SteamListCache('Test', 'test', source([[...listed]]))
+        const shown: boolean[] = []
+        cache.onVerified((id) => { shown.push(cache.has(id)) })
+        cache.record('x', up)
+        await vi.advanceTimersByTimeAsync(16 * 60_000)
+        expect(shown).toEqual([!up])
+      }
     })
 
     it('waits for Steam before reading back', async () => {

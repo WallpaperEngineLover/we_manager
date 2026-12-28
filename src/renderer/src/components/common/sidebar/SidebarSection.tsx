@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, Loader2, type LucideIcon } from 'lucide-react'
+import { t } from '../../../i18n'
 
 interface Props {
   icon: LucideIcon
@@ -11,12 +12,12 @@ interface Props {
   children: ReactNode
 }
 
-export function CustomBadge({ label }: { label: string }) {
-  return <span className="rounded-full bg-accent-600/30 px-1.5 normal-case text-accent-300">{label}</span>
+export function CustomBadge() {
+  return <span className="rounded-full bg-accent-600/30 px-1.5 normal-case text-accent-300">{t('thumb.customBadge')}</span>
 }
 
-export function LiveBadge({ label }: { label: string }) {
-  return <span className="rounded-full bg-green-600/30 px-1.5 normal-case text-green-300">{label}</span>
+export function LiveBadge() {
+  return <span className="rounded-full bg-green-600/30 px-1.5 normal-case text-green-300">{t('image.live')}</span>
 }
 
 interface HeaderProps extends Pick<Props, 'icon' | 'title' | 'busy' | 'badge' | 'hint'> {

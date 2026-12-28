@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { ComponentProps } from 'react'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkshopItem } from '@shared/types'
@@ -10,7 +11,7 @@ import WorkshopCard from './WorkshopCard'
 
 const item = { publishedFileId: '55', title: 'Forest', previewUrl: 'https://x/p.png', subscriptions: 1234, fileSize: 5 * 1024 * 1024, isSubscribed: false, creatorSteamId: '1' } as WorkshopItem
 
-type Props = Parameters<typeof WorkshopCard>[0]
+type Props = ComponentProps<typeof WorkshopCard>
 function props(extra: Partial<Props> = {}): Props {
   return {
     item,
@@ -50,7 +51,7 @@ describe('WorkshopCard', () => {
     renderWithProviders(<WorkshopCard {...p} />)
     const subscribe = [...document.querySelectorAll('button')].find((b) => b.className.includes('group-hover:opacity-100'))!
     fireEvent.click(subscribe)
-    expect(p.onSubscribe).toHaveBeenCalledTimes(1)
+    expect(p.onSubscribe).toHaveBeenCalledExactlyOnceWith('55')
     expect(p.onSelect).not.toHaveBeenCalled()
   })
 
@@ -61,8 +62,8 @@ describe('WorkshopCard', () => {
     expect(card.getAttribute('data-workshop-id')).toBe('55')
     fireEvent.click(card)
     fireEvent.contextMenu(card)
-    expect(p.onSelect).toHaveBeenCalled()
-    expect(p.onContextMenu).toHaveBeenCalled()
+    expect(p.onSelect).toHaveBeenCalledWith('55', expect.anything())
+    expect(p.onContextMenu).toHaveBeenCalledWith(expect.anything(), '55')
   })
 
   it.each([
@@ -104,7 +105,7 @@ describe('WorkshopCard', () => {
     const play = screen.getByTitle(t('play.wallpaper')) as HTMLButtonElement
     fireEvent.click(play)
     fireEvent.click(play)
-    expect(p.onPlay).toHaveBeenCalledTimes(1)
+    expect(p.onPlay).toHaveBeenCalledExactlyOnceWith('55')
     await waitFor(() => { expect(play.disabled).toBe(true) })
     finish()
     await waitFor(() => { expect(play.disabled).toBe(false) })
@@ -118,6 +119,17 @@ describe('WorkshopCard', () => {
   it('marks an ignored creator', () => {
     renderWithProviders(<WorkshopCard {...props({ ignored: true })} />)
     expect(screen.getByText(t('workshop.ignored'))).toBeTruthy()
+  })
+
+  it('marks a waiting and a failed download in list mode too', () => {
+    const { unmount } = renderWithProviders(<WorkshopCard {...props({ previewSize: 'list', subscribeState: 'download-queued' })} />)
+    expect(screen.getByTitle(t('subscribe.queuedDownload'))).toBeTruthy()
+    unmount()
+    const p = props({ previewSize: 'list', subscribeState: 'download-error' })
+    renderWithProviders(<WorkshopCard {...p} />)
+    fireEvent.click(screen.getByTitle(t('subscribe.downloadFailedRetry')))
+    expect(p.onSubscribe).toHaveBeenCalledTimes(1)
+    expect(p.onSelect).not.toHaveBeenCalled()
   })
 
   it('shows a row in list mode', () => {

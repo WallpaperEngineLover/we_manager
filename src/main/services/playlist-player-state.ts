@@ -28,6 +28,9 @@ export interface Player {
   clockRetryAt: number
   clockFellBack: string | null
   scheduledMode: string | null
+  /** The duration the timer waits for, null while something else ends the item */
+  armedSec: number | null
+  engineBroken: boolean
   /** The order of the round after this one, made early when the next item was looked up (a shuffle is drawn once) */
   nextOrder: { playlistId: string; updatedAt: number; night?: boolean; order: string[] } | null
   /** day / night playlists: the list that was up when last looked, a manual pick from the other one holds until it changes */
@@ -125,6 +128,8 @@ export function playerFor(screen: ScreenTarget): Player {
       clockRetryAt: 0,
       clockFellBack: null,
       scheduledMode: null,
+      armedSec: null,
+      engineBroken: false,
       nextOrder: null
     }
     players.set(screen, player)
@@ -162,10 +167,11 @@ export function getPlaybackStates(): PlaylistPlaybackState[] {
   return [...players.values()].map((p) => p.state)
 }
 
+/** LAN clients mirror the first of these that has a playlist, so a screen something else took comes last */
 export function getShowingStates(): PlaylistPlaybackState[] {
-  return [...players.values()].map(({ state, applying, showingId }) =>
-    applying && showingId ? { ...state, currentItemId: showingId } : state
-  )
+  return [...players.values()]
+    .sort((a, b) => Number(a.hold === 'released') - Number(b.hold === 'released'))
+    .map(({ state, applying, showingId }) => (applying && showingId ? { ...state, currentItemId: showingId } : state))
 }
 
 export function savedScreens(screen?: ScreenTarget): ScreenTarget[] {

@@ -17,6 +17,7 @@ earlier run left on its screen, and with WEM_OVERLAY_RUN set (we_manager started
 """
 
 import configparser
+import fnmatch
 import json
 import locale
 import math
@@ -41,9 +42,17 @@ except (ImportError, ValueError) as e:
     print(f'missing: {e}', file=sys.stderr)
     sys.exit(2)
 
-APPLETSRC = os.path.expanduser('~/.config/plasma-org.kde.plasma.desktop-appletsrc')
+CONFIG_HOME = os.environ.get('XDG_CONFIG_HOME', '')
+if not os.path.isabs(CONFIG_HOME):
+    CONFIG_HOME = os.path.expanduser('~/.config')
+APPLETSRC = os.path.join(CONFIG_HOME, 'plasma-org.kde.plasma.desktop-appletsrc')
 
-FOLDER_PLUGINS = ('org.kde.plasma.folder', 'org.kde.desktopcontainment')
+FOLDER_PLUGIN = 'org.kde.plasma.folder'
+# the "Desktop" layout, which shows widgets but no files
+PLAIN_PLUGIN = 'org.kde.desktopcontainment'
+
+# KDirModel's columns, what Folder View's sortMode holds
+SORT_MANUAL, SORT_NAME, SORT_SIZE, SORT_DATE, SORT_TYPE = '-1', '0', '1', '2', '6'
 
 ICON_SIZES = [22, 32, 48, 64, 96, 128, 256]
 SMALL_SPACING = 4
@@ -186,18 +195,17 @@ def kreadconfig(file, group, key):
     return ''
 
 
-def folder_view_containments(cp):
+def folder_view_containments(cp, plugin=FOLDER_PLUGIN):
     found = []
     for section in cp.sections():
         parts = section.split('][')
         if len(parts) != 2 or parts[0] != 'Containments':
             continue
-        if cp.get(section, 'plugin', fallback='') not in FOLDER_PLUGINS:
+        if cp.get(section, 'plugin', fallback='') != plugin:
             continue
         general = section + '][General'
         found.append({
             'section': section,
-            'plugin': cp.get(section, 'plugin', fallback=''),
             'screen': cp.getint(section, 'lastScreen', fallback=0),
             'activity': cp.get(section, 'activityId', fallback=''),
             'general': dict(cp.items(general)) if cp.has_section(general) else {},
@@ -211,6 +219,8 @@ def folder_view_for(cp, screen_index):
     for c in found:
         if c['screen'] == screen_index:
             return c
+    if any(c['screen'] == screen_index for c in folder_view_containments(cp, PLAIN_PLUGIN)):
+        return {'screen': screen_index, 'activity': '', 'general': {}, 'plain': True}
     return found[0] if found else {'screen': screen_index, 'activity': '', 'general': {}}
 
 
@@ -372,9 +382,14 @@ def screen_mapping(cp):
 
 
 def desktop_dir(general):
+    """The folder Folder View shows, None for a location that is no local folder (the files linked to an activity)"""
     url = general.get('url', '')
     if url.startswith('file://'):
         return urllib.parse.unquote(url[len('file://'):])
+    if url.startswith(('/', '~')):
+        return os.path.expanduser(url)
+    if url and not url.startswith('desktop:/'):
+        return None
     try:
         out = subprocess.run(['xdg-user-dir', 'DESKTOP'], capture_output=True, text=True, timeout=3)
         if out.returncode == 0 and out.stdout.strip():
@@ -387,7 +402,8 @@ def desktop_dir(general):
 def saved_positions(general, width, height):
     """Folder View keeps one entry per resolution: [item count, cells per stripe, name, stripe, index in stripe, ...]"""
     raw = general.get('positions', '')
-    if not raw:
+    # the ones of an earlier manual arrangement stay in the file while Folder View sorts
+    if not raw or general.get('sortMode', SORT_NAME) != SORT_MANUAL:
         return {}
     try:
         data = json.loads(raw)
@@ -410,16 +426,27 @@ def saved_positions(general, width, height):
     return icons
 
 
+def type_and_icon(path):
+    info = Gio.File.new_for_path(path).query_info('standard::icon,standard::content-type',
+                                                   Gio.FileQueryInfoFlags.NONE, None)
+    content_type = info.get_content_type()
+    if content_type != 'application/x-zerosize':
+        return content_type, info.get_icon()
+    content_type = Gio.content_type_guess(path, None)[0]
+    return content_type, Gio.content_type_get_icon(content_type)
+
+
+def content_type_of(path):
+    try:
+        return type_and_icon(path)[0]
+    except GLib.Error:
+        return ''
+
+
 def icon_for_path(path):
     names = []
     try:
-        info = Gio.File.new_for_path(path).query_info('standard::icon,standard::content-type',
-                                                       Gio.FileQueryInfoFlags.NONE, None)
-        content_type = info.get_content_type()
-        icon = info.get_icon()
-        if content_type == 'application/x-zerosize':
-            content_type = Gio.content_type_guess(path, None)[0]
-            icon = Gio.content_type_get_icon(content_type)
+        content_type, icon = type_and_icon(path)
         if isinstance(icon, Gio.ThemedIcon):
             names = [n for n in icon.get_names() if n != 'text-x-generic']
         generic = Gio.content_type_get_generic_icon_name(content_type)
@@ -446,30 +473,69 @@ def desktop_entry(path):
     return values[0], values[1]
 
 
-def read_entries(directory, dirs_first, descending, entry_names):
+def file_filter(general):
+    """Whether Folder View shows a file: filterMode 0 = all, 1 = only the matching ones, 2 = all but those"""
+    mode = general.get('filterMode', '0')
+    hidden = general.get('showHiddenFiles', 'false') == 'true'
+    patterns = general.get('filterPattern', '*').lower().split(' ')
+    types = set(config_list(general.get('filterMimeTypes', 'all/all'))) - {''}
+
+    def matches(name, path):
+        if patterns != [''] and not any(fnmatch.fnmatchcase(name.lower(), p) for p in patterns):
+            return False
+        if not types:
+            return mode == '1'
+        return bool(types & {'all/all', 'all/allfiles'}) or content_type_of(path) in types
+
+    def shown(name, path):
+        if name.startswith('.') and not hidden:
+            return False
+        return mode not in ('1', '2') or matches(name, path) == (mode == '1')
+
+    return shown
+
+
+def sort_value(path, is_dir, mode):
+    try:
+        if mode == SORT_SIZE:
+            return len(os.listdir(path)) if is_dir else os.stat(path).st_size
+        if mode == SORT_DATE:
+            return int(os.stat(path).st_mtime)
+    except OSError:
+        return -1
+    if mode == SORT_TYPE:
+        return Gio.content_type_get_description(content_type_of(path) or 'application/octet-stream')
+    return 0
+
+
+def read_entries(directory, general, entry_names):
     entries = []
     try:
-        names = os.listdir(directory)
+        names = os.listdir(directory) if directory else []
     except OSError:
         return entries
+    mode = general.get('sortMode', SORT_NAME)
+    shown = file_filter(general)
     for name in names:
-        if name.startswith('.'):
-            continue
         path = os.path.join(directory, name)
+        if not shown(name, path):
+            continue
         label, icon = (None, None)
         if name.endswith('.desktop'):
             label, icon = desktop_entry(path)
             if not entry_names:
                 label = None
+        is_dir = os.path.isdir(path)
         entries.append({
             'file': name,
             'label': label or name,
             'icon': [icon] if icon else icon_for_path(path),
-            'dir': os.path.isdir(path),
+            'dir': is_dir,
+            'sort': sort_value(path, is_dir, mode),
         })
-    key = lambda e: locale.strxfrm(e['label'].casefold())
-    entries.sort(key=key, reverse=descending)
-    if dirs_first:
+    key = lambda e: (e['sort'], locale.strxfrm(e['label'].casefold()))
+    entries.sort(key=key, reverse=general.get('sortDesc', 'false') == 'true')
+    if general.get('sortDirsFirst', 'true') != 'false' or mode == SORT_SIZE:
         entries.sort(key=lambda e: not e['dir'])
     return entries
 
@@ -660,7 +726,7 @@ def choose_monitor(display, connector):
     return monitors, index
 
 
-def icon_widget(entry, m, theme):
+def icon_widget(entry, m, theme, scale):
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SMALL_SPACING)
     box.set_size_request(m.cell_w, m.cell_h)
     box.set_halign(Gtk.Align.START)
@@ -674,7 +740,7 @@ def icon_widget(entry, m, theme):
         image.set_from_file(names[0])
     else:
         usable = [n for n in names if theme.has_icon(n)] or ['application-x-executable']
-        paintable = theme.lookup_icon(usable[0], None, m.icon, 1, Gtk.TextDirection.NONE,
+        paintable = theme.lookup_icon(usable[0], None, m.icon, scale, Gtk.TextDirection.NONE,
                                       Gtk.IconLookupFlags(0))
         trace('  usable', usable, 'paintable', paintable)
         if m.exact:
@@ -720,6 +786,9 @@ class Overlay:
         self.empty = cairo.Region()
         self.window = None
         self.app = None
+        self.folder = None
+        self.folder_monitor = None
+        self.config_monitor = None
         self.parent = os.getppid()
         self.orphaned = ORPHANED
 
@@ -775,15 +844,16 @@ class Overlay:
         general = containment['general']
         trace(f'monitor {self.index} {geo.x},{geo.y} {geo.width}x{geo.height} plasma screen {screen} reserved {reserved}')
         if DEBUG:
-            trace('folder views', [(c['section'], c['plugin'], c['screen'], c['activity']) for c in folder_view_containments(cp)])
+            trace('folder views', [(c['section'], c['screen'], c['activity']) for c in folder_view_containments(cp)])
             trace('chosen', containment.get('section', 'fallback'), 'general', general)
         m = Metrics(general, self.font_px, view_w, view_h)
         saved = saved_positions(general, geo.width, geo.height)
         on_desktop = general.get('url', '') in ('', 'desktop:/')
-        entries = read_entries(desktop_dir(general), general.get('sortDirsFirst', 'true') != 'false',
-                               general.get('sortDesc', 'false') == 'true', on_desktop)
+        folder = None if containment.get('plain') else desktop_dir(general)
+        self.watch_folder(folder)
+        entries = read_entries(folder, general, on_desktop)
         if DEBUG:
-            trace('desktop dir', desktop_dir(general), 'entries', [(e['file'], e['dir']) for e in entries])
+            trace('desktop dir', folder, 'entries', [(e['file'], e['dir']) for e in entries])
         if on_desktop:
             mapping = screen_mapping(cp)
             trace('screen mapping', mapping)
@@ -810,7 +880,7 @@ class Overlay:
             if right:
                 x = view_w - (col + 1) * m.cell_w
             trace('draw', e['file'], 'cell', (col, row), 'at', (x, row * m.cell_h), 'icon names', e['icon'])
-            widget = icon_widget(e, m, theme)
+            widget = icon_widget(e, m, theme, self.window.get_scale_factor())
             self.layer.put(widget, pad_left + max(0, x), pad_top + max(0, row * m.cell_h))
             self.children.append(widget)
 
@@ -818,7 +888,7 @@ class Overlay:
         for wid, x, y, w, h, local_path, url in widgets:
             entry = widget_entry(local_path, url)
             trace('widget', entry['file'], 'at', (x, y), 'size', (w, h), 'icon names', entry['icon'])
-            widget = icon_widget(entry, WidgetMetrics(w, h, m.lines), theme)
+            widget = icon_widget(entry, WidgetMetrics(w, h, m.lines), theme, self.window.get_scale_factor())
             self.layer.put(widget, max(0, x), max(0, y))
             self.children.append(widget)
             self.widgets[wid] = {'node': widget, 'geo': (x, y, w, h)}
@@ -827,6 +897,22 @@ class Overlay:
         self.apply_input_region()
         if (width, height) != self.size:
             GLib.idle_add(self.relayout, width, height)
+
+    def watch(self, folder, changed):
+        try:
+            monitor = Gio.File.new_for_path(folder).monitor_directory(Gio.FileMonitorFlags.NONE, None)
+        except GLib.Error:
+            return None
+        monitor.connect('changed', changed)
+        return monitor
+
+    def watch_folder(self, folder):
+        if folder == self.folder:
+            return
+        if self.folder_monitor:
+            self.folder_monitor.cancel()
+        self.folder = folder
+        self.folder_monitor = self.watch(folder, self.schedule_rebuild) if folder else None
 
     def schedule_rebuild(self, *_):
         if self.rebuild:
@@ -940,7 +1026,7 @@ class Overlay:
 
     def on_activate(self, app):
         self.window = Gtk.Window(application=app)
-        screen, reserved, _live = plasma_layout(self.monitor.get_geometry(), self.index, self.monitors.get_n_items())
+        _screen, reserved, _live = plasma_layout(self.monitor.get_geometry(), self.index, self.monitors.get_n_items())
         self.reserved = reserved
         Gtk4LayerShell.init_for_window(self.window)
         Gtk4LayerShell.set_layer(self.window, Gtk4LayerShell.Layer.BOTTOM)
@@ -975,17 +1061,8 @@ class Overlay:
         if surface:
             surface.connect('layout', self.on_layout)
 
-        general = folder_view_for(read_config(APPLETSRC), screen)['general']
-        watched = [Gio.File.new_for_path(desktop_dir(general)),
-                   Gio.File.new_for_path(os.path.dirname(APPLETSRC))]
-        self.file_monitors = []
-        for f in watched:
-            try:
-                mon = f.monitor_directory(Gio.FileMonitorFlags.NONE, None)
-            except GLib.Error:
-                continue
-            mon.connect('changed', self.on_config_changed if f is watched[-1] else self.schedule_rebuild)
-            self.file_monitors.append(mon)
+        self.config_monitor = self.watch(CONFIG_HOME, self.on_config_changed)
+        self.window.connect('notify::scale-factor', self.schedule_rebuild)
         self.monitor.connect('notify::geometry', self.schedule_rebuild)
         self.monitors.connect('items-changed', self.on_monitors_changed)
 
@@ -1015,7 +1092,10 @@ def main():
         print('no Wayland layer-shell', file=sys.stderr)
         sys.exit(3)
 
-    locale.setlocale(locale.LC_ALL, '')
+    try:
+        locale.setlocale(locale.LC_ALL, '')
+    except locale.Error as e:
+        trace('locale', e)
 
     theme = kreadconfig('kdeglobals', 'Icons', 'Theme')
     if theme:

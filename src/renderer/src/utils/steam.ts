@@ -27,5 +27,6 @@ export const steamQueryOptions = {
   retry: shouldRetrySteamQuery,
   retryDelay: 5000,
   refetchOnWindowFocus: false,
-  refetchOnReconnect: false
+  // one that failed without a network is tried again, what is already shown stays
+  refetchOnReconnect: ({ state }: { state: { data: unknown; status: string } }) => state.data === undefined || state.status === 'error'
 } as const

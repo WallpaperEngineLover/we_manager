@@ -1,6 +1,7 @@
 import { isNightItem } from '@shared/dayNight'
-import type { Playlist, PlaylistPlaybackState, ScreenTarget } from '@shared/types'
+import type { Playlist, PlaylistPlaybackState, ScreenTarget, WallpaperMeta } from '@shared/types'
 import { getAllPlaylists, getPlaylist } from './playlist.service'
+import { getWallpaper } from './library.service'
 import { getLweStatus } from './lwe-binary'
 import { ALL_SCREENS } from './lwe-args'
 import { getAutostartPlaylistId, getSkipPlaylistResume } from './config.service'
@@ -9,10 +10,12 @@ import {
   expandScreen,
   getDisplayTargets,
   setBusyWallpaperSource,
-  registerDisplayCollaborators
+  registerDisplayCollaborators,
+  showWallpaper
 } from './display.service'
+import { hotswapLweSettings } from './lwe-hotswap'
 import { savedPlayers, store, type SavedPlayer } from './playlist-store'
-import { buildOrder, clockIndexNow, findItem, itemVolume, logonItem, playlistNight, rotationFilter } from './playlist-order'
+import { available, buildOrder, clockIndexNow, findItem, itemVolume, logonItem, playlistNight } from './playlist-order'
 import {
   controls,
   playerCovering,
@@ -33,7 +36,18 @@ import {
   onUpcomingItem,
   type Player
 } from './playlist-player-state'
-import { advance, holdClock, holdsBothLists, noteClockApply, scheduleKind, scheduleNext, showCurrent } from './playlist-run'
+import {
+  advance,
+  durationChanged,
+  holdClock,
+  holdsBothLists,
+  noteClockApply,
+  otherItemLeft,
+  scheduleKind,
+  scheduleNext,
+  showableItems,
+  showCurrent
+} from './playlist-run'
 
 export { onPlaybackStateChanged, onUpcomingItem, getPlaybackStates }
 
@@ -108,8 +122,9 @@ export async function playItem(playlistId: string, wallpaperId: string, screen?:
 
   // without a screen, play it wherever this playlist is already playing, or on every screen
   let targets = screen === undefined
-    ? [...players.values()].filter((p) => p.state.playlistId === playlistId).map((p) => p.state.screen)
+    ? notReleased([...players.values()].filter((p) => p.state.playlistId === playlistId)).map((p) => p.state.screen)
     : expandScreen(screen)
+  if (targets.length === 0 && screen !== undefined) throw new Error(`Screen ${screen} is not connected`)
   if (targets.length === 0) targets = expandScreen()
 
   const night = playlistNight(playlist)
@@ -139,6 +154,30 @@ export async function playItem(playlistId: string, wallpaperId: string, screen?:
   return getPlaybackStates()
 }
 
+/** Puts a playlist back on a screen where it was, false when the item is gone or the clock has moved on from it */
+export async function returnToPlaylist(id: string, screen: ScreenTarget, itemId: string, paused = false): Promise<boolean> {
+  const playlist = getPlaylist(id)
+  const wallpaper = getWallpaper(itemId)
+  if (!playlist || !wallpaper || !findItem(playlist, itemId) || !available(itemId) || expandScreen(screen).length === 0) return false
+  if (paused) await showPausedOn(playlist, wallpaper, screen)
+  else if (clockIndexNow(playlist) !== null || !buildOrder(playlist).includes(itemId)) return false
+  else await playItem(id, itemId, screen)
+  return true
+}
+
+// what a restart leaves: the wallpaper from the restore, and a paused player that knows it
+async function showPausedOn(playlist: Playlist, wallpaper: WallpaperMeta, screen: ScreenTarget): Promise<void> {
+  stopPlaylist(screen)
+  await showWallpaper(wallpaper, screen, { volume: itemVolume(playlist, findItem(playlist, wallpaper.id)), dependencyPrompt: 'once' })
+  if (players.has(screen)) return
+  startOn(screen, playlist, { playlistId: playlist.id, isPlaying: false, shownId: wallpaper.id })
+  persist()
+  emitState()
+}
+
+// a duration that is being typed is a short one first
+const EDIT_SETTLE_SEC = 10
+
 /** A LAN client takes its item changes from the server, its own timers stay off */
 export function setServerFollowed(on: boolean): void {
   setFollowingServer(on)
@@ -153,8 +192,21 @@ export function playlistEdited(id: string): void {
   if (!playlist) return
   for (const player of players.values()) {
     if (player.state.playlistId !== id || !player.state.isPlaying || player.applying) continue
-    if (player.timer && player.scheduledMode === scheduleKind(playlist) && !holdsBothLists(player, playlist)) continue
-    scheduleNext(player, playlist)
+    const stands = player.scheduledMode === scheduleKind(playlist) && !durationChanged(player, playlist)
+    if (player.timer && stands && !holdsBothLists(player, playlist)) continue
+    scheduleNext(player, playlist, EDIT_SETTLE_SEC)
+  }
+}
+
+/** The new volume of an item, or of all without their own, for the screens the playlist still shows such an item on */
+export function playlistVolumeEdited(id: string, wallpaperId?: string): void {
+  const playlist = getPlaylist(id)
+  if (!playlist) return
+  for (const player of players.values()) {
+    const { playlistId } = player.state
+    if (playlistId !== id || player.applying || player.lastShown === null) continue
+    if (wallpaperId === undefined ? findItem(playlist, player.lastShown)?.volume !== undefined : player.lastShown !== wallpaperId) continue
+    sendVolume(player)
   }
 }
 
@@ -212,6 +264,7 @@ export function suspendPlaylist(screen: ScreenTarget): () => void {
 }
 
 function resumePlayer(player: Player, playlist: Playlist): void {
+  const released = player.hold === 'released'
   player.hold = null
   player.state.isPlaying = true
 
@@ -224,8 +277,15 @@ function resumePlayer(player: Player, playlist: Playlist): void {
     }
     showFromClock(player, playlist, clock)
   } else {
+    if (released) sendVolume(player)
     scheduleNext(player, playlist)
   }
+}
+
+// the same wallpaper put on the screen by hand plays at its own volume
+function sendVolume({ state: { screen }, lastShown }: Player): void {
+  const volume = lastShown === null ? undefined : restoreVolume(screen, lastShown)
+  if (volume !== undefined) void hotswapLweSettings({ volume }, { screens: [screen] })
 }
 
 function resumeAll(selected: Player[]): PlaylistPlaybackState[] {
@@ -242,7 +302,6 @@ export function resumePlaylist(screen?: ScreenTarget): PlaylistPlaybackState[] {
   return resumeAll(keptPlayers(screen))
 }
 
-/** Lets a playlist that is up go on where it is paused, false when it is not up */
 export function continuePlaylist(id: string): boolean {
   const up = [...players.values()].filter((player) => player.state.playlistId === id)
   const paused = notReleased(up).filter((player) => !player.state.isPlaying)
@@ -291,10 +350,10 @@ export async function previousItem(screen?: ScreenTarget): Promise<PlaylistPlayb
     takeBack(player)
 
     const { order } = player.state
-    const inRotation = rotationFilter(playlist, order)
+    const showable = showableItems(playlist, order)
     for (let step = 0; player.lastShown !== null && step < order.length; step++) {
       player.state.currentIndex = (player.state.currentIndex - 1 + order.length) % order.length
-      if (inRotation(order[player.state.currentIndex])) break
+      if (showable(order[player.state.currentIndex])) break
     }
 
     await showCurrent(player, playlist, undefined, () => holdClock(player, playlist))
@@ -313,15 +372,14 @@ function activePlaylistScreens(): ScreenTarget[] {
 
 export function restoreVolume(screen: ScreenTarget, wallpaperId: string): number | undefined {
   const player = playerCovering(screen)
-  const playlist = player ? playlistOf(player) : null
+  const playlist = player && player.hold !== 'released' ? playlistOf(player) : null
   const item = playlist && player && owns(player) && player.lastShown === wallpaperId ? findItem(playlist, wallpaperId) : undefined
 
   return playlist && item ? itemVolume(playlist, item) : undefined
 }
 
 // with "Don't resume playlists" restore would put the last item back without its volume
-export function playlistRestoreSkipScreens(): ScreenTarget[] {
-  const targets = getDisplayTargets()
+export function playlistRestoreSkipScreens(targets = getDisplayTargets()): ScreenTarget[] {
   const playlists = new Map(getAllPlaylists().map((playlist) => [playlist.id, playlist]))
   const saved = Object.entries(savedPlayers())
     .filter(([screen, player]) => (playlists.get(player.playlistId)?.items.length ?? 0) > 0 && targets.includes(screen))
@@ -332,15 +390,16 @@ export function playlistRestoreSkipScreens(): ScreenTarget[] {
   return playlistSkipScreens(getSkipPlaylistResume(), saved, activePlaylistScreens())
 }
 
-export function initPlaylistPlayer(): boolean {
+export function initPlaylistPlayer(targets = getDisplayTargets()): boolean {
   setBusyWallpaperSource('playlist', () =>
     [...players.values()].flatMap((p) => [p.state.currentItemId, p.applying ? p.state.order[p.state.currentIndex] : null]).filter((id): id is string => !!id)
   )
   registerDisplayCollaborators({
     volumeSource: restoreVolume,
-    playlistRecovery: (screen) => {
+    playlistRecovery: (screen, wallpaperId) => {
       const player = players.get(screen)
-      if (!player?.state.isPlaying || player.applying) return false
+      const playlist = player ? playlistOf(player) : null
+      if (!player?.state.isPlaying || player.applying || !playlist || !otherItemLeft(playlist, wallpaperId)) return false
       void advance(player)
       return true
     }
@@ -348,15 +407,15 @@ export function initPlaylistPlayer(): boolean {
 
   if (!getLweStatus().installed) return false
 
+  // a paused one leaves the screen to the playlist that is set to play at startup
   let resumed = false
-  const targets = getDisplayTargets()
   for (const [screen, saved] of Object.entries(getSkipPlaylistResume() ? {} : savedPlayers())) {
     const playlist = getPlaylist(saved.playlistId)
     if (!playlist || playlist.items.length === 0 || !targets.includes(screen)) continue
 
     const isConfiguredAutostart = saved.playlistId === getAutostartPlaylistId()
-    startOn(screen, playlist, { ...saved, isPlaying: saved.isPlaying || isConfiguredAutostart })
-    resumed = true
+    const { isPlaying } = startOn(screen, playlist, { ...saved, isPlaying: saved.isPlaying || isConfiguredAutostart })
+    resumed ||= isPlaying
   }
   persist()
   store.set('activePlaylistId', null)

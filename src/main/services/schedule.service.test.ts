@@ -59,6 +59,19 @@ describe('rules', () => {
 })
 
 describe('catching up', () => {
+  it('keeps no time without a time rule, and a first one does not catch up on what was before it', () => {
+    m.data.lastTick = at(1)
+    schedule.saveScheduleRule(rule({ trigger: { type: 'theme', theme: 'dark' } }) as never)
+    m.data.lastTick = at(1)
+    schedule.takeCatchUp(at(9))
+    expect(m.data.lastTick).toBe(at(1))
+    vi.useFakeTimers({ now: at(9) })
+    schedule.saveScheduleRule(rule() as never)
+    vi.useRealTimers()
+    expect(schedule.takeCatchUp(at(10))).toEqual([])
+    expect(schedule.takeCatchUp(at(9, 0, 2))).toHaveLength(1)
+  })
+
   it('has nothing to run the first time and remembers the time', () => {
     schedule.saveScheduleRule(rule() as never)
     expect(schedule.takeCatchUp(at(7))).toEqual([])

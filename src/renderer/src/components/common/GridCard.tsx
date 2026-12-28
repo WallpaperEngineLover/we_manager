@@ -4,7 +4,7 @@ import clsx from 'clsx'
 import type { CardBorders } from '@shared/cardBorders'
 import { cardFrames, type CardSteamState } from '../../hooks/useCardBorders'
 import { useVoteAction } from '../../hooks/useVotes'
-import { openWorkshopPage } from '../../utils/steam'
+import { isWorkshopId, openWorkshopPage } from '../../utils/steam'
 import PreviewImage from './PreviewImage'
 import { t } from '../../i18n'
 
@@ -167,20 +167,23 @@ export function LikeAction({
   onError?: (message: string) => void
 }) {
   const { vote, isLiking } = useVoteAction(onError)
+  const own = !isWorkshopId(id)
   return (
     <CardAction
       icon={ThumbsUp}
       label={isLiked ? t('vote.liked') : t('vote.like')}
       busy={isLiking}
       compact={compact}
-      tone={unavailable ? 'muted' : isLiked ? 'active' : 'default'}
-      disabled={isLiked || isLiking || unavailable}
+      tone={unavailable || own ? 'muted' : isLiked ? 'active' : 'default'}
+      disabled={isLiked || isLiking || unavailable || own}
       title={
-        unavailable
-          ? t('vote.unavailable')
-          : isLiked
-            ? t('vote.alreadyLiked')
-            : t('vote.likeOnSteam')
+        own
+          ? t('vote.notOnWorkshop')
+          : unavailable
+            ? t('vote.unavailable')
+            : isLiked
+              ? t('vote.alreadyLiked')
+              : t('vote.likeOnSteam')
       }
       onClick={() => void vote(id, true)}
     />
@@ -188,12 +191,14 @@ export function LikeAction({
 }
 
 export function SteamAction({ id, compact }: { id: string; compact?: boolean }) {
+  const own = !isWorkshopId(id)
   return (
     <CardAction
       icon={ExternalLink}
       label="Steam"
       compact={compact}
-      title={t('menu.openWorkshop')}
+      disabled={own}
+      title={own ? t('vote.notOnWorkshop') : t('menu.openWorkshop')}
       onClick={() => { openWorkshopPage(id) }}
     />
   )

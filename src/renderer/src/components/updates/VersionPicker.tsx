@@ -2,9 +2,12 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Download, Loader2, RotateCw } from 'lucide-react'
 import type { ReleaseChoice, UpdateStatus, UpdateTarget } from '@shared/types'
+import { ipcMessage } from '@shared/ipcError'
 import { UPDATE_STATUS_KEY } from '../../hooks/queries'
 import { currentLanguage, t } from '../../i18n'
-import { pendingProgress, progressText, useEngineInstall } from './UpdateNotice'
+import { pendingProgress, progressText } from './UpdateNotice'
+import { useBusy } from '../../hooks/useBusy'
+import { useEngineInstall } from '../../hooks/queries'
 
 const NAMES: Record<UpdateTarget, string> = { app: 'WE Manager', engine: 'linux-wallpaperengine-kde' }
 
@@ -68,29 +71,27 @@ export default function VersionPicker({ target, status }: { target: UpdateTarget
   const queryClient = useQueryClient()
   const [versions, setVersions] = useState<ReleaseChoice[] | null>(null)
   const [selected, setSelected] = useState('')
-  const [loading, setLoading] = useState(false)
+  const [loading, runLoad] = useBusy()
   const [error, setError] = useState<string | null>(null)
   const engine = useEngineInstall()
 
   if (!canSwitch(target, status)) return null
 
-  const appProgress = target === 'app' && status.appProgress && pendingProgress(status) === null ? status.appProgress : null
+  // that of a pending update shows next to the update
+  const appProgress = target === 'app' && !(status.app && pendingProgress(status)) ? status.appProgress : null
   const busy = target === 'app' ? status.appProgress?.stage === 'downloading' || status.appProgress?.stage === 'installing' : engine.busy
   const current = target === 'app' ? status.appVersion : status.engineVersion
 
-  async function load() {
-    setLoading(true)
+  const load = () => runLoad(async () => {
     setError(null)
     try {
       const list = await window.electronAPI.updates.versions(target)
       setVersions(list)
       setSelected(defaultVersion(list, current))
     } catch (err) {
-      setError(t('update.versionsFailed', { error: (err as Error).message }))
-    } finally {
-      setLoading(false)
+      setError(t('update.versionsFailed', { error: ipcMessage(err) }))
     }
-  }
+  })
 
   async function install() {
     if (!selected) return

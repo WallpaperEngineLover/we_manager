@@ -1,12 +1,10 @@
 import { useMemo } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
+import { useConfig } from '../../hooks/queries'
 
 export function useIgnoredCreators() {
   const queryClient = useQueryClient()
-  const { data: ignoredCreators = [] } = useQuery({
-    queryKey: ['ignored-creators'],
-    queryFn: () => window.electronAPI.config.get().then((cfg) => cfg.ignoredCreators)
-  })
+  const ignoredCreators = useConfig()?.ignoredCreators
   const ignoredCreatorSet = useMemo(() => new Set(ignoredCreators), [ignoredCreators])
 
   async function toggleIgnoreCreator(creatorSteamId: string) {
@@ -15,7 +13,7 @@ export function useIgnoredCreators() {
     } else {
       await window.electronAPI.config.ignoreCreator(creatorSteamId)
     }
-    void queryClient.invalidateQueries({ queryKey: ['ignored-creators'] })
+    void queryClient.invalidateQueries({ queryKey: ['config'] })
   }
 
   return { ignoredCreatorSet, toggleIgnoreCreator }

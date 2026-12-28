@@ -1,23 +1,27 @@
 import { Loader2 } from 'lucide-react'
 import type { CardBorders } from '@shared/cardBorders'
 import type { WorkshopItem } from '@shared/types'
-import { errorText, hasErrorCode } from '@shared/ipcError'
+import { hasErrorCode, ipcMessage } from '@shared/ipcError'
 import WorkshopCard from './WorkshopCard'
 import { previewGridStyle, type PreviewSize } from '../../hooks/usePreviewSize'
 import type { CardSteamState } from '../../hooks/useCardBorders'
+import { useStableCallback } from '../../hooks/useStableCallback'
 import type { SubscribeEntry } from '../../hooks/useSubscriptionQueue'
 import { LoadingSpinner } from '../common/GridControls'
 import { t } from '../../i18n'
 
-export function ResultNotices({ isLoading, error, empty }: { isLoading: boolean; error: Error | null; empty: boolean }) {
+export function ResultNotices({ isLoading, error, empty, onRetry }: { isLoading: boolean; error: Error | null; empty: boolean; onRetry: () => void }) {
   return (
     <>
       {isLoading && <LoadingSpinner />}
       {error && (
         <div className="rounded-lg bg-red-900/20 p-4 text-sm text-red-400">
           <p className="font-medium">{t('workshop.loadFailed')}</p>
-          <p className="mt-1 opacity-75">{errorText(error)}</p>
+          <p className="mt-1 opacity-75">{ipcMessage(error)}</p>
           {hasErrorCode(error, 'steam-unavailable') && <p className="mt-2 text-xs opacity-60">{t('workshop.loadFailedHint')}</p>}
+          <button onClick={onRetry} className="mt-3 rounded bg-fg/5 px-2.5 py-1 text-xs text-gray-300 hover:bg-fg/10">
+            {t('detail.tryAgain')}
+          </button>
         </div>
       )}
       {!isLoading && empty && !error && (
@@ -44,7 +48,7 @@ interface GridProps {
   steamStateOf: (id: string) => CardSteamState
   borders: CardBorders
   lweInstalled: boolean
-  subscribeEntries: Map<string, SubscribeEntry>
+  subscribeEntries: ReadonlyMap<string, SubscribeEntry>
   previewSize: PreviewSize
   onSelect: (id: string, e: React.MouseEvent) => void
   onContextMenu: (e: React.MouseEvent, id: string) => void
@@ -68,6 +72,10 @@ export function WorkshopGrid({
   onPlay,
   onSubscribe
 }: GridProps) {
+  const select = useStableCallback(onSelect)
+  const openMenu = useStableCallback(onContextMenu)
+  const play = useStableCallback(onPlay)
+  const subscribe = useStableCallback(onSubscribe)
   return (
     <div className="grid gap-4" style={previewGridStyle(previewSize)}>
       {items.map((item) => {
@@ -87,10 +95,10 @@ export function WorkshopGrid({
             subscribeState={entry?.state}
             downloadPercentage={entry?.percentage}
             previewSize={previewSize}
-            onSelect={(e) => { onSelect(id, e) }}
-            onContextMenu={(e) => { onContextMenu(e, id) }}
-            onPlay={() => onPlay(id)}
-            onSubscribe={() => { onSubscribe(id) }}
+            onSelect={select}
+            onContextMenu={openMenu}
+            onPlay={play}
+            onSubscribe={subscribe}
           />
         )
       })}

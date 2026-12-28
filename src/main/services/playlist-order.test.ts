@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Playlist } from '@shared/types'
 
 const h = vi.hoisted(() => ({
-  wallpapers: new Map<string, { compat?: unknown }>(),
+  wallpapers: new Map<string, { localPath?: string; compat?: unknown }>(),
+  missing: new Set<string>(),
   favorites: [] as string[],
   logon: {} as Record<string, unknown>,
   token: 'session-1',
@@ -13,6 +14,7 @@ vi.mock('./library.service', () => ({ getWallpaper: (id: string) => h.wallpapers
 vi.mock('./steam.service', () => ({ getFavoriteItemIds: () => h.favorites }))
 vi.mock('electron', () => ({ nativeTheme: { shouldUseDarkColors: true } }))
 vi.mock('../utils/platform', () => ({ desktopPrefersDark: () => h.desktopDark }))
+vi.mock('../utils/projectJson', () => ({ wallpaperIsOnDisk: (dir: string) => !h.missing.has(dir) }))
 vi.mock('../utils/loginSession', () => ({ loginSessionToken: () => h.token }))
 vi.mock('./playlist-store', () => ({
   store: {
@@ -33,7 +35,8 @@ function playlist(patch: Record<string, unknown> = {}, ids = ['a', 'b', 'c'], it
 }
 
 beforeEach(() => {
-  h.wallpapers = new Map([['a', {}], ['b', {}], ['c', {}]])
+  h.wallpapers = new Map(['a', 'b', 'c'].map((id) => [id, { localPath: id }]))
+  h.missing.clear()
   h.favorites = []
   h.logon = {}
   h.token = 'session-1'
@@ -130,11 +133,19 @@ describe('rotation', () => {
   })
 
   it('counts a wallpaper that is in the library and does not crash as playable', () => {
-    h.wallpapers.set('b', { compat: { status: 'crashes' } })
+    h.wallpapers.set('b', { localPath: 'b', compat: { status: 'crashes' } })
     expect(order.known('a')).toBe(true)
     expect(order.anyPlayableIn(['b'], () => true)).toBe(order.known('b'))
     expect(order.anyPlayableIn(['gone'], () => true)).toBe(false)
     expect(order.wasPlayable(playlist(), ['a', 'gone'], 'gone')).toBe(false)
+    expect(order.wasPlayable(playlist(), ['a', 'b'], 'a')).toBe(true)
+  })
+
+  it('does not count one on a drive that is not mounted, which is still wanted once that is there', () => {
+    h.missing.add('a')
+    expect(order.available('a')).toBe(false)
+    expect(order.available('b')).toBe(true)
+    expect(order.anyPlayableIn(['a'], () => true)).toBe(false)
     expect(order.wasPlayable(playlist(), ['a', 'b'], 'a')).toBe(true)
   })
 })

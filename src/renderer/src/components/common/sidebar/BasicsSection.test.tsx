@@ -55,6 +55,15 @@ describe('BasicsSection', () => {
     expect((document.querySelector('input[type=color]') as HTMLInputElement).value).toBe('#ff0000')
   })
 
+  it('saves a typed FPS limit as a whole number, the engine starts with nothing else', async () => {
+    const p = props({ fpsOverride: 24 })
+    view(p)
+    const fps = numberFields()[1]
+    fireEvent.change(fps, { target: { value: '29.5' } })
+    fireEvent.blur(fps)
+    await waitFor(() => { expect(p.persist).toHaveBeenCalledWith({ fpsOverride: 29 }) })
+  })
+
   it('saves a new scaling mode only when it differs', async () => {
     const p = props({ scalingMode: 'fit' })
     view(p)
@@ -92,10 +101,42 @@ describe('BasicsSection', () => {
     fireEvent.change(field, { target: { value: '999' } })
     fireEvent.blur(field)
     await waitFor(() => { expect(p.persist).toHaveBeenCalledWith({ fpsOverride: 240 }) })
-    await waitFor(() => { expect(field.disabled).toBe(false) })
     fireEvent.change(field, { target: { value: '' } })
     fireEvent.blur(field)
     await waitFor(() => { expect(p.persist).toHaveBeenCalledWith({ fpsOverride: undefined }) })
+  })
+
+  it('leaves the speed and the fps limit alone when nothing new was typed', async () => {
+    const p = props({ playbackSpeed: 1, fpsOverride: 120 })
+    view(p)
+    const [speed, fps] = numberFields()
+    fireEvent.change(speed, { target: { value: '' } })
+    fireEvent.blur(speed)
+    fireEvent.focus(fps)
+    fireEvent.blur(fps)
+    await Promise.resolve()
+    expect(p.persist).not.toHaveBeenCalled()
+    expect(speed.value).toBe('100')
+  })
+
+  it('keeps the controls usable during a save and saves the last color picked', async () => {
+    const ends: (() => void)[] = []
+    const p = props({ zoom: 1 }, { persist: vi.fn<SceneSectionProps['persist']>(() => new Promise<void>((r) => { ends.push(r) })) })
+    view(p)
+    const color = document.querySelector('input[type=color]') as HTMLInputElement
+    for (const value of ['#000011', '#000022', '#0000ff']) fireEvent.change(color, { target: { value } })
+    expect(color.disabled).toBe(false)
+    expect(color.value).toBe('#0000ff')
+    ends[0]()
+    await waitFor(() => { expect(vi.mocked(p.persist).mock.calls).toEqual([[{ cornerColor: '#000011' }], [{ cornerColor: '#0000ff' }]]) })
+
+    const zoom = sliders()[0]
+    zoom.focus()
+    fireEvent.keyDown(zoom, { key: 'ArrowRight' })
+    fireEvent.change(zoom, { target: { value: '101' } })
+    fireEvent.keyUp(zoom, { key: 'ArrowRight' })
+    expect(p.persist).toHaveBeenLastCalledWith({ zoom: 1.01 })
+    expect(zoom.disabled).toBe(false)
   })
 
   it('saves the corner color', async () => {

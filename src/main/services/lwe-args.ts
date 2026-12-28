@@ -66,6 +66,7 @@ export interface LweSplitSlot {
   zoom?: number
   offsetX?: number
   offsetY?: number
+  alignment?: WallpaperAlignment
   cornerColor?: string
   imageAdjustments?: ImageAdjustments
 }
@@ -137,6 +138,9 @@ interface FlagRule {
   args: (ctx: LaunchArgsContext) => string[]
 }
 
+// 'free' came with the alignment values, an engine without them would refuse to start
+export const supportedScaling = (mode: string): string => (mode === 'free' && !supports('alignment') ? 'center' : mode)
+
 function offsetArgs(x: number | undefined, y: number | undefined): string[] {
   return x !== undefined || y !== undefined ? ['--offset', `${x ?? 0},${y ?? 0}`] : []
 }
@@ -158,9 +162,10 @@ function splitArgs(screen: string, split: NonNullable<LweLaunchOptions['split']>
   // every option after a --screen-slot belongs to that slot
   for (const slot of split.slots) {
     args.push('--screen-slot', screen, '--bg', slot.path)
-    if (slot.scalingMode) args.push('--scaling', slot.scalingMode)
+    if (slot.scalingMode) args.push('--scaling', supportedScaling(slot.scalingMode))
     if (slot.zoom !== undefined) args.push('--zoom', String(slot.zoom))
     args.push(...offsetArgs(slot.offsetX, slot.offsetY))
+    if (supports('alignment')) args.push(...alignmentArgs(slot.alignment))
     if (slot.cornerColor) args.push('--corner-color', slot.cornerColor)
     if (supports('imageFilter')) args.push(...imageAdjustmentArgs(slot.imageAdjustments))
   }
@@ -263,7 +268,7 @@ const LAUNCH_FLAGS: FlagRule[] = [
     name: 'engine flags',
     args: ({ flags }) => filterSupportedArgs(engineFlagArgs(flags), supportsFlag)
   },
-  { name: '--scaling', when: ({ options }) => !!options.scalingMode, args: ({ options }) => ['--scaling', options.scalingMode!] },
+  { name: '--scaling', when: ({ options }) => !!options.scalingMode, args: ({ options }) => ['--scaling', supportedScaling(options.scalingMode!)] },
   { name: '--zoom', when: ({ options }) => options.zoom !== undefined, args: ({ options }) => ['--zoom', String(options.zoom)] },
   { name: '--offset', args: ({ options }) => offsetArgs(options.offsetX, options.offsetY) },
   {

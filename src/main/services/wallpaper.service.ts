@@ -2,7 +2,7 @@ import * as os from 'os'
 import * as fs from 'fs'
 import * as path from 'path'
 import { detectDisplayServer, detectDesktopEnv } from '../utils/platform'
-import { hostCommand, isHostCommandAvailable } from '../utils/flatpak'
+import { hostCommand, invalidateHostCommandCache, isHostCommandAvailable } from '../utils/flatpak'
 import { fileUri, finderWallpaperArgs, plasmaWallpaperScript } from '../utils/wallpaperScripts'
 import {
   playsInEngine,
@@ -13,6 +13,7 @@ import {
 } from '@shared/types'
 import { getLweStatus } from './lwe-binary'
 import { launchLweAsync } from './lwe-launch'
+import { stopLwe } from './lwe-instances'
 import type { LweLaunchOptions } from './lwe-args'
 import { ensureDependencyInstalled } from './dependency.service'
 import {
@@ -32,7 +33,10 @@ import { execFileAsync } from '../utils/exec'
 import { isDirSync } from '../utils/fsutil'
 
 // Plasma 6 distributions have it under a Qt 6 name, the calls are the same
-const qdbusCommand = (): string | undefined => ['qdbus6', 'qdbus-qt6', 'qdbus'].find((name) => isHostCommandAvailable(name))
+const QDBUS_NAMES = ['qdbus6', 'qdbus-qt6', 'qdbus']
+const qdbusCommand = (): string | undefined => QDBUS_NAMES.find((name) => isHostCommandAvailable(name))
+
+const BACKEND_COMMANDS = [...QDBUS_NAMES, 'hyprpaper', 'hyprctl', 'awww', 'swww', 'swaybg', 'feh', 'xwallpaper']
 
 type WallpaperBackend = 'gsettings' | 'qdbus' | 'hyprpaper' | 'swww' | 'swaybg' | 'feh' | 'xwallpaper'
 
@@ -67,6 +71,8 @@ export async function applyWallpaper(imagePath: string): Promise<void> {
 async function applyLinux(imagePath: string): Promise<void> {
   const backend = pickBackend()
   if (!backend) {
+    // the message asks to install one, the next try has to find it
+    BACKEND_COMMANDS.forEach(invalidateHostCommandCache)
     throw new Error(
       'No supported wallpaper backend found. Please install awww/swww or swaybg (Wayland), hyprpaper (Hyprland) or feh (X11).'
     )
@@ -161,9 +167,10 @@ export function defaultVolumeArg(): number | undefined {
 export type LaunchSettings = Pick<WallpaperMeta, 'type'> & Partial<WallpaperMeta>
 
 async function fpsOf(wallpaper: LaunchSettings): Promise<number | undefined> {
-  if (wallpaper.fpsOverride !== undefined) return wallpaper.fpsOverride
+  // the engine refuses to start with a decimal, and earlier versions could save one
+  if (wallpaper.fpsOverride !== undefined) return Math.trunc(wallpaper.fpsOverride)
   if (wallpaper.type === 'video' && wallpaper.localPath && getRecommendedFpsEnabled()) {
-    const videoFile = findWallpaperVideoFile(wallpaper.localPath, wallpaper.file)
+    const videoFile = await findWallpaperVideoFile(wallpaper.localPath, wallpaper.file)
     const videoFps = videoFile && (await getVideoFps(videoFile))
     if (videoFps) return videoFps
   }
@@ -242,23 +249,27 @@ export interface ApplyOptions {
   forceFresh?: boolean
   transition?: TransitionMode
   transitionDuration?: TransitionDuration
+  /** Asked after the dependency prompt and ffprobe, which take their time: true leaves the screen as it is */
+  overtaken?: () => boolean
 }
 
-export async function applyWallpaperMeta(wallpaper: WallpaperMeta, options: ApplyOptions = {}): Promise<string> {
+/** The file it put up, null when `overtaken` stopped it */
+export async function applyWallpaperMeta(wallpaper: WallpaperMeta, options: ApplyOptions = {}): Promise<string | null> {
   if (!wallpaper.localPath) throw new Error(`Wallpaper ${wallpaper.id} has no local path`)
 
   await ensureDependencyInstalled(wallpaper, options.dependencyPrompt)
 
   if (usesEngine(wallpaper)) {
-    await launchLweAsync(wallpaper.localPath, {
-      ...(await lweOptionsFor(wallpaper, options)),
-      screen: options.screen,
-      span: options.span
-    })
+    const launchOptions = await lweOptionsFor(wallpaper, options)
+    if (options.overtaken?.()) return null
+    await launchLweAsync(wallpaper.localPath, { ...launchOptions, screen: options.screen, span: options.span })
     return wallpaper.localPath
   }
 
   const appliedPath = findWallpaperImage(wallpaper.localPath)
+  if (options.overtaken?.()) return null
   await applyWallpaper(appliedPath)
+  // an engine there draws above the desktop's own background
+  await stopLwe(options.screen)
   return appliedPath
 }

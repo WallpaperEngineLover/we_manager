@@ -17,9 +17,10 @@ export default function ScreenSelect({ targets, value, onChange, title }: Props)
       <select
         value={value}
         onChange={(e) => { onChange(e.target.value) }}
-        className="rounded bg-fg/5 px-1.5 py-1 text-xs text-gray-200 outline-none"
+        className="rounded bg-fg/5 px-1.5 py-1 text-xs text-gray-200 outline-none focus:ring-1 focus:ring-accent-500"
       >
         <option value="*">{t('common.allScreens')}</option>
+        {value !== '*' && !targets.includes(value) && <option value={value}>{value}</option>}
         {targets.map((target) => (
           <option key={target} value={target}>
             {screenLabel(target)}

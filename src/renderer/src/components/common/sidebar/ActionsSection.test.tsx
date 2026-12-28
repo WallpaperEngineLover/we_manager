@@ -112,6 +112,7 @@ describe('ActionsSection', () => {
     renderWithProviders(<ActionsSection {...props({ workshopId: false })} />)
     expect(screen.queryByText(t('menu.openWorkshop'))).toBeNull()
     expect(screen.queryByText(t('detail.comment'))).toBeNull()
+    expect(screen.queryByText(t('vote.like'))).toBeNull()
   })
 })
 

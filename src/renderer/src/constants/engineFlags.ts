@@ -1,27 +1,10 @@
 import type { EngineFlagPreset, EngineFlags, FullscreenPauseMode } from '@shared/types'
 import type { MessageKey } from '@shared/i18n'
-import type { GlobalOnlyFlag } from '@shared/engineFlags'
+import type { ChoiceKey, GlobalOnlyFlag } from '@shared/engineFlags'
 import { t } from '../i18n'
 import { WE_TRANSITIONS } from '@shared/weTransitions'
 
-type ChoiceFlag =
-  | 'postProcessing'
-  | 'volumetrics'
-  | 'shadows'
-  | 'ssao'
-  | 'msaa'
-  | 'ssaa'
-  | 'hwdec'
-  | 'webFrames'
-  | 'frameLimiter'
-  | 'jpegDecoder'
-  | 'hrtf'
-  | 'transition'
-  | 'transitionDuration'
-  | 'resolution'
-  | 'renderScale'
-  | 'batteryFps'
-  | 'idlePause'
+type ChoiceFlag = Exclude<ChoiceKey, 'audioInput'>
 type BooleanFlag = Exclude<keyof EngineFlags, 'fullscreenPause' | GlobalOnlyFlag | ChoiceFlag>
 
 export const BOOLEAN_FLAGS: { key: BooleanFlag; label: MessageKey; hint?: MessageKey; recommended?: boolean; advanced?: boolean }[] = [
@@ -76,14 +59,12 @@ export const CHOICE_FLAGS: {
   warning?: MessageKey
   wallpaperNote?: MessageKey
   advanced?: boolean
-  fallback: string
   options: { value: string; label: string }[]
 }[] = [
   {
     key: 'postProcessing',
     label: 'flags.postProcessing.label',
     hint: 'flags.postProcessing.hint',
-    fallback: 'enabled',
     options: [
       { value: 'enabled', label: 'flags.opt.enabled' },
       { value: 'ultra', label: 'flags.opt.ultra' }
@@ -94,7 +75,6 @@ export const CHOICE_FLAGS: {
     advanced: true,
     label: 'flags.volumetrics.label',
     hint: 'flags.volumetrics.hint',
-    fallback: 'medium',
     options: LIGHTING_QUALITY
   },
   {
@@ -102,7 +82,6 @@ export const CHOICE_FLAGS: {
     advanced: true,
     label: 'flags.shadows.label',
     hint: 'flags.shadows.hint',
-    fallback: 'medium',
     options: LIGHTING_QUALITY
   },
   {
@@ -110,14 +89,12 @@ export const CHOICE_FLAGS: {
     advanced: true,
     label: 'flags.ssao.label',
     hint: 'flags.ssao.hint',
-    fallback: 'disabled',
     options: LIGHTING_QUALITY
   },
   {
     key: 'msaa',
     label: 'flags.msaa.label',
     hint: 'flags.msaa.hint',
-    fallback: 'none',
     options: [
       { value: 'none', label: 'flags.opt.none' },
       { value: 'x2', label: '2x' },
@@ -132,7 +109,6 @@ export const CHOICE_FLAGS: {
     hint: 'flags.ssaa.hint',
     warning: 'flags.ssaa.warning',
     wallpaperNote: 'flags.ssaa.wallpaperNote',
-    fallback: 'none',
     options: [
       { value: 'none', label: 'flags.opt.none' },
       { value: 'x2', label: '2x' },
@@ -146,7 +122,6 @@ export const CHOICE_FLAGS: {
     label: 'flags.hwdec.label',
     hint: 'flags.hwdec.hint',
     note: 'flags.hwdec.note',
-    fallback: 'auto',
     options: [
       { value: 'auto', label: 'flags.opt.auto' },
       { value: 'no', label: 'flags.opt.no' },
@@ -163,7 +138,6 @@ export const CHOICE_FLAGS: {
     label: 'flags.webFrames.label',
     hint: 'flags.webFrames.hint',
     note: 'flags.webFrames.note',
-    fallback: 'auto',
     options: [
       { value: 'auto', label: 'flags.opt.auto' },
       { value: 'dmabuf', label: 'flags.opt.webFramesDmabuf' },
@@ -175,7 +149,6 @@ export const CHOICE_FLAGS: {
     advanced: true,
     label: 'flags.frameLimiter.label',
     hint: 'flags.frameLimiter.hint',
-    fallback: 'budget',
     options: [
       { value: 'budget', label: 'flags.opt.frameLimiterBudget' },
       { value: 'fixed', label: 'flags.opt.frameLimiterFixed' }
@@ -186,7 +159,6 @@ export const CHOICE_FLAGS: {
     advanced: true,
     label: 'flags.jpegDecoder.label',
     hint: 'flags.jpegDecoder.hint',
-    fallback: 'original',
     options: [
       { value: 'original', label: 'flags.opt.jpegDecoderOriginal' },
       { value: 'fast', label: 'flags.opt.jpegDecoderFast' }
@@ -198,7 +170,6 @@ export const CHOICE_FLAGS: {
     label: 'flags.hrtf.label',
     hint: 'flags.hrtf.hint',
     note: 'flags.hrtf.note',
-    fallback: 'auto',
     options: [
       { value: 'auto', label: 'flags.opt.auto' },
       { value: 'on', label: 'flags.opt.alwaysOn' },
@@ -210,7 +181,6 @@ export const CHOICE_FLAGS: {
     label: 'flags.transition.label',
     hint: 'flags.transition.hint',
     note: 'flags.transition.note',
-    fallback: 'none',
     options: [
       { value: 'none', label: 'flags.opt.none' },
       { value: 'fade', label: 'flags.opt.transitionFade' },
@@ -227,7 +197,6 @@ export const CHOICE_FLAGS: {
     key: 'transitionDuration',
     label: 'flags.transitionDuration.label',
     hint: 'flags.transitionDuration.hint',
-    fallback: '600',
     options: [
       { value: '300', label: '0.3 s' },
       { value: '600', label: '0.6 s' },
@@ -240,7 +209,6 @@ export const CHOICE_FLAGS: {
     key: 'resolution',
     label: 'flags.resolution.label',
     hint: 'flags.resolution.hint',
-    fallback: 'full',
     options: [
       { value: 'full', label: 'flags.opt.resolutionFull' },
       { value: 'half', label: 'flags.opt.resolutionHalf' },
@@ -252,7 +220,6 @@ export const CHOICE_FLAGS: {
     advanced: true,
     label: 'flags.renderScale.label',
     hint: 'flags.renderScale.hint',
-    fallback: '1',
     options: [
       { value: '1', label: 'flags.opt.resolutionFull' },
       { value: '0.75', label: '75 %' },
@@ -265,7 +232,6 @@ export const CHOICE_FLAGS: {
     key: 'batteryFps',
     label: 'flags.batteryFps.label',
     hint: 'flags.batteryFps.hint',
-    fallback: 'off',
     options: [
       { value: 'off', label: 'flags.batteryFps.same' },
       { value: '30', label: '30 FPS' },
@@ -279,7 +245,6 @@ export const CHOICE_FLAGS: {
     key: 'idlePause',
     label: 'flags.idlePause.label',
     hint: 'flags.idlePause.hint',
-    fallback: 'off',
     options: [
       { value: 'off', label: 'flags.opt.disabled' },
       { value: '1', label: 'flags.opt.minutes1' },
@@ -291,10 +256,6 @@ export const CHOICE_FLAGS: {
   }
 ]
 
-export function isChanged(value: string | undefined, fallback: string): boolean {
-  return value !== undefined && value !== fallback
-}
-
 export function optionLabel(label: string): string {
   return label.startsWith('flags.') ? t(label as MessageKey) : label
 }
@@ -302,7 +263,8 @@ export function optionLabel(label: string): string {
 const BUILT_IN_PRESET_NAMES: Record<string, MessageKey> = {
   'builtin-battery': 'presets.battery',
   'builtin-quality': 'presets.quality',
-  'builtin-steam-deck': 'presets.steamDeck'
+  'builtin-steam-deck': 'presets.steamDeck',
+  'builtin-always-on': 'flags.fullscreen.off'
 }
 
 export function presetName(preset: EngineFlagPreset): string {

@@ -16,7 +16,10 @@ const restartWatcher = vi.fn<() => void>()
 const importLocalWallpaper = vi.fn<(folder: string, options?: { besideWorkshop?: boolean }) => Promise<typeof h.meta>>(async () => h.meta)
 const countApplied = vi.fn<(id: string) => void>()
 const releasePlaylistScreen = vi.fn<(screen: string) => void>()
-const showWallpaper = vi.fn<(meta: unknown, screen: undefined) => Promise<void>>(async () => undefined)
+const showWallpaper = vi.fn<(meta: unknown, screen: undefined, options: { beforeLaunch: (screens: string[]) => void }) => Promise<boolean>>(async (_meta, _screen, { beforeLaunch }) => {
+  beforeLaunch(['DP-1', 'DP-2'])
+  return h.shown
+})
 
 vi.mock('./config.service', () => ({
   getExtraLibraries: () => h.libraries,
@@ -28,8 +31,6 @@ vi.mock('./library.service', () => ({
   countApplied
 }))
 vi.mock('./display.service', () => ({
-  expandScreen: () => ['DP-1', 'DP-2'],
-  isShownOn: () => h.shown,
   showWallpaper
 }))
 vi.mock('./playlist-player.service', () => ({ releasePlaylistScreen }))

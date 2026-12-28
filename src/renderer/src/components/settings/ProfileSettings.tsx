@@ -1,9 +1,13 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { ipcMessage } from '@shared/ipcError'
 import { Camera, Play, Trash2 } from 'lucide-react'
 import { useProfiles } from '../../hooks/queries'
+import { useBusy } from '../../hooks/useBusy'
 import { inputClass } from '../common/inputClass'
-import { useToast } from '../common/Toast'
+import { ToolbarButton } from '../common/GridControls'
+import { WARNING, useToast } from '../common/Toast'
+import { RuleIconButton } from './RuleParts'
 import { t } from '../../i18n'
 import { SectionTitle } from './SettingsCard'
 
@@ -12,27 +16,31 @@ export default function ProfileSettings() {
   const { showToast } = useToast()
   const profiles = useProfiles()
   const [name, setName] = useState('')
+  const [saving, runSave] = useBusy()
 
   function refresh() {
     void queryClient.invalidateQueries({ queryKey: ['profiles'] })
   }
 
   async function capture() {
+    if (saving) return
     const trimmed = name.trim()
     if (!trimmed) {
       showToast(t('profiles.nameFirst'), { warning: true })
       return
     }
-    await window.electronAPI.profiles.capture(trimmed)
-    setName('')
-    refresh()
+    await runSave(async () => {
+      await window.electronAPI.profiles.capture(trimmed)
+      setName('')
+      refresh()
+    })
   }
 
   async function apply(id: string) {
     try {
       await window.electronAPI.profiles.apply(id)
     } catch (err) {
-      showToast((err as Error).message, { warning: true, durationMs: 6000 })
+      showToast(ipcMessage(err), WARNING)
     }
   }
 
@@ -55,12 +63,12 @@ export default function ProfileSettings() {
         {profiles.map((profile) => (
           <div key={profile.id} className="flex items-center gap-2 rounded-lg bg-fg/5 px-3 py-2">
             <p className="min-w-0 flex-1 truncate text-sm text-gray-200">{profile.name}</p>
-            <button onClick={() => void apply(profile.id)} title={t('profiles.apply')} className="rounded p-1 text-gray-500 hover:text-gray-200">
+            <RuleIconButton onClick={() => void apply(profile.id)} title={t('profiles.apply')}>
               <Play size={13} />
-            </button>
-            <button onClick={() => void remove(profile.id)} title={t('common.delete')} className="rounded p-1 text-gray-500 hover:text-red-400">
+            </RuleIconButton>
+            <RuleIconButton onClick={() => void remove(profile.id)} title={t('common.delete')} danger>
               <Trash2 size={13} />
-            </button>
+            </RuleIconButton>
           </div>
         ))}
       </div>
@@ -73,13 +81,9 @@ export default function ProfileSettings() {
           placeholder={t('profiles.namePlaceholder')}
           className={`${inputClass} min-w-0 flex-1`}
         />
-        <button
-          onClick={() => void capture()}
-          className="flex items-center gap-2 rounded-lg bg-fg/5 px-3 py-2 text-sm text-gray-300 hover:bg-fg/10"
-        >
-          <Camera size={14} />
+        <ToolbarButton onClick={() => void capture()} disabled={saving} icon={<Camera size={14} />}>
           {t('profiles.saveCurrent')}
-        </button>
+        </ToolbarButton>
       </div>
     </div>
   )

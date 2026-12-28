@@ -43,6 +43,7 @@ import {
   onUpcomingItem,
   pausePlaylist,
   playItem,
+  playlistVolumeEdited,
   resumePlaylist,
   setServerFollowed,
   startPlaylist,
@@ -133,7 +134,7 @@ function runForClient(command: LanCommand): void {
 
 // clients follow the screen the snapshot mirrors, the next item of any other screen is none of theirs
 function relayUpcoming(item: UpcomingItem): void {
-  if (mirroredState(getPlaybackStates())?.screen !== item.screen) return
+  if (mirroredState(getShowingStates())?.screen !== item.screen) return
   // a resumed player names the next item before its own state goes out, clients prepare nothing until they have that
   setImmediate(() => { server?.broadcast({ type: 'upcoming', itemId: item.itemId }) })
 }
@@ -200,11 +201,25 @@ let serverPaused: boolean | null = null
 // the server's item being put on screen: a build prepared before that switch would be thrown away by it
 let showing: Promise<unknown> = Promise.resolve()
 
+function followVolumes(before: Playlist[], after: Playlist[]): void {
+  for (const { id, settings, items } of after) {
+    const old = before.find((playlist) => playlist.id === id)
+    if (!old) continue
+    if (old.settings.defaultVolume !== settings.defaultVolume) playlistVolumeEdited(id)
+    const volumes = new Map(old.items.map((item) => [item.wallpaperId, item.volume]))
+    for (const { wallpaperId, volume } of items) {
+      if (volumes.has(wallpaperId) && volumes.get(wallpaperId) !== volume) playlistVolumeEdited(id, wallpaperId)
+    }
+  }
+}
+
 function applyPlaylists(playlists: Playlist[]): void {
   // only wallpapers this PC has are kept, the library scan would drop the others anyway
   const local = playlists.map((p) => ({ ...p, items: p.items.filter((item) => Boolean(getWallpaper(item.wallpaperId))) }))
-  if (JSON.stringify(local) !== JSON.stringify(getAllPlaylists())) {
+  const before = getAllPlaylists()
+  if (JSON.stringify(local) !== JSON.stringify(before)) {
     replaceAllPlaylists(local)
+    followVolumes(before, local)
     sendToRenderer(IpcChannels.EVENT_PLAYLISTS_SYNCED)
   }
   const ids = new Set(local.map((p) => p.id))
@@ -286,6 +301,8 @@ function followPause({ wallpapersPaused }: LanPlaybackSnapshot): void {
 function guarded(run: () => void): boolean {
   try {
     run()
+    // only a message before this one had failed, the connection was there all the time
+    if (client && status.state === 'error') setStatus({ state: 'connected', error: null })
     return true
   } catch (error) {
     setStatus({ state: 'error', error: errorText(error) })
@@ -295,19 +312,22 @@ function guarded(run: () => void): boolean {
 
 function onServerMessage(message: LanMessage): void {
   if (message.type === 'welcome') {
-    if (message.commands) serverPaused = null
+    if (message.commands) {
+      serverPaused = null
+      // the buttons acted on this PC while the connection was gone
+      if (lastApplied) lastApplied = snapshotOf(getShowingStates())
+    }
     followPause(message.playback)
     setCommandForwarder(message.commands ? (command) => client?.send({ type: 'command', command }) : null, () => status.serverPlayback)
     const applied = guarded(() => {
       applyPlaylists(message.playlists)
       applyPlayback(message.playback)
     })
-    if (applied) setStatus({
-      state: 'connected',
+    setStatus({
+      ...(applied ? { state: 'connected', error: null } : {}),
       controlsServer: message.commands === true,
       serverPlayback: message.commands ? message.playback : null,
-      server: serverLabel(),
-      error: null
+      server: serverLabel()
     })
     if (message.position) notePosition(message.position)
   } else if (message.type === 'playlists') {

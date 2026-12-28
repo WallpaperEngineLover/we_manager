@@ -13,6 +13,8 @@ vi.mock('../services/config.service', async () => (await import('../test-utils/a
 vi.mock('../services/workshop-lock.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/dependency.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/steam-download', async () => (await import('../test-utils/autoMock')).auto())
+vi.mock('../services/workshop.service', () => ({ isWallpaperEngineItem: async (id: string) => id !== '666' }))
+vi.mock('../services/backup.service', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../services/steam-repair', async () => (await import('../test-utils/autoMock')).auto({ repairing: new Set() }))
 vi.mock('../services/steam-unsubscribe', async () => (await import('../test-utils/autoMock')).auto())
 vi.mock('../utils/workshopLockState', async () => (await import('../test-utils/autoMock')).auto({ WorkshopLockedError: class extends Error {} }))
@@ -64,6 +66,13 @@ describe('subscribing', () => {
   })
 })
 
+describe('the base of a preset', () => {
+  it('is not subscribed to when it belongs to another game', async () => {
+    await expect(installDependency('666')).rejects.toThrow('dependency.notWallpaper')
+    expect(download.subscribeAndDownload).not.toHaveBeenCalled()
+  })
+})
+
 describe('unsubscribing', () => {
   it('only updates the entry of an item that is not a workshop copy', async () => {
     spy(library.getWallpaper).mockReturnValue({ id: '1', source: 'backup', localPath: '/b/1' })
@@ -79,6 +88,16 @@ describe('unsubscribing', () => {
     await call(IpcChannels.STEAM_UNSUBSCRIBE, '1')
     expect(library.updateWallpaper).toHaveBeenCalledWith('1', { subscribed: false, downloading: false, downloadFailed: false })
     expect(lock.reportBlocked).toHaveBeenCalledWith('unsubscribe', '1')
+  })
+
+  it('goes by the entry as it is once Steam took the unsubscribe', async () => {
+    const before = { id: '1', source: 'workshop', localPath: '/ws/1' }
+    const after = { ...before, backedUp: true, backupDir: '/b/1' }
+    spy(library.getWallpaper).mockReturnValue(before)
+    spy(steam.unsubscribeFromItem).mockImplementationOnce(async () => { spy(library.getWallpaper).mockReturnValue(after) })
+    await call(IpcChannels.STEAM_UNSUBSCRIBE, '1')
+    expect(unsub.finishUnsubscribe).toHaveBeenCalledWith('1', after)
+    expect(download.stopDownloadPolls).toHaveBeenCalledWith('1')
   })
 
   it('removes everything for a normal workshop item', async () => {

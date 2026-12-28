@@ -1,9 +1,10 @@
-import type { WallpaperMeta } from '@shared/types'
+import { isWorkshopId } from '../utils/localLibrary'
 import { openCacheStore } from '../utils/safeStore'
 import { isSteamRunning } from './steam.service'
 import { getUnavailableWorkshopItems } from './workshop.service'
 import { applyWallpaperChanges } from './library-records'
 import { store } from './library-store'
+import type { WallpaperPatch } from './library-records'
 
 const UNAVAILABLE_RECHECK_MS = 24 * 60 * 60 * 1000
 const UNAVAILABLE_BATCH = 200
@@ -28,7 +29,7 @@ export async function checkUnavailableWallpapers(all = false): Promise<{
 
   const wallpapers = store.get('wallpapers')
   const candidates = Object.values(wallpapers).filter(
-    (w) => w.source === 'workshop' && !!w.localPath && !w.downloading
+    (w) => w.source === 'workshop' && isWorkshopId(w.id) && !!w.localPath && !w.downloading
   )
   if (candidates.length === 0) return { checked: 0, unavailable: 0, changed: false, failed: false }
 
@@ -51,7 +52,7 @@ export async function checkUnavailableWallpapers(all = false): Promise<{
   }
   unavailableFailedAt = 0
 
-  const patches: { id: string; patch: Partial<WallpaperMeta> }[] = []
+  const patches: WallpaperPatch[] = []
   for (const w of due) {
     const flag = unavailableIds.has(w.id)
     if (!!w.unavailable !== flag) patches.push({ id: w.id, patch: { unavailable: flag } })

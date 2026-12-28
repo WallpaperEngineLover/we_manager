@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
 import type { WorkshopItem } from '@shared/types'
+import { ipcMessage } from '@shared/ipcError'
 import { t } from '../../i18n'
 import ModalFrame from '../common/ModalFrame'
 
@@ -14,7 +15,7 @@ export function useUploadList() {
       (err: unknown) => {
         if (stale) return
         setItems([])
-        setError((err as Error).message)
+        setError(ipcMessage(err))
       }
     )
     return () => { stale = true }

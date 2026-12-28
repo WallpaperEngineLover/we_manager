@@ -90,6 +90,7 @@ describe('useApplyWallpaper', () => {
     expect(onError).toHaveBeenCalledWith('engine missing')
     await act(async () => { await result.current('1', 'DP-1') })
     await waitFor(() => { expect(document.body.textContent).toContain('engine missing') })
+    expect(document.querySelector('.bg-green-600\\/90')).toBeNull()
   })
 })
 
@@ -116,6 +117,16 @@ describe('useShowSpan', () => {
 
 describe('the subscription flags in the cached workshop pages', () => {
   const pages = (subscribed: boolean) => ({ pages: [{ items: [{ publishedFileId: '1', isSubscribed: subscribed }, { publishedFileId: '2', isSubscribed: false }] }], pageParams: [0] })
+
+  it('reads the list of subscriptions again the next time it is shown', () => {
+    fake = installElectronApi()
+    const { client } = renderHookWithProviders(() => 0)
+    client.setQueryData(['workshop', null, 'subscribed'], pages(true))
+    client.setQueryData(['workshop', null, 'all'], pages(false))
+    markWorkshopSubscribed(client, '9', true)
+    expect(client.getQueryState(['workshop', null, 'subscribed'])?.isInvalidated).toBe(true)
+    expect(client.getQueryState(['workshop', null, 'all'])?.isInvalidated).toBe(false)
+  })
 
   it('marks items in every page and leaves the rest alone', () => {
     fake = installElectronApi()
@@ -190,7 +201,7 @@ describe('useVerifyFiles', () => {
   })
 
   it('reports progress while checking and returns an error as the summary', async () => {
-    fake = installElectronApi({ steam: { verify: () => Promise.reject(new Error('steam is off')) } })
+    fake = installElectronApi({ steam: { verify: () => Promise.reject(new Error("Error invoking remote method 'steam:verify': Error: steam is off")) } })
     const { result } = renderHookWithProviders(() => useVerifyFiles())
     let summary = ''
     await act(async () => { summary = await result.current(['1'], () => undefined) })
@@ -229,7 +240,7 @@ describe('useVerifyFiles', () => {
   })
 
   it('returns the error of a repair that fails', async () => {
-    fake = installElectronApi({ steam: { verify: { checked: 1, skipped: 0, damaged: ['1'] }, repair: () => Promise.reject(new Error('locked')) } })
+    fake = installElectronApi({ steam: { verify: { checked: 1, skipped: 0, damaged: ['1'] }, repair: () => Promise.reject(new Error("Error invoking remote method 'steam:repair': Error: locked")) } })
     vi.stubGlobal('confirm', () => true)
     const { result } = renderHookWithProviders(() => useVerifyFiles())
     let summary = ''

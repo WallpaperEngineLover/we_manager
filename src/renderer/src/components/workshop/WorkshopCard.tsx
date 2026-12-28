@@ -1,8 +1,9 @@
+import { memo } from 'react'
 import clsx from 'clsx'
 import { Download, Check, Loader2, Clock, AlertTriangle } from 'lucide-react'
 import type { WorkshopItem } from '@shared/types'
 import type { CardBorders } from '@shared/cardBorders'
-import type { CardSteamState } from '../../hooks/useCardBorders'
+import { sameCardProps, type CardSteamState } from '../../hooks/useCardBorders'
 import { useBusy } from '../../hooks/useBusy'
 import { isSubscribedState, type SubscribeState } from '../../hooks/useSubscriptionQueue'
 import type { PreviewSize } from '../../hooks/usePreviewSize'
@@ -22,10 +23,10 @@ interface WorkshopCardProps {
   subscribeState?: SubscribeState
   downloadPercentage?: number
   previewSize: PreviewSize
-  onSelect: (e: React.MouseEvent) => void
-  onContextMenu: (e: React.MouseEvent) => void
-  onPlay: () => Promise<void>
-  onSubscribe: () => void
+  onSelect: (id: string, e: React.MouseEvent) => void
+  onContextMenu: (e: React.MouseEvent, id: string) => void
+  onPlay: (id: string) => Promise<void>
+  onSubscribe: (id: string) => void
 }
 
 const STATUS_CLASS = 'flex h-7 w-7 items-center justify-center rounded-full'
@@ -73,13 +74,20 @@ function SubscribeBadge({ subscribed, state, onSubscribe }: { subscribed: boolea
   )
 }
 
-function DownloadCorner({ state, percentage, onRetry }: { state: SubscribeState | undefined; percentage: number | undefined; onRetry: (e: React.MouseEvent) => void }) {
+interface DownloadCornerProps {
+  state: SubscribeState | undefined
+  percentage: number | undefined
+  position?: string
+  onRetry: (e: React.MouseEvent) => void
+}
+
+function DownloadCorner({ state, percentage, position = 'bottom-2 right-2', onRetry }: DownloadCornerProps) {
   if (state === 'download-error') {
     return (
       <button
         onClick={onRetry}
         title={t('subscribe.downloadFailedRetry')}
-        className="absolute bottom-2 right-2 flex h-5 w-5 items-center justify-center rounded bg-red-600/80 text-white hover:bg-red-600"
+        className={`absolute ${position} flex h-5 w-5 items-center justify-center rounded bg-red-600/80 text-white hover:bg-red-600`}
       >
         <AlertTriangle size={12} />
       </button>
@@ -88,7 +96,7 @@ function DownloadCorner({ state, percentage, onRetry }: { state: SubscribeState 
   if (state !== 'download-queued' && state !== 'downloading') return null
   return (
     <CornerBadge
-      className="bottom-2 right-2 bg-black/60 text-accent-300"
+      className={`${position} bg-black/60 text-accent-300`}
       title={state === 'downloading' && percentage != null ? t('subscribe.downloadingPercent', { percent: percentage }) : t('subscribe.queuedDownload')}
     >
       {state === 'downloading' ? <Loader2 size={12} className="animate-spin" /> : <Clock size={12} />}
@@ -96,7 +104,9 @@ function DownloadCorner({ state, percentage, onRetry }: { state: SubscribeState 
   )
 }
 
-export default function WorkshopCard({
+export default memo(WorkshopCard, sameCardProps)
+
+function WorkshopCard({
   item,
   selected,
   isDetailOpen,
@@ -113,6 +123,7 @@ export default function WorkshopCard({
   onPlay,
   onSubscribe
 }: WorkshopCardProps) {
+  const id = item.publishedFileId
   const [isApplying, runPlay] = useBusy()
   const fileSizeLabel = formatFileSize(item.fileSize)
   const tiny = previewSize === 'small'
@@ -120,7 +131,7 @@ export default function WorkshopCard({
 
   function handleSubscribe(e: React.MouseEvent) {
     e.stopPropagation()
-    onSubscribe()
+    onSubscribe(id)
   }
 
   const downloadBar =
@@ -137,85 +148,82 @@ export default function WorkshopCard({
         ready={lweInstalled}
         disabled={isApplying || !lweInstalled}
         title={lweInstalled ? t('play.wallpaper') : t('play.installFirst')}
-        onClick={() => void runPlay(onPlay)}
+        onClick={() => void runPlay(() => onPlay(id))}
       />
     )}
     <SubscribeBadge subscribed={subscribed} state={subscribeState} onSubscribe={handleSubscribe} />
     </>
   )
 
-  if (previewSize === 'list') {
-    return (
-      <GridCard
-        row
-        data-workshop-id={item.publishedFileId}
-        selected={selected}
-        isDetailOpen={isDetailOpen}
-        steam={steam}
-        borders={borders}
-        onContextMenu={onContextMenu}
-        onClick={onSelect}
-      >
-        <div className="relative w-20 shrink-0">
-          <CardPreview src={item.previewUrl} alt={item.title} dimmed={ignored} />
-          {downloadBar}
-        </div>
-        <div className="min-w-0 flex-1 px-3 py-1">
-          <h3 className="truncate text-sm font-medium text-gray-200" title={item.title}>
-            {item.title}
-          </h3>
-          <p className="truncate text-[11px] text-gray-500">
-            {stats}
-            {ignored ? ` · ${t('workshop.ignored')}` : ''}
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5 pr-3" onClick={(e) => { e.stopPropagation() }}>
-          <LikeAction id={item.publishedFileId} isLiked={steam.isLiked} compact />
-          <SteamAction id={item.publishedFileId} compact />
-          {controls}
-        </div>
-      </GridCard>
-    )
-  }
-
   return (
     <GridCard
-      data-workshop-id={item.publishedFileId}
+      row={previewSize === 'list'}
+      data-workshop-id={id}
       selected={selected}
       isDetailOpen={isDetailOpen}
       steam={steam}
       borders={borders}
-      onContextMenu={onContextMenu}
-      onClick={onSelect}
+      onContextMenu={(e) => { onContextMenu(e, id) }}
+      onClick={(e) => { onSelect(id, e) }}
     >
-      <CardPreview src={item.previewUrl} alt={item.title} dimmed={ignored}>
-        {ignored && (
-          <div className="absolute bottom-2 left-2 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-gray-300">
-            {t('workshop.ignored')}
+      {previewSize === 'list' ? (
+        <>
+          <div className="relative w-20 shrink-0">
+            <CardPreview src={item.previewUrl} alt={item.title} dimmed={ignored} />
+            {downloadBar}
           </div>
-        )}
-        {downloadBar}
-        <DownloadCorner state={subscribeState} percentage={downloadPercentage} onRetry={handleSubscribe} />
-      </CardPreview>
+          <div className="min-w-0 flex-1 px-3 py-1">
+            <h3 className="truncate text-sm font-medium text-gray-200" title={item.title}>
+              {item.title}
+            </h3>
+            <p className="truncate text-[11px] text-gray-500">
+              {stats}
+              {ignored ? ` · ${t('workshop.ignored')}` : ''}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5 pr-3" onClick={(e) => { e.stopPropagation() }}>
+            <LikeAction id={id} isLiked={steam.isLiked} compact />
+            <SteamAction id={id} compact />
+            {isSubscribedState(subscribeState) && subscribeState !== 'done' && (
+              <div className="relative h-5 w-5">
+                <DownloadCorner state={subscribeState} percentage={downloadPercentage} position="inset-0" onRetry={handleSubscribe} />
+              </div>
+            )}
+            {controls}
+          </div>
+        </>
+      ) : (
+        <>
+          <CardPreview src={item.previewUrl} alt={item.title} dimmed={ignored}>
+            {ignored && (
+              <div className="absolute bottom-2 left-2 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-gray-300">
+                {t('workshop.ignored')}
+              </div>
+            )}
+            {downloadBar}
+            <DownloadCorner state={subscribeState} percentage={downloadPercentage} onRetry={handleSubscribe} />
+          </CardPreview>
 
-      <div className={tiny ? 'p-2' : 'p-3'}>
-        <h3 className={clsx('truncate font-medium text-gray-200', tiny ? 'text-xs' : 'text-sm')} title={item.title}>
-          {item.title}
-        </h3>
-        {!tiny && (
-          <p className="mt-1 text-xs text-gray-500">
-            {stats}
-          </p>
-        )}
-        <div className={clsx('flex items-center justify-start gap-1.5', tiny ? 'mt-1.5' : 'mt-2')}>
-          <LikeAction id={item.publishedFileId} isLiked={steam.isLiked} compact={tiny} />
-          <SteamAction id={item.publishedFileId} compact={tiny} />
-        </div>
-      </div>
+          <div className={tiny ? 'p-2' : 'p-3'}>
+            <h3 className={clsx('truncate font-medium text-gray-200', tiny ? 'text-xs' : 'text-sm')} title={item.title}>
+              {item.title}
+            </h3>
+            {!tiny && (
+              <p className="mt-1 text-xs text-gray-500">
+                {stats}
+              </p>
+            )}
+            <div className={clsx('flex items-center justify-start gap-1.5', tiny ? 'mt-1.5' : 'mt-2')}>
+              <LikeAction id={id} isLiked={steam.isLiked} compact={tiny} />
+              <SteamAction id={id} compact={tiny} />
+            </div>
+          </div>
 
-      <div className="absolute right-2 top-2 flex items-center gap-1.5" onClick={(e) => { e.stopPropagation() }}>
-        {controls}
-      </div>
+          <div className="absolute right-2 top-2 flex items-center gap-1.5" onClick={(e) => { e.stopPropagation() }}>
+            {controls}
+          </div>
+        </>
+      )}
     </GridCard>
   )
 }

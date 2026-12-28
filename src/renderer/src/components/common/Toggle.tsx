@@ -3,13 +3,11 @@ import clsx from 'clsx'
 export default function Toggle({
   on,
   onClick,
-  disabled = false,
-  title
+  disabled = false
 }: {
   on: boolean
   onClick: () => void
   disabled?: boolean
-  title?: string
 }) {
   return (
     <button
@@ -18,7 +16,6 @@ export default function Toggle({
       aria-checked={on}
       onClick={onClick}
       disabled={disabled}
-      title={title}
       className={clsx(
         'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50',
         on ? 'bg-accent-600 shadow-[0_0_10px_-2px] shadow-accent-500/60' : 'bg-fg/10 hover:bg-fg/15'

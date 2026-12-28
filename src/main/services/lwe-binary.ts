@@ -2,10 +2,10 @@ import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
 import type { LweStatus } from '@shared/types'
-import { invalidateCommandCache, whichCommand, getWaylandDisplay, sessionEnv } from '../utils/platform'
+import { findCommand, getWaylandDisplay, sessionEnv } from '../utils/platform'
 import { getWorkshopPath, getLwePrebuiltDir, getSteamRoots } from '../utils/paths'
 import { isFlatpak } from '../utils/flatpak'
-import { isDirSync, resolveLinks } from '../utils/fsutil'
+import { isDirSync, isExecutableFile, resolveLinks } from '../utils/fsutil'
 import { isInsideDir } from '../utils/contained'
 import { owningPackage } from '../utils/packages'
 import { getLoader, getScriptLimits } from './config.service'
@@ -29,13 +29,7 @@ const FLATPAK_LWE_BINARY = '/app/bin/linux-wallpaperengine'
 
 export function findLweBinary(): string | undefined {
   if (isFlatpak()) return fs.existsSync(FLATPAK_LWE_BINARY) ? FLATPAK_LWE_BINARY : undefined
-  for (const p of LWE_SEARCH_PATHS) {
-    try {
-      fs.accessSync(p, fs.constants.X_OK)
-      return p
-    } catch { }
-  }
-  return whichCommand(LWE_BINARY)
+  return LWE_SEARCH_PATHS.find(isExecutableFile) ?? findCommand(LWE_BINARY)
 }
 
 export function readPrebuiltRelease(): { tag: string; asset: string } | undefined {
@@ -54,10 +48,8 @@ let ownerCache: { path: string; owner: string | undefined } | undefined
 
 export function forgetBinaryDetection(): void {
   ownerCache = undefined
-  invalidateCommandCache(LWE_BINARY)
 }
 
-/** Flatpak, Nix profile or distribution package that owns the binary */
 export function lwePackageOwner(binary: string): string | undefined {
   const real = resolveLinks(binary)
   if (ownerCache?.path === real) return ownerCache.owner

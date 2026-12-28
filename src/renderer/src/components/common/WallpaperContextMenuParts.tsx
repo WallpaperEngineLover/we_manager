@@ -35,7 +35,7 @@ import { useDisplayTargets } from '../../hooks/useDisplayTargets'
 import { useDeleteLocal, useShowSpan, useUnsubscribe, useVerifyFiles } from '../../hooks/useWallpaperActions'
 import { copyIdList } from '../../utils/clipboard'
 import { formatFileSize } from '../../utils/format'
-import { openWorkshopPage } from '../../utils/steam'
+import { isWorkshopId, openWorkshopPage } from '../../utils/steam'
 import { resolveCreatorSteamId } from '../../utils/wallpaper'
 import { t } from '../../i18n'
 import type { menuTargets } from './wallpaperMenuTargets'
@@ -47,7 +47,7 @@ type Targets = ReturnType<typeof menuTargets>
 export function ManageItems({ targets, run }: { targets: Targets; run: Run }) {
   const queryClient = useQueryClient()
   const { showToast } = useToast()
-  const isBackupConfigured = useConfig()?.isBackupConfigured ?? false
+  const isBackupConfigured = useConfig()?.backupPath != null
   const unsubscribe = useUnsubscribe()
   const deleteLocal = useDeleteLocal()
   const verifyFiles = useVerifyFiles()
@@ -139,6 +139,7 @@ export function ReachItems({
   const showSpan = useShowSpan()
   const { targets: screens, perScreen } = useDisplayTargets()
   const { video, creatorSource, spannable, splittable } = targets
+  const workshopIds = ids.filter(isWorkshopId)
   const realScreens = screens.filter((screen) => screen !== '*')
 
   async function addToSplit(screen: string) {
@@ -168,9 +169,11 @@ export function ReachItems({
 
   return (
     <>
-      <MenuItem icon={ExternalLink} onClick={run(() => { ids.forEach(openWorkshopPage) })}>
-        {t('menu.openWorkshop')}
-      </MenuItem>
+      {workshopIds.length > 0 && (
+        <MenuItem icon={ExternalLink} onClick={run(() => { workshopIds.forEach(openWorkshopPage) })}>
+          {t('menu.openWorkshop')}
+        </MenuItem>
+      )}
       <MenuItem icon={Hash} onClick={run(() => copyIdList(ids, showToast))}>
         {t('menu.copyIds')}
       </MenuItem>

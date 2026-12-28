@@ -17,23 +17,21 @@ function type(value: string) {
 
 function setup(onUpdateItem: (id: string, patch: PlaylistItemPatch) => Promise<undefined> = noop) {
   installElectronApi()
-  const dragStart = vi.fn<(index: number) => void>()
+  const move = vi.fn<(fromId: string, toId: string, after: boolean) => Promise<void>>(noop)
   renderWithProviders(
     <PlaylistItemsList playlist={playlist} mode="timer" wallpaperById={byId} isPlaying={false} currentItemIds={new Set()}
-      onOpenPicker={() => {}} onDragStart={dragStart} onDragEnd={() => {}} onDragOver={() => {}} onDrop={noop} onPlayItem={noop}
+      onOpenPicker={() => {}} onMoveItem={move} onPlayItem={noop}
       onRemoveItem={noop} onUpdateItem={onUpdateItem} onItemMenu={() => {}} onOpenDetail={() => {}} />
   )
-  return dragStart
+  return move
 }
 
 describe('playlist search', () => {
   it('filters by title and keeps the position in the full playlist', () => {
-    const dragStart = setup()
+    setup()
     type(' CITY ')
     expect(screen.queryByText('Ocean Waves')).toBeNull()
     expect(screen.getByText('2')).toBeTruthy()
-    fireEvent.dragStart(screen.getByText('Night City').closest('[draggable]')!)
-    expect(dragStart).toHaveBeenCalledWith(1)
   })
 
   it('finds a wallpaper without metadata by id and says when nothing matches', () => {
@@ -47,6 +45,18 @@ describe('playlist search', () => {
   })
 })
 
+describe('dragging an item', () => {
+  it('moves it to the side of the row it is dropped on', () => {
+    const move = setup()
+    const row = (title: string) => screen.getByText(title).closest('[draggable]')!
+    const dataTransfer = { setData: () => {}, effectAllowed: '' }
+    fireEvent.dragStart(row('Night City'), { dataTransfer })
+    fireEvent.dragOver(row('Ocean Waves'), { dataTransfer, clientY: -1 })
+    fireEvent.drop(row('Ocean Waves'), { dataTransfer })
+    expect(move).toHaveBeenCalledWith('b', 'a', false)
+  })
+})
+
 describe('the seconds of an item', () => {
   it('are at least one, an empty field goes back to the default', () => {
     const update = vi.fn<(id: string, patch: PlaylistItemPatch) => Promise<undefined>>(noop)
@@ -56,24 +66,29 @@ describe('the seconds of an item', () => {
       if (!screen.queryByPlaceholderText('60')) fireEvent.click(button)
     }
     const field = screen.getByPlaceholderText('60')
-    fireEvent.change(field, { target: { value: '0' } })
+    const enter = (value: string) => {
+      fireEvent.change(field, { target: { value } })
+      fireEvent.blur(field)
+    }
+    fireEvent.change(field, { target: { value: '9' } })
+    expect(update).not.toHaveBeenCalled()
+    enter('0')
     expect(update).toHaveBeenLastCalledWith('a', { durationSec: 1 })
-    fireEvent.change(field, { target: { value: '-5' } })
+    enter('-5')
     expect(update).toHaveBeenLastCalledWith('a', { durationSec: 1 })
-    fireEvent.change(field, { target: { value: '90' } })
+    enter('90')
     expect(update).toHaveBeenLastCalledWith('a', { durationSec: 90 })
   })
 })
 
 describe('playlist filters', () => {
   it('shows one type, keeps the position and resets', () => {
-    const dragStart = setup()
+    setup()
     fireEvent.click(screen.getByText('Filters'))
     fireEvent.click(screen.getByLabelText('Video'))
     expect(screen.queryByText('Ocean Waves')).toBeNull()
     expect(screen.queryByText('999')).toBeNull()
-    fireEvent.dragStart(screen.getByText('Night City').closest('[draggable]')!)
-    expect(dragStart).toHaveBeenCalledWith(1)
+    expect(screen.getByText('2')).toBeTruthy()
     fireEvent.click(screen.getByLabelText('Reset'))
     expect(screen.getByText('Ocean Waves')).toBeTruthy()
   })

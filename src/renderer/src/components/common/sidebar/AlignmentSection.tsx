@@ -1,7 +1,7 @@
 import { Move } from 'lucide-react'
 import { DEFAULT_ALIGNMENT, isDefaultAlignment } from '@shared/alignment'
 import type { MessageKey } from '@shared/i18n'
-import type { ClampMode, WallpaperAlignment } from '@shared/types'
+import { playsInEngine, type ClampMode, type WallpaperAlignment } from '@shared/types'
 import { t } from '../../../i18n'
 import { useAdvancedVisible } from '../Advanced'
 import RangeInput from '../RangeInput'
@@ -16,8 +16,8 @@ const ALIGNMENT_ROWS: { key: keyof WallpaperAlignment; label: MessageKey; max: n
   { key: 'zoom', label: 'detail.alignmentZoom', max: 200 }
 ]
 
-export default function AlignmentSection({ meta, localPath, lweInstalled, live, persist, preview }: SceneSectionProps) {
-  const edit = useDraftCommit(meta?.alignment ?? DEFAULT_ALIGNMENT, (next) =>
+export default function AlignmentSection({ id, meta, localPath, lweInstalled, live, persist, preview }: SceneSectionProps) {
+  const edit = useDraftCommit(id, meta?.alignment ?? DEFAULT_ALIGNMENT, (next) =>
     persist({ alignment: isDefaultAlignment(next) ? undefined : next })
   )
   const alignment = edit.value
@@ -25,7 +25,7 @@ export default function AlignmentSection({ meta, localPath, lweInstalled, live, 
 
   const clampMode: ClampMode = meta?.clampMode ?? 'border'
 
-  if (!(localPath && lweInstalled && meta?.type && meta.type !== 'application')) return null
+  if (!(localPath && lweInstalled && meta && playsInEngine(meta.type))) return null
 
   return (
     <SidebarSection
@@ -33,7 +33,7 @@ export default function AlignmentSection({ meta, localPath, lweInstalled, live, 
       title={t('detail.alignment')}
       hint={t('detail.alignmentHint')}
       busy={edit.committing}
-      badge={live && <LiveBadge label={t('image.live')} />}
+      badge={live && <LiveBadge />}
     >
       <div className="mt-1.5 space-y-1">
         {ALIGNMENT_ROWS.map(({ key, label, max }) => (
@@ -44,13 +44,12 @@ export default function AlignmentSection({ meta, localPath, lweInstalled, live, 
               max={max}
               step={1}
               value={alignment[key]}
-              disabled={edit.committing}
               onLive={(v) => {
                 const next = { ...alignment, [key]: v }
                 edit.setDraft(next)
                 preview({ alignment: next })
               }}
-              onCommit={(v) => { void edit.commit({ ...alignment, [key]: v }) }}
+              onCommit={(v) => { edit.commit({ ...alignment, [key]: v }) }}
             />
             <span className="w-8 shrink-0 text-right text-[10px] text-gray-400">{alignment[key]}</span>
           </div>
@@ -61,7 +60,7 @@ export default function AlignmentSection({ meta, localPath, lweInstalled, live, 
             <button
               type="button"
               className="text-[10px] text-gray-400 hover:text-gray-200"
-              onClick={() => { void edit.commit(DEFAULT_ALIGNMENT) }}
+              onClick={() => { edit.commit(DEFAULT_ALIGNMENT) }}
             >
               {t('common.reset')}
             </button>

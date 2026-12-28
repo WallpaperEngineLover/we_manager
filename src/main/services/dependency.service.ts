@@ -1,28 +1,60 @@
-import { BrowserWindow, dialog } from 'electron'
+import { BrowserWindow, dialog, type MessageBoxOptions, type MessageBoxReturnValue } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
 import type { WallpaperMeta } from '@shared/types'
 import { t } from '../i18n'
 import { presetBaseDir, presetDependency, readProjectJsonSync } from '../utils/projectJson'
+import { getWorkshopPath } from '../utils/paths'
 import { WorkshopLockedError } from '../utils/workshopLockState'
 
 type DependencyInstaller = (dependencyId: string) => Promise<boolean>
+type DependencyCopier = (dependencyId: string, from: string, to: string) => Promise<void>
 
 let installer: DependencyInstaller | null = null
+let copier: DependencyCopier | null = null
 
 const alreadyAsked = new Set<string>()
 
-export function setDependencyInstaller(fn: DependencyInstaller): void {
-  installer = fn
+export function setDependencyInstaller(install: DependencyInstaller, copy: DependencyCopier): void {
+  installer = install
+  copier = copy
 }
 
-function getMissingDependency(wallpaper: WallpaperMeta): string | null {
+interface MissingDependency {
+  id: string
+  baseDir: string
+}
+
+function getMissingDependency(wallpaper: WallpaperMeta): MissingDependency | null {
   if (!wallpaper.localPath) return null
 
   const project = readProjectJsonSync(wallpaper.localPath)
-  const dependencyId = project && presetDependency(project)
+  const id = project && presetDependency(project)
   const baseDir = project && presetBaseDir(wallpaper.localPath, project)
-  return baseDir && !fs.existsSync(path.join(baseDir, 'project.json')) ? dependencyId : null
+  return id && baseDir && !fs.existsSync(path.join(baseDir, 'project.json')) ? { id, baseDir } : null
+}
+
+function ask(options: MessageBoxOptions): Promise<MessageBoxReturnValue> {
+  const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+  return parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options)
+}
+
+// a preset in a library or backup folder: Steam only ever installs its base in the Workshop folder
+async function askToCopy({ id, baseDir }: MissingDependency, installedDir: string, title: string): Promise<void> {
+  const notApplied = t('dependency.notApplied', { title, id })
+  // whatever is there without a project.json is not ours to replace
+  if (!copier || fs.existsSync(baseDir)) throw new Error(notApplied)
+  const { response } = await ask({
+    type: 'warning',
+    title: t('dependency.title'),
+    message: t('dependency.copyMessage', { title, id }),
+    detail: t('dependency.copyDetail', { folder: path.dirname(baseDir) }),
+    buttons: [t('dependency.copy'), t('dependency.applyAnyway'), t('common.cancel')],
+    defaultId: 0,
+    cancelId: 2
+  })
+  if (response === 0) await copier(id, installedDir, baseDir)
+  else if (response === 2) throw new Error(notApplied)
 }
 
 // throws unless the wallpaper can go ahead, since after "Install now" the download has only just started
@@ -30,8 +62,9 @@ export async function ensureDependencyInstalled(
   wallpaper: WallpaperMeta,
   mode: 'always' | 'once' | 'never' = 'always'
 ): Promise<void> {
-  const dependencyId = getMissingDependency(wallpaper)
-  if (!dependencyId) return
+  const missing = getMissingDependency(wallpaper)
+  if (!missing) return
+  const dependencyId = missing.id
 
   const title = wallpaper.title || wallpaper.id
 
@@ -41,17 +74,21 @@ export async function ensureDependencyInstalled(
   }
   alreadyAsked.add(dependencyId)
 
-  const options = {
-    type: 'warning' as const,
+  const installedDir = path.join(getWorkshopPath(), dependencyId)
+  if (fs.existsSync(path.join(installedDir, 'project.json'))) {
+    await askToCopy(missing, installedDir, title)
+    return
+  }
+
+  const { response } = await ask({
+    type: 'warning',
     title: t('dependency.title'),
     message: t('dependency.message', { title }),
     detail: `${t('dependency.detail', { id: dependencyId })}\n\n${t('dependency.question')}`,
     buttons: [t('dependency.install'), t('dependency.applyAnyway'), t('common.cancel')],
     defaultId: 0,
     cancelId: 2
-  }
-  const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-  const { response } = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
+  })
 
   if (response === 1) return
 

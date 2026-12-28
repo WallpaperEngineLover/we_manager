@@ -13,12 +13,14 @@ import { getSubscribedItems, isSteamRunning } from './steam.service'
 import { getWallpaper } from './library.service'
 import { restoreRepairStashes } from './workshop-verify.service'
 import { exists } from '../utils/fsutil'
+import { isWorkshopId } from '../utils/localLibrary'
 import { getWorkshopPath } from '../utils/paths'
 import { findForeignEntry, isTreeLocked, setTreeWritable } from '../utils/workshopLock'
 import { isWorkshopLocked, setLockedRoot, setLockedRoots } from '../utils/workshopLockState'
 import { t } from '../i18n'
 import { getMainWindow, sendToRenderer } from '../utils/notifyWindow'
 import { serialQueue } from '../utils/concurrency'
+import { errorText } from '@shared/ipcError'
 
 export type SubscribedList = () => Promise<string[]>
 
@@ -94,7 +96,7 @@ async function lock(startup = false): Promise<void> {
   try {
     foreign = await findForeignEntry(target)
   } catch (err) {
-    notLocked(t('workshopLock.failed', { error: err instanceof Error ? err.message : String(err) }))
+    notLocked(t('workshopLock.failed', { error: errorText(err) }))
     return
   }
   if (foreign) {
@@ -275,7 +277,7 @@ export async function initWorkshopLock(): Promise<void> {
 export async function onWorkshopPathChanged(): Promise<void> {
   if (!SUPPORTED) return
   if (getWorkshopLockEnabled()) await lockWorkshop()
-  else if (lockedPath) await unlockWorkshop()
+  else if (lockedPath || ownsLock(getWorkshopPath())) await unlockWorkshop()
 }
 
 export function reportBlocked(kind: WorkshopLockKind, itemId: string, origin: 'app' | 'steam' = 'app'): void {
@@ -306,7 +308,7 @@ export async function checkSteamChanges(): Promise<void> {
   try {
     const [items, entries] = await Promise.all([getSubscribedItems(), fs.promises.readdir(root, { withFileTypes: true })])
     subscribed = items
-    folders = entries.filter((e) => (e.isDirectory() || e.isSymbolicLink()) && /^\d+$/.test(e.name)).map((e) => e.name)
+    folders = entries.filter((e) => (e.isDirectory() || e.isSymbolicLink()) && isWorkshopId(e.name)).map((e) => e.name)
   } catch {
     return
   }

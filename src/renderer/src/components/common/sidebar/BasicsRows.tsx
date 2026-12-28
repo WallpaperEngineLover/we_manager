@@ -1,17 +1,17 @@
-import { useState } from 'react'
 import { BellOff, Gauge, Loader2, Maximize, Palette, Volume2, VolumeX, Zap, ZoomIn, ZoomOut } from 'lucide-react'
 import clsx from 'clsx'
 import type { ScalingMode } from '@shared/types'
 import { SCALING_OPTIONS } from '../../../constants/scaling'
 import { t } from '../../../i18n'
-import { blurOnEnter } from '../../../utils/dom'
 import { clamp } from '../../../utils/math'
+import DraftInput from '../DraftInput'
 import { Options } from '../FormFields'
 import RangeInput from '../RangeInput'
 import type { DraftEdit } from './useDraftCommit'
 
 const LABEL_ROW = 'flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500'
-const NUMBER_FIELD = 'rounded bg-fg/5 px-1 py-0.5 text-right normal-case text-gray-400 outline-none focus:ring-1 focus:ring-accent-500 disabled:opacity-50'
+export const MAX_FPS = 240
+const NUMBER_FIELD = 'rounded bg-fg/5 px-1 py-0.5 text-right normal-case text-gray-400 outline-none focus:ring-1 focus:ring-accent-500'
 
 function Spinner({ show }: { show: boolean }) {
   return show ? <Loader2 size={11} className="animate-spin" /> : null
@@ -38,24 +38,22 @@ function DraftRange({
       max={max}
       step={step}
       value={edit.value}
-      disabled={edit.committing}
       title={title}
       onLive={(v) => { edit.setDraft(v); onPreview(v) }}
-      onCommit={(v) => { void edit.commit(v) }}
+      onCommit={edit.commit}
     />
   )
 }
 
-export function ScalingRow({ mode, busy, onChange }: { mode: ScalingMode; busy: boolean; onChange: (mode: ScalingMode) => void }) {
+export function ScalingRow({ mode, onChange }: { mode: ScalingMode; onChange: (mode: ScalingMode) => void }) {
   return (
     <div className={LABEL_ROW}>
       <Maximize size={12} />
       <span className="flex-1 text-left">{t('detail.scaling')}</span>
       <select
         value={mode}
-        disabled={busy}
         onChange={(e) => { onChange(e.target.value as ScalingMode) }}
-        className="w-36 rounded bg-fg/5 px-1.5 py-0.5 text-xs font-normal normal-case tracking-normal text-gray-300 outline-none disabled:opacity-50"
+        className="w-36 rounded bg-fg/5 px-1.5 py-0.5 text-xs font-normal normal-case tracking-normal text-gray-300 outline-none focus:ring-1 focus:ring-accent-500"
       >
         <Options options={SCALING_OPTIONS} text={t} />
       </select>
@@ -78,25 +76,24 @@ export function ZoomRow({ edit, onPreview }: { edit: DraftEdit<number>; onPrevie
 }
 
 export function SpeedRow({ edit, onPreview }: { edit: DraftEdit<number>; onPreview: (percent: number) => void }) {
+  function commitTyped(text: string) {
+    const percent = text.trim() === '' ? edit.committed : clamp(Number(text), 10, 200)
+    if (percent !== edit.committed) edit.commit(percent)
+  }
+
   return (
     <div>
       <div className={clsx('mb-0.5', LABEL_ROW)}>
         <Gauge size={12} />
         <span className="flex-1 text-left">{t('detail.playbackSpeed')}</span>
         <Spinner show={edit.committing} />
-        <input
+        <DraftInput
           type="number"
           min={10}
           max={200}
           step={5}
-          value={edit.value}
-          disabled={edit.committing}
-          onChange={(e) => { edit.setDraft(Number(e.target.value)) }}
-          onKeyDown={blurOnEnter}
-          onBlur={(e) => {
-            const raw = Number(e.currentTarget.value)
-            void edit.commit(Number.isFinite(raw) ? clamp(raw, 10, 200) : edit.value)
-          }}
+          saved={String(edit.value)}
+          commit={commitTyped}
           title={t('detail.speedInputHint')}
           className={clsx('w-12', NUMBER_FIELD)}
         />
@@ -154,17 +151,9 @@ export function VolumeRow({ edit, hint, automute, onPreview }: VolumeRowProps) {
 }
 
 export function FpsRow({ edit }: { edit: DraftEdit<number | null> }) {
-  const [typed, setTyped] = useState<string | null>(null)
-
   function commitTyped(text: string) {
-    setTyped(null)
-    const raw = text.trim()
-    if (raw === '') {
-      void edit.commit(null)
-      return
-    }
-    const parsed = Number(raw)
-    void edit.commit(Number.isFinite(parsed) ? clamp(parsed, 1, 240) : edit.value)
+    const fps = text.trim() === '' ? null : clamp(Math.trunc(Number(text)), 1, MAX_FPS)
+    if (fps !== edit.committed) edit.commit(fps)
   }
 
   return (
@@ -172,17 +161,14 @@ export function FpsRow({ edit }: { edit: DraftEdit<number | null> }) {
       <Zap size={12} />
       <span className="flex-1 text-left">{t('detail.fpsLimit')}</span>
       <Spinner show={edit.committing} />
-      <input
+      <DraftInput
         type="number"
         min={1}
-        max={240}
+        max={MAX_FPS}
         step={1}
         placeholder={t('library.fpsDefault')}
-        value={typed ?? edit.value ?? ''}
-        disabled={edit.committing}
-        onChange={(e) => { setTyped(e.target.value) }}
-        onKeyDown={blurOnEnter}
-        onBlur={(e) => { commitTyped(e.currentTarget.value) }}
+        saved={String(edit.value ?? '')}
+        commit={commitTyped}
         title={t('detail.fpsHint')}
         className={clsx('w-14', NUMBER_FIELD)}
       />
@@ -190,19 +176,18 @@ export function FpsRow({ edit }: { edit: DraftEdit<number | null> }) {
   )
 }
 
-export function CornerColorRow({ color, busy, onChange }: { color: string; busy: boolean; onChange: (color: string) => void }) {
+export function CornerColorRow({ edit }: { edit: DraftEdit<string> }) {
   return (
     <label className={LABEL_ROW}>
       <Palette size={12} />
       <span className="flex-1 text-left">{t('detail.cornerColor')}</span>
-      <Spinner show={busy} />
+      <Spinner show={edit.committing} />
       <input
         type="color"
-        value={color}
-        disabled={busy}
-        onChange={(e) => { onChange(e.target.value) }}
+        value={edit.value}
+        onChange={(e) => { edit.commit(e.target.value) }}
         title={t('detail.cornerColorHint')}
-        className="h-5 w-8 shrink-0 cursor-pointer rounded border border-fg/10 bg-transparent p-0 disabled:opacity-50"
+        className="h-5 w-8 shrink-0 cursor-pointer rounded border border-fg/10 bg-transparent p-0"
       />
     </label>
   )

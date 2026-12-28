@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { FolderOpen } from 'lucide-react'
+import { ToolbarButton } from '../common/GridControls'
 import { t } from '../../i18n'
 import { SaveButton, SettingField, textInputClass } from './SettingsCard'
 import type { SavedFolder, SavedText } from './useSavedText'
@@ -9,7 +10,7 @@ export function SavedNumberField({ field, label, hint, min, max, placeholder, un
   label: string
   hint: string
   min: number
-  max: number
+  max?: number
   placeholder?: string
   unit?: string
   width: string
@@ -30,6 +31,7 @@ export function SavedNumberField({ field, label, hint, min, max, placeholder, un
         {unit && <span className="text-sm text-gray-500">{unit}</span>}
         <SaveButton saved={field.saved} onClick={() => void field.submit()} />
       </div>
+      {field.refused && <p className="mt-1 text-xs text-red-400">{max === undefined ? t('settings.numberMin', { min }) : t('settings.numberRange', { min, max })}</p>}
     </SettingField>
   )
 }
@@ -49,23 +51,20 @@ export function FolderInput({ value, onChange, onBrowse, placeholder }: {
         placeholder={placeholder}
         className={`flex-1 ${textInputClass}`}
       />
-      <button
-        onClick={onBrowse}
-        className="flex items-center gap-2 rounded-lg bg-fg/5 px-3 py-2 text-sm text-gray-300 hover:bg-fg/10"
-      >
-        <FolderOpen size={16} />
+      <ToolbarButton onClick={onBrowse} icon={<FolderOpen size={16} />}>
         {t('common.browse')}
-      </button>
+      </ToolbarButton>
     </div>
   )
 }
 
-export function SavedFolderField({ field, placeholder, children }: { field: SavedFolder; placeholder?: string; children?: ReactNode }) {
+export function SavedFolderField({ field, placeholder, busy, children }: { field: SavedFolder; placeholder?: string; busy?: boolean; children?: ReactNode }) {
   return (
     <>
       <FolderInput value={field.text} onChange={field.edit} onBrowse={() => void field.browse()} placeholder={placeholder} />
       {children}
-      <SaveButton saved={field.saved} onClick={() => void field.submit()} disabled={!field.text} className="mt-3" />
+      {field.error && <p className="mt-2 text-xs text-red-400">{field.error}</p>}
+      <SaveButton saved={field.saved} onClick={() => void field.submit()} disabled={!field.text || busy} className="mt-3" />
     </>
   )
 }

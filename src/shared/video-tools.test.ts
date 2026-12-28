@@ -18,6 +18,8 @@ import {
   fpsFilter,
   normalizeFps,
   targetSize,
+  type HevcEncoder,
+  type OptimizeOptions,
   type VideoInfo
 } from './video-tools'
 
@@ -102,6 +104,7 @@ describe('outputExtension', () => {
     expect(outputExtension('.MP4')).toBe('.MP4')
     expect(outputExtension('.WEBM')).toBe('.mkv')
     expect(outputExtension('.mov')).toBe('.mov')
+    expect(outputExtension('.m4v')).toBe('.m4v')
     expect(outputExtension('.webm')).toBe('.mkv')
     expect(outputExtension('.avi')).toBe('.mkv')
   })
@@ -162,6 +165,24 @@ describe('buildFfmpegArgs', () => {
     expect(args.join(' ')).not.toContain('hvc1')
     const nvenc = buildFfmpegArgs({ source: 'in.mp4', dest: 'out.mp4', info, options: { encoder: 'auto' }, encoder: 'hevc_nvenc' })
     expect(nvenc.join(' ')).toContain('-tag:v hvc1')
+  })
+
+  it('names the container of an m4v, ffmpeg would take one that holds no HEVC', () => {
+    const input = { source: 'in.m4v', info, options: { encoder: 'auto' }, encoder: 'libx265' } as const
+    expect(buildFfmpegArgs({ ...input, dest: 'out.M4V' }).slice(-6)).toEqual(['-f', 'mp4', '-progress', 'pipe:1', '-nostats', 'out.M4V'])
+    expect(buildFfmpegArgs({ ...input, dest: 'out.mp4' })).not.toContain('-f')
+  })
+
+  it('cuts an odd size to an even one, a scaled picture is even already', () => {
+    const filters = (options: Partial<OptimizeOptions>, encoder: HevcEncoder = 'libx265') => {
+      const args = buildFfmpegArgs({ source: 'in.webm', dest: 'out.mkv', info: { ...info, width: 2561, height: 1441 }, options: { encoder: 'auto', ...options }, encoder })
+      return args[args.indexOf('-vf') + 1]
+    }
+    expect(filters({})).toBe('crop=trunc(iw/2)*2:trunc(ih/2)*2')
+    expect(filters({ fps: 15 }, 'hevc_vaapi')).toBe('fps=15,crop=trunc(iw/2)*2:trunc(ih/2)*2,format=nv12,hwupload')
+    expect(filters({ scale: { width: 1920, height: 1080, mode: 'fit' } })).toBe('scale=1918:1080:flags=lanczos')
+    const copy = buildFfmpegArgs({ source: 'in.webm', dest: 'out.webm', info: { ...info, width: 2561 }, options: { encoder: 'auto', cut: { start: 0, end: 1, copy: true } } })
+    expect(copy).not.toContain('-vf')
   })
 
   it('puts the scale filter before the vaapi upload', () => {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Loader2, Lock, Pause, Play, Radar, RefreshCw, SkipBack, SkipForward } from 'lucide-react'
+import { Lock, Pause, Play, Radar, RefreshCw, SkipBack, SkipForward } from 'lucide-react'
 import { LAN_DEFAULT_PORT, LAN_NAME_MAX, LAN_SYNC_ROLES, LAN_MIN_PORT, isPort, type LanCommand, type LanServerInfo, type LanSyncSettings as Settings, type LanSyncStatus } from '@shared/lanSync'
 import { ipcMessage } from '@shared/ipcError'
 import { inputClass } from '../common/inputClass'
@@ -7,6 +7,7 @@ import Advanced from '../common/Advanced'
 import ToggleRow from '../common/ToggleRow'
 import SettingsCard from './SettingsCard'
 import { t } from '../../i18n'
+import { ToolbarButton } from '../common/GridControls'
 import { blurOnEnter } from '../../utils/dom'
 import { usePlaybackStates } from '../../hooks/queries'
 import { useBusy } from '../../hooks/useBusy'
@@ -173,14 +174,15 @@ function ClientSection({ settings, manual, setManual, search, save }: ClientSect
     <div className="mt-3 max-w-md space-y-3">
       <p className="text-xs text-gray-500">{t('lanSync.clientHint')}</p>
       <div className="flex flex-wrap items-center gap-2">
-        <button
+        <ToolbarButton
+          small
           onClick={() => void search.run(settings.port)}
+          busy={search.searching}
           disabled={search.searching || !isPort(settings.port)}
-          className="flex items-center gap-2 rounded-lg bg-fg/5 px-3 py-1.5 text-sm text-gray-300 hover:bg-fg/10 disabled:opacity-50"
+          icon={<Radar size={14} />}
         >
-          {search.searching ? <Loader2 size={14} className="animate-spin" /> : <Radar size={14} />}
           {search.searching ? t('lanSync.searching') : t('lanSync.search')}
-        </button>
+        </ToolbarButton>
         <input
           value={manual.address}
           onChange={(e) => setManual({ ...manual, address: e.target.value })}
@@ -196,14 +198,14 @@ function ClientSection({ settings, manual, setManual, search, save }: ClientSect
           aria-label={t('lanSync.port')}
           className={`w-20 ${inputClass}`}
         />
-        <button
+        <ToolbarButton
+          small
           disabled={!isPort(manual.port)}
           onClick={() => void save({ serverAddress: manual.address.trim(), serverPort: manual.port, role: 'client' })}
-          className="flex items-center gap-2 rounded-lg bg-fg/5 px-3 py-1.5 text-sm text-gray-300 hover:bg-fg/10 disabled:opacity-40"
+          icon={<RefreshCw size={14} />}
         >
-          <RefreshCw size={14} />
           {t('lanSync.connect')}
-        </button>
+        </ToolbarButton>
       </div>
 
       {search.error && <p className="text-xs text-red-400">{search.error}</p>}

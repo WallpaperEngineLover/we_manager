@@ -1,12 +1,16 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, Folder, FolderInput, Heart, HeartOff, ThumbsDown, ThumbsUp, Trash2, type LucideIcon } from 'lucide-react'
 import clsx from 'clsx'
 import type { FolderTarget } from '../../hooks/queries'
 import { useClickOutside } from '../../hooks/useClickOutside'
 import { useClampedPosition, useSubmenuPlacement } from '../../hooks/useContextMenuPosition'
+import { useStableCallback } from '../../hooks/useStableCallback'
 import { t } from '../../i18n'
 
 const POPUP_CLASS = 'rounded-xl border border-fg/10 bg-popup/95 p-1 shadow-2xl shadow-black/30 backdrop-blur-md'
+
+// one submenu at a time, two would lie over each other
+const OpenSubMenu = createContext<[string | null, (id: string | null) => void]>([null, () => undefined])
 
 export function ContextMenu({
   x,
@@ -23,6 +27,18 @@ export function ContextMenu({
 }) {
   const ref = useRef<HTMLDivElement>(null)
   useClickOutside(ref, onClose)
+  const openSubMenu = useState<string | null>(null)
+  const close = useStableCallback(onClose)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      close()
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => { window.removeEventListener('keydown', onKeyDown, true) }
+  }, [close])
   const pos = useClampedPosition(ref, { x, y })
 
   return (
@@ -31,7 +47,7 @@ export function ContextMenu({
       className={clsx('fixed z-50 text-sm', POPUP_CLASS, className)}
       style={{ left: pos.x, top: pos.y }}
     >
-      {children}
+      <OpenSubMenu value={openSubMenu}>{children}</OpenSubMenu>
     </div>
   )
 }
@@ -125,7 +141,9 @@ export function SubMenu({
   empty?: string
   children: ReactNode
 }) {
-  const [open, setOpen] = useState(false)
+  const id = useId()
+  const [openId, setOpenId] = useContext(OpenSubMenu)
+  const open = openId === id
   const subRef = useRef<HTMLDivElement>(null)
   const { side, shiftY, maxHeight } = useSubmenuPlacement(subRef, open)
   const isEmpty = Array.isArray(children) ? children.length === 0 : !children
@@ -133,7 +151,7 @@ export function SubMenu({
   return (
     <div className="relative">
       <button
-        onClick={() => { setOpen((v) => !v) }}
+        onClick={() => { setOpenId(open ? null : id) }}
         className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-gray-300 hover:bg-fg/5"
       >
         <Icon size={12} /> {label}

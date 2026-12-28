@@ -32,6 +32,22 @@ export interface CardSteamState {
   favoriteError?: string
 }
 
+function steamEqual(a: CardSteamState, b: CardSteamState): boolean {
+  return (
+    a.isLiked === b.isLiked &&
+    a.isDisliked === b.isDisliked &&
+    a.isFavorite === b.isFavorite &&
+    a.voteError === b.voteError &&
+    a.favoriteError === b.favoriteError
+  )
+}
+
+// for the memo of a card: the grids build a fresh `steam` object on every render, the rest is compared by reference
+export function sameCardProps<P extends { steam: CardSteamState }>(prev: P, next: P): boolean {
+  if (!steamEqual(prev.steam, next.steam)) return false
+  return (Object.keys(next) as (keyof P)[]).every((key) => key === 'steam' || Object.is(prev[key], next[key]))
+}
+
 export function useCardSteamState(): (id: string) => CardSteamState {
   const liked = useVotedIds()
   const disliked = useDislikedIds()

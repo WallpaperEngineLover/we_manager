@@ -22,6 +22,15 @@ export function newerLaunchLanded(screen: ScreenTarget, stamp: number): boolean 
 
 const screenClaims = new Map<string, number>()
 
+type LaunchStamps = ReadonlyMap<ScreenTarget, number>
+
+// an all-screens launch claims a screen only when it gets there, the ones still ahead of it are in here
+const launchesUnderway = new Set<LaunchStamps>()
+
+export function isScreenClaimed(screen: ScreenTarget): boolean {
+  return screenClaims.has(screen) || [...launchesUnderway].some((stamps) => stamps.has(screen))
+}
+
 export function claimStamp(screen: ScreenTarget, stamp: number): void {
   if ((screenClaims.get(screen) ?? 0) < stamp) screenClaims.set(screen, stamp)
 }
@@ -35,6 +44,18 @@ export function claimScreen(screen: ScreenTarget): number {
 
 export function releaseScreen(screen: ScreenTarget, stamp: number): void {
   if (screenClaims.get(screen) === stamp) screenClaims.delete(screen)
+}
+
+export function beginLaunch(screens: ScreenTarget[]): LaunchStamps {
+  const stamps = new Map(screens.map((screen) => [screen, markScreenUsed(screen)]))
+  launchesUnderway.add(stamps)
+
+  return stamps
+}
+
+export function endLaunch(stamps: LaunchStamps): void {
+  launchesUnderway.delete(stamps)
+  for (const [screen, stamp] of stamps) releaseScreen(screen, stamp)
 }
 
 export function newerLaunchTakes(screen: ScreenTarget, stamp: number): boolean {

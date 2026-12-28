@@ -1,5 +1,10 @@
-import { useState, useRef, useCallback, type Dispatch, type SetStateAction } from 'react'
+import { useRef, useState, useCallback, type Dispatch, type SetStateAction } from 'react'
 import { cardsInMarquee, isMarqueeClick, marqueeRectOf, type CardBox, type Marquee } from '../utils/gridSelection'
+import { createStore } from './externalStore'
+
+// a store and not state of the view: only the overlay is drawn again while the mouse moves
+const createMarqueeStore = () => createStore<{ drawn: Marquee | null }>({ drawn: null })
+export type MarqueeStore = ReturnType<typeof createMarqueeStore>
 
 function cardBoxes(container: HTMLElement, dataAttr: string): CardBox[] {
   const containerRect = container.getBoundingClientRect()
@@ -15,8 +20,14 @@ function cardBoxes(container: HTMLElement, dataAttr: string): CardBox[] {
   })
 }
 
+// a press on the scrollbar arrives as one on its container
+function onScrollbar(container: HTMLElement, e: React.MouseEvent): boolean {
+  const width = container.offsetWidth - container.clientWidth
+  return width > 0 && e.clientX >= container.getBoundingClientRect().right - width
+}
+
 export function useMarquee(dataAttr: string, setSelectedIds: Dispatch<SetStateAction<Set<string>>>) {
-  const [marquee, setMarquee] = useState<Marquee | null>(null)
+  const [marquee] = useState(createMarqueeStore)
   const marqueeActive = useRef(false)
   const gridRef = useRef<HTMLDivElement>(null)
 
@@ -29,41 +40,40 @@ export function useMarquee(dataAttr: string, setSelectedIds: Dispatch<SetStateAc
 
   const handleMarqueeStart = useCallback(
     (e: React.MouseEvent) => {
-      if ((e.target as HTMLElement).closest(`[${dataAttr}]`)) return
-      if (e.button !== 0) return
+      if ((e.target as HTMLElement).closest(`[${dataAttr}], button, input, select, a, label`)) return
+      if (e.button !== 0 || (gridRef.current && onScrollbar(gridRef.current, e))) return
 
       const point = gridPoint(e)
       if (!point) return
 
       marqueeActive.current = true
-      setMarquee({ startX: point.x, startY: point.y, endX: point.x, endY: point.y })
+      marquee.update({ drawn: { startX: point.x, startY: point.y, endX: point.x, endY: point.y } })
       if (!e.ctrlKey && !e.metaKey) setSelectedIds(new Set())
     },
-    [dataAttr, gridPoint, setSelectedIds]
+    [marquee, dataAttr, gridPoint, setSelectedIds]
   )
 
   const handleMarqueeMove = useCallback(
     (e: React.MouseEvent) => {
-      if (!marqueeActive.current || !marquee) return
+      const { drawn } = marquee.get()
+      if (!marqueeActive.current || !drawn) return
       const point = gridPoint(e)
-      if (!point) return
-      setMarquee((prev) => (prev ? { ...prev, endX: point.x, endY: point.y } : null))
+      if (point) marquee.update({ drawn: { ...drawn, endX: point.x, endY: point.y } })
     },
     [marquee, gridPoint]
   )
 
   const handleMarqueeEnd = useCallback(() => {
-    if (!marqueeActive.current || !marquee) return
+    const { drawn } = marquee.get()
+    if (!marqueeActive.current || !drawn) return
     marqueeActive.current = false
 
     const container = gridRef.current
     if (!container) return
 
-    const rect = marqueeRectOf(marquee)
-    if (isMarqueeClick(rect)) {
-      setMarquee(null)
-      return
-    }
+    marquee.update({ drawn: null })
+    const rect = marqueeRectOf(drawn)
+    if (isMarqueeClick(rect)) return
 
     const hits = cardsInMarquee(rect, cardBoxes(container, dataAttr))
     setSelectedIds((prev) => {
@@ -71,11 +81,10 @@ export function useMarquee(dataAttr: string, setSelectedIds: Dispatch<SetStateAc
       hits.forEach((id) => next.add(id))
       return next
     })
-    setMarquee(null)
   }, [marquee, dataAttr, setSelectedIds])
 
   return {
-    marqueeRect: marquee ? marqueeRectOf(marquee) : null,
+    marquee,
     containerProps: {
       ref: gridRef,
       onMouseDown: handleMarqueeStart,

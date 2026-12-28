@@ -7,6 +7,7 @@ import type {
 } from '@shared/types'
 import type { workshop } from 'steamworks.js/client'
 import { app } from 'electron'
+import { delayedSave } from '../utils/concurrency'
 import { Cooldown, ThrottledError } from '../utils/cooldown'
 import { openCacheStore, type CacheStore } from '../utils/safeStore'
 import { workshopCall, getSubscribedItems, getLocalAccountId } from './steam.service'
@@ -66,16 +67,19 @@ export async function queryWorkshop(params: WorkshopQueryParams): Promise<Worksh
   return toQueryResult(result, page)
 }
 
-export async function getWorkshopItem(publishedFileId: string): Promise<WorkshopItem | null> {
-  let item: SteamWorkshopItem | null
+/** null only for an item that is gone, a failed request throws */
+export async function findSteamItem(publishedFileId: string, config: workshop.WorkshopItemQueryConfig = {}): Promise<SteamWorkshopItem | null> {
   try {
-    item = await workshopCall<SteamWorkshopItem | null>('getItem', BigInt(publishedFileId), {
-      includeLongDescription: true
-    })
-  } catch {
-    // an id Steam can no longer resolve (taken down, banned) throws here instead of returning null like getItems()
-    return null
+    return await workshopCall<SteamWorkshopItem | null>('getItem', BigInt(publishedFileId), config)
+  } catch (err) {
+    // an id Steam can no longer resolve (taken down, banned) throws here like an outage does, getItems() leaves it out
+    if ((await getUnavailableWorkshopItems([publishedFileId])).has(publishedFileId)) return null
+    throw err
   }
+}
+
+export async function getWorkshopItem(publishedFileId: string): Promise<WorkshopItem | null> {
+  const item = await findSteamItem(publishedFileId, { includeLongDescription: true })
   if (!item) return null
 
   const subscribedSet = new Set(await getSubscribedItems())
@@ -200,8 +204,6 @@ const FILE_SIZE_FAIL_TTL_MS = 60_000
 // pairs in insertion order: a plain object would list numeric ids in ascending order instead
 let sizeStore: CacheStore<{ sizes: [string, SizeEntry][] }> | null = null
 let fileSizeCache: Map<string, SizeEntry> | null = null
-let sizePersistTimer: ReturnType<typeof setTimeout> | null = null
-let sizesDirty = false
 const sizeCooldown = new Cooldown(FILE_SIZE_COOLDOWN_BASE_MS, FILE_SIZE_COOLDOWN_MAX_MS)
 const sizeFailedAt = new Map<string, number>()
 
@@ -213,29 +215,18 @@ function sizeEntries(): Map<string, SizeEntry> {
       ? saved.filter((entry) => Array.isArray(entry) && typeof entry[0] === 'string' && !!entry[1] && typeof entry[1] === 'object')
       : []
     fileSizeCache = new Map(valid)
-    app.on('will-quit', flushFileSizes)
+    app.on('will-quit', fileSizeSave.flush)
   }
   return fileSizeCache
 }
 
-function flushFileSizes(): void {
-  if (sizePersistTimer) {
-    clearTimeout(sizePersistTimer)
-    sizePersistTimer = null
-  }
-  if (!fileSizeCache || !sizeStore || !sizesDirty) return
-  sizesDirty = false
+const fileSizeSave = delayedSave(() => {
+  if (!fileSizeCache || !sizeStore) return
   while (fileSizeCache.size > FILE_SIZE_MAX_ENTRIES) {
     fileSizeCache.delete(fileSizeCache.keys().next().value as string)
   }
   sizeStore.set('sizes', [...fileSizeCache])
-}
-
-function persistFileSizes(): void {
-  sizesDirty = true
-  if (sizePersistTimer) return
-  sizePersistTimer = setTimeout(flushFileSizes, FILE_SIZE_PERSIST_DELAY_MS)
-}
+}, FILE_SIZE_PERSIST_DELAY_MS)
 
 async function fetchFileSizesBatch(items: WorkshopItem[]): Promise<void> {
   if (items.length === 0) return
@@ -263,7 +254,7 @@ async function fetchFileSizesBatch(items: WorkshopItem[]): Promise<void> {
   }
   for (const id of updated.keys()) if (!answered.has(id)) sizeFailedAt.set(id, Date.now())
   sizeCooldown.succeeded()
-  persistFileSizes()
+  fileSizeSave.soon()
 }
 
 function itemsNeedingSize(items: WorkshopItem[], cache: Map<string, SizeEntry>, now: number): WorkshopItem[] {

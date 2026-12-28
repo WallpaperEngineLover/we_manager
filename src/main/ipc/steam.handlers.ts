@@ -10,11 +10,13 @@ import * as workshopLock from '../services/workshop-lock.service'
 import type { SubscribedList } from '../services/workshop-lock.service'
 import { t } from '../i18n'
 import { setDependencyInstaller } from '../services/dependency.service'
-import { downloadsRunning, startDownload, subscribeAndDownload } from '../services/steam-download'
+import { downloadsRunning, startDownload, stopDownloadPolls, subscribeAndDownload } from '../services/steam-download'
 import { notifyWindow } from '../utils/notifyWindow'
 import { workshopPageUrl } from '../utils/urlPolicy'
 import { repairItem, repairing } from '../services/steam-repair'
 import { finishUnsubscribe } from '../services/steam-unsubscribe'
+import { isWallpaperEngineItem } from '../services/workshop.service'
+import { copyWallpaperFolder } from '../services/backup.service'
 
 // every item reports, which re-rendered the whole library thousands of times a second
 const VERIFY_PROGRESS_INTERVAL_MS = 150
@@ -36,15 +38,23 @@ async function resumeUnsubscribe(itemId: string, subscribedItems: SubscribedList
     stillSubscribed = (itemState & steam.ITEM_STATE_SUBSCRIBED) !== 0
   }
   if (stillSubscribed) library.updateWallpaper(itemId, { subscribed: true })
-  else await finishUnsubscribe(itemId, wallpaper)
+  else {
+    // a backup may have finished during the questions to Steam
+    const current = library.getWallpaper(itemId)
+    if (current?.source !== 'workshop' || current.subscribed) return current?.source === 'backup'
+    await finishUnsubscribe(itemId, current)
+  }
   return false
 }
 
 function registerLockHandlers(win: BrowserWindow): void {
   setDependencyInstaller(async (itemId) => {
+    if (!(await isWallpaperEngineItem(itemId))) throw new Error(t('dependency.notWallpaper', { id: itemId }))
     const outcome = await subscribeAndDownload(win, itemId)
     if (outcome === 'locked') throw new WorkshopLockedError(t('workshopLock.blocked'))
     return outcome === 'installed'
+  }, async (itemId, from, to) => {
+    await copyWallpaperFolder(itemId, from, to, win, 'copy')
   })
   workshopLock.setResumeHandlers({
     subscribe: async (itemId, subscribedItems) => {
@@ -66,8 +76,10 @@ function registerSubscriptionHandlers(win: BrowserWindow): void {
   })
 
   ipcMain.handle(IpcChannels.STEAM_UNSUBSCRIBE, async (_e, itemId: string) => {
-    const wallpaper = library.getWallpaper(itemId)
     await steam.unsubscribeFromItem(BigInt(itemId))
+    stopDownloadPolls(itemId)
+    // read after the wait for its turn, a backup may have finished meanwhile
+    const wallpaper = library.getWallpaper(itemId)
     workshopLock.dropBlocked('subscribe', itemId)
     const noLongerSubscribed = { subscribed: false, downloading: false, downloadFailed: false }
     // a backup entry's localPath is the backup itself

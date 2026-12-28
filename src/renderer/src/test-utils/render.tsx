@@ -2,9 +2,10 @@ import type { ReactElement, ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, renderHook, type RenderHookOptions } from '@testing-library/react'
 import { ToastProvider } from '../components/common/Toast'
+import { queryDefaults } from '../utils/queryDefaults'
 
 export function makeQueryClient(): QueryClient {
-  return new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } } })
+  return new QueryClient({ defaultOptions: { queries: { ...queryDefaults, retry: false, gcTime: Infinity }, mutations: { retry: false } } })
 }
 
 function wrapperFor(client: QueryClient) {

@@ -35,5 +35,7 @@ export function compositorAutostartLine(env: DesktopEnvironment, launch: string 
   if (env === 'hyprland') return `exec-once = ${command}`
   if (env === 'sway') return `exec ${command}`
   if (env === 'niri') return `spawn-at-startup ${words.map(kdlString).join(' ')}`
-  return command
+  if (env === 'wayfire') return `[autostart]\nwe_manager = ${command}`
+  // the others run a shell script, which would wait here
+  return `${command} &`
 }

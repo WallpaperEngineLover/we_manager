@@ -65,13 +65,24 @@ interface Job {
   stash: string
   wallpaper: WallpaperMeta | null
   stashed: boolean
+  unsubscribed: boolean
 }
 
 function markEntry(job: Job, patch: Partial<WallpaperMeta>): void {
   if (library.getWallpaper(job.itemId)?.source === 'workshop') library.updateWallpaper(job.itemId, patch)
 }
 
+async function subscribeAgain(job: Job): Promise<void> {
+  try {
+    await steam.subscribeToItem(BigInt(job.itemId))
+    job.unsubscribed = false
+  } catch (err) {
+    console.error(`[Steam] ${job.itemId}: could not be subscribed again:`, err)
+  }
+}
+
 async function giveUp(job: Job): Promise<void> {
+  if (job.unsubscribed) await subscribeAgain(job)
   const restored = job.stashed && (await verify.settleRepairStash(job.dir, job.stash))
   if (restored || library.readProjectJson(job.dir)) {
     await library.importWallpaperById(job.itemId)
@@ -79,6 +90,7 @@ async function giveUp(job: Job): Promise<void> {
   } else {
     markEntry(job, { downloading: false, downloadFailed: true })
   }
+  if (job.unsubscribed) markEntry(job, { subscribed: false })
   notifyWindow(job.win, IpcChannels.EVENT_LIBRARY_CHANGED)
 }
 
@@ -97,7 +109,9 @@ async function restartDownload(job: Job): Promise<boolean> {
   if ((await steam.downloadItem(id)) && (await downloadStarts(id, watchDir, 10_000))) return true
   console.log(`[Steam] ${itemId}: DownloadItem did not fetch the item again, renewing the subscription`)
   await steam.unsubscribeFromItem(id)
+  job.unsubscribed = true
   await steam.subscribeToItem(id)
+  job.unsubscribed = false
   await steam.downloadItem(id)
   return downloadStarts(id, watchDir, 30_000)
 }
@@ -123,7 +137,7 @@ async function startRepair(win: BrowserWindow, itemId: string): Promise<Repair |
     throw new Error(`Wallpaper ${itemId} is not a workshop wallpaper`)
   }
   const dir = wallpaper?.localPath ?? path.join(getWorkshopPath(), itemId)
-  const job: Job = { win, itemId, dir, stash: verify.repairStashOf(dir, itemId), wallpaper, stashed: false }
+  const job: Job = { win, itemId, dir, stash: verify.repairStashOf(dir, itemId), wallpaper, stashed: false, unsubscribed: false }
 
   try {
     if (!(await restartDownload(job))) {
@@ -133,11 +147,15 @@ async function startRepair(win: BrowserWindow, itemId: string): Promise<Repair |
     }
   } catch (err) {
     await giveUp(job)
+    if (job.unsubscribed) throw new Error(t('verify.repairUnsubscribed', { id: itemId, error: (err as Error).message }), { cause: err })
     throw err
   }
 
   const done = startDownloadPoll(win, itemId, REPAIR_POLL_MS)
-    .then((ok) => (ok ? checkRepaired(job) : giveUp(job)))
+    .then((result) => {
+      if (result === 'unsubscribed') return removeLocalFiles(job.stash)
+      return result === 'done' ? checkRepaired(job) : giveUp(job)
+    })
     .catch((err: unknown) => { console.error(`[Steam] Repair of ${itemId} failed:`, err) })
   return { done }
 }

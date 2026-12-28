@@ -1,20 +1,24 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ListPlus } from 'lucide-react'
 import { parseWorkshopIdList } from '@shared/workshopIdList'
+import { createStore } from '../../hooks/externalStore'
 import { isSubscribedState, useSubscriptionQueue } from '../../hooks/useSubscriptionQueue'
 import { t } from '../../i18n'
 import PrimaryButton from '../common/PrimaryButton'
 import SettingsCard from './SettingsCard'
 
+// kept while another page is open, the queue goes on as well
+const store = createStore<{ text: string; submitted: string[] }>({ text: '', submitted: [] })
+
 export default function SubscribeFromListSettings() {
   const queryClient = useQueryClient()
   const { entries, enqueue, clear } = useSubscriptionQueue(() => void queryClient.invalidateQueries({ queryKey: ['library'] }))
-  const [text, setText] = useState('')
-  const [submitted, setSubmitted] = useState<string[]>([])
+  const { text, submitted } = store.use()
   const { ids, ignored } = useMemo(() => parseWorkshopIdList(text), [text])
 
-  const states = submitted.map((id) => entries.get(id)?.state)
+  // what is done leaves the queue when a page that shows it opens
+  const states = submitted.map((id) => entries.get(id)?.state ?? 'done')
   const failed = states.filter((s) => s === 'subscribe-error' || s === 'download-error').length
   const done = states.filter((s) => s === 'done').length
   const subscribed = states.filter((s) => isSubscribedState(s)).length
@@ -22,21 +26,20 @@ export default function SubscribeFromListSettings() {
 
   function start() {
     const todo = ids.filter((id) => entries.get(id)?.state !== 'done')
-    setSubmitted(ids)
+    store.update({ submitted: ids })
     enqueue(todo)
   }
 
   function reset() {
     clear(submitted)
-    setSubmitted([])
-    setText('')
+    store.update({ text: '', submitted: [] })
   }
 
   return (
     <SettingsCard title={t('subscribeList.title')} hint={t('subscribeList.hint')}>
       <textarea
         value={text}
-        onChange={(e) => { setText(e.target.value) }}
+        onChange={(e) => { store.update({ text: e.target.value }) }}
         rows={5}
         spellCheck={false}
         placeholder={t('subscribeList.placeholder')}

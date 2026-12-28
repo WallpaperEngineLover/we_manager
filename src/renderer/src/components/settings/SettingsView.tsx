@@ -1,4 +1,4 @@
-import { useState, useEffect, useEffectEvent, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import AppearanceSettings from './AppearanceSettings'
 import CardBadgeSettings from './CardBadgeSettings'
@@ -12,7 +12,6 @@ import SettingsTabs, { loadSettingsTab, saveSettingsTab, type SettingsTab } from
 import SystemPanel from './SystemPanel'
 import TroubleshootingPanel from './TroubleshootingPanel'
 import VideoDefaultsSettings from './VideoDefaultsSettings'
-import type { AppConfigSnapshot as AppConfig } from '@shared/types'
 import { SearchInput } from '../common/GridControls'
 import { useConfigImport } from './useConfigImport'
 import { useDesktopIconsSettings } from './useDesktopIconsSettings'
@@ -22,16 +21,19 @@ import { useLibrarySettings } from './useLibrarySettings'
 import { useLweSettings } from './useLweSettings'
 import { useSystemSettings } from './useSystemSettings'
 import { useTroubleshootingSettings } from './useTroubleshootingSettings'
+import { invalidateDisplayMode } from '../../hooks/queries'
 import { t } from '../../i18n'
 
 export default function SettingsView() {
   const queryClient = useQueryClient()
+  // the panels hold unsaved text and the desktop icon switches, a reset starts them over
   const [generation, setGeneration] = useState(0)
 
+  // the cached config can be minutes old, and not everything that changes it says so
+  useEffect(() => { void queryClient.invalidateQueries({ queryKey: ['config'] }) }, [queryClient])
+
   function reloadSettings() {
-    for (const key of ['config', 'display-targets', 'screen-assignments', 'playlist-playback-state']) {
-      void queryClient.invalidateQueries({ queryKey: [key] })
-    }
+    invalidateDisplayMode(queryClient)
     setGeneration((n) => n + 1)
   }
 
@@ -47,19 +49,6 @@ function SettingsPanels({ onReset }: { onReset: () => void }) {
   const display = useDisplaySettings()
   const system = useSystemSettings()
   const troubleshooting = useTroubleshootingSettings(onReset)
-
-  const applyConfig = useEffectEvent((cfg: AppConfig) => {
-    library.applyConfig(cfg)
-    lwe.applyConfig(cfg)
-    fpsSettings.applyConfig(cfg)
-    display.applyConfig(cfg)
-    system.applyConfig(cfg)
-    troubleshooting.applyConfig(cfg)
-  })
-
-  useEffect(() => {
-    window.electronAPI.config.get().then(applyConfig).catch(console.error)
-  }, [])
 
   const [tab, setTab] = useState<SettingsTab>(loadSettingsTab)
 
@@ -96,7 +85,7 @@ function SettingsPanels({ onReset }: { onReset: () => void }) {
       case 'display':
         return <DisplayPanel display={display} />
       case 'performance':
-        return <PerformancePanel fpsSettings={fpsSettings} />
+        return <PerformancePanel />
       case 'system':
         return <SystemPanel system={system} />
       case 'troubleshooting':

@@ -10,7 +10,6 @@ import { applyLiveAppearance, getLaunchAppearance, isAppearanceRestartNeeded } f
 import {
   getConfiguredWorkshopPath,
   setConfiguredWorkshopPath,
-  isWorkshopPathConfigured,
   getExtraLibraries,
   setExtraLibraries,
   getDefaultFps,
@@ -27,7 +26,6 @@ import {
   createFreshConfig,
   getConfiguredBackupPath,
   setConfiguredBackupPath,
-  isBackupPathConfigured,
   getAutoUnsubscribeAfterBackup,
   setAutoUnsubscribeAfterBackup,
   getTrayEnabled,
@@ -108,6 +106,7 @@ import { applySteamBlock, isSteamRunning } from '../services/steam.service'
 import { getDefaultWorkshopPath } from '../utils/paths'
 import { detectDesktopEnv, detectDisplayServer } from '../utils/platform'
 import { DEFAULT_LWE_REPO } from '@shared/constants'
+import { chosenBackupFolder, chosenLibraries, chosenWorkshopFolder } from '../services/folder-choice'
 import { restartWatcher } from '../services/watcher.service'
 import { importWeConfig } from '../services/playlist-transfer.service'
 import { createTray, destroyTray, refreshTray } from '../services/tray.service'
@@ -116,6 +115,7 @@ import type { LanguagePreference } from '@shared/i18n'
 import { onWorkshopPathChanged } from '../services/workshop-lock.service'
 import { getCompositorAutostartLine, isAutostartSupported, setAutostartEnabled } from '../services/autostart.service'
 import { pickOne } from '../utils/dialogs'
+import { clamp } from '@shared/math'
 
 async function switchDisplayMode(mode: DisplayMode): Promise<void> {
   if (mode === getDisplayMode()) return
@@ -131,12 +131,21 @@ function handleSetter<T>(channel: string, set: (value: T) => void): void {
   })
 }
 
+function handleFpsSetter<T>(channel: string, set: (value: T) => void): void {
+  ipcMain.handle(channel, async (_e, value: T) => {
+    set(value)
+    await pushToEngines({ fps: true })
+    return { ok: true }
+  })
+}
+
+const fpsLimits = (): string => [getDefaultFps(), getRecommendedFpsEnabled(), getRecommendedWebFpsEnabled()].join()
+
 export function registerConfigHandlers(): void {
   ipcMain.handle(IpcChannels.CONFIG_GET, () => ({
     workshopPath: getConfiguredWorkshopPath(),
     defaultWorkshopPath: getDefaultWorkshopPath(),
     extraLibraries: getExtraLibraries(),
-    isConfigured: isWorkshopPathConfigured(),
     defaultFps: getDefaultFps(),
     recommendedFpsEnabled: getRecommendedFpsEnabled(),
     recommendedWebFpsEnabled: getRecommendedWebFpsEnabled(),
@@ -145,7 +154,6 @@ export function registerConfigHandlers(): void {
     lweCmakeArgs: getLweCmakeArgs(),
     defaultLweRepoUrl: DEFAULT_LWE_REPO,
     backupPath: getConfiguredBackupPath(),
-    isBackupConfigured: isBackupPathConfigured(),
     autoUnsubscribeAfterBackup: getAutoUnsubscribeAfterBackup(),
     trayEnabled: getTrayEnabled(),
     autostartSupported: isAutostartSupported(),
@@ -196,11 +204,10 @@ export function registerConfigHandlers(): void {
   handleSetter(IpcChannels.CONFIG_SET_STEAM_IDENTITY, setSteamIdentity)
   handleSetter(IpcChannels.CONFIG_IGNORE_CREATOR, ignoreCreator)
   handleSetter(IpcChannels.CONFIG_UNIGNORE_CREATOR, unignoreCreator)
-  handleSetter(IpcChannels.CONFIG_SET_BACKUP_PATH, setConfiguredBackupPath)
   handleSetter(IpcChannels.CONFIG_SET_AUTO_UNSUBSCRIBE, setAutoUnsubscribeAfterBackup)
-  handleSetter(IpcChannels.CONFIG_SET_DEFAULT_FPS, setDefaultFps)
-  handleSetter(IpcChannels.CONFIG_SET_RECOMMENDED_FPS, setRecommendedFpsEnabled)
-  handleSetter(IpcChannels.CONFIG_SET_RECOMMENDED_WEB_FPS, setRecommendedWebFpsEnabled)
+  handleFpsSetter(IpcChannels.CONFIG_SET_DEFAULT_FPS, setDefaultFps)
+  handleFpsSetter(IpcChannels.CONFIG_SET_RECOMMENDED_FPS, setRecommendedFpsEnabled)
+  handleFpsSetter(IpcChannels.CONFIG_SET_RECOMMENDED_WEB_FPS, setRecommendedWebFpsEnabled)
   handleSetter(IpcChannels.CONFIG_SET_AUDIO_SCREEN, setAudioScreen)
   handleSetter(IpcChannels.CONFIG_SET_AMBIENT_VOLUME, setAmbientVolume)
   handleSetter(IpcChannels.CONFIG_SET_DEFAULT_AUDIO_SENSITIVITY, setDefaultAudioSensitivity)
@@ -220,9 +227,11 @@ export function registerConfigHandlers(): void {
   ipcMain.handle(
     IpcChannels.CONFIG_SET_AUTOSTART,
     (_e, enabled: boolean, minimized: boolean, playlistId: string | null) => {
-      setAutostart(enabled, minimized)
       setAutostartPlaylistId(playlistId)
+      if (enabled === getAutostartEnabled() && minimized === getAutostartMinimized()) return { ok: true }
+      // the entry first: when it cannot be written the setting stays as it was
       setAutostartEnabled(enabled, minimized)
+      setAutostart(enabled, minimized)
       return { ok: true }
     }
   )
@@ -267,7 +276,7 @@ export function registerConfigHandlers(): void {
 
   ipcMain.handle(IpcChannels.CONFIG_SET_DEFAULT_WALLPAPER_VOLUME, async (_e, volume: number) => {
     if (typeof volume !== 'number' || !Number.isFinite(volume)) return { ok: false }
-    const level = Math.min(128, Math.max(0, Math.round(volume)))
+    const level = clamp(Math.round(volume), 0, 128)
     setDefaultWallpaperVolume(level)
     await pushToEngines({ volume: level })
     return { ok: true }
@@ -302,6 +311,7 @@ export function registerConfigHandlers(): void {
   ipcMain.handle(IpcChannels.CONFIG_RESET_ENGINE_SETTINGS, async () => {
     const flagsBefore = getGlobalEngineFlags()
     const volumeBefore = getDefaultWallpaperVolume()
+    const fpsBefore = fpsLimits()
     await switchDisplayMode(DEFAULT_DISPLAY_MODE)
     resetEngineSettings()
     ledSettingsChanged()
@@ -310,6 +320,7 @@ export function registerConfigHandlers(): void {
     await pushToEngines({
       flags: { before: flagsBefore, after: getGlobalEngineFlags() },
       volume: volume === volumeBefore ? undefined : volume,
+      fps: fpsLimits() === fpsBefore ? undefined : true,
       everywhere: { audioScreen: '', audioSensitivity: { '*': getDefaultAudioSensitivity() } }
     })
     return { ok: true }
@@ -330,20 +341,24 @@ export function registerConfigHandlers(): void {
     return { ok: true }
   })
 
+  ipcMain.handle(IpcChannels.CONFIG_SET_BACKUP_PATH, async (_e, newPath: string) => {
+    setConfiguredBackupPath(await chosenBackupFolder(newPath))
+    return { ok: true }
+  })
+
   ipcMain.handle(IpcChannels.CONFIG_SET_WORKSHOP_PATH, (_e, newPath: string) => {
-    setConfiguredWorkshopPath(newPath)
+    setConfiguredWorkshopPath(chosenWorkshopFolder(newPath))
     restartWatcher()
     void onWorkshopPathChanged().catch((err: unknown) => { console.error('[WorkshopLock] Following the folder change failed:', err) })
     return { ok: true }
   })
 
   ipcMain.handle(IpcChannels.CONFIG_SET_EXTRA_LIBRARIES, (_e, libraries: ExtraLibrary[]) => {
-    setExtraLibraries(
-      libraries
-        .map((l) => ({ path: l.path.trim(), name: l.name.trim() }))
-        .filter((l) => l.path)
-        .map((l) => ({ ...l, name: l.name || path.basename(l.path) || l.path }))
-    )
+    const named = libraries
+      .map((l) => ({ path: l.path.trim(), name: l.name.trim() }))
+      .filter((l) => l.path)
+      .map((l) => ({ ...l, name: l.name || path.basename(l.path) || l.path }))
+    setExtraLibraries(chosenLibraries(named))
     restartWatcher()
     return { ok: true }
   })

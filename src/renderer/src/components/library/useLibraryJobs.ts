@@ -4,6 +4,8 @@ import type { WallpaperMeta } from '@shared/types'
 import { useQuickOptimizeRunning } from '../../hooks/useQuickOptimize'
 import { showSteamCheckNotice, dismissSteamCheckNotice } from '../../hooks/useSteamCheckNotice'
 import { showBackupNotice } from '../../hooks/useBackupNotice'
+import { useBackupScan } from '../../hooks/useBackupScan'
+import { invalidateScanned } from '../../hooks/queries'
 import { useLibraryTasks, runLibraryTask, type LibraryTask, setLibraryTaskStatus, clearFinishedLibraryTaskStatus } from '../../hooks/useLibraryTasks'
 import { useVerifyFiles } from '../../hooks/useWallpaperActions'
 import { useBackupProgress } from './useBackupProgress'
@@ -20,9 +22,10 @@ export function useLibraryJobs({ wallpapers, selectedIds, unavailableNotBackedUp
   const verifyFiles = useVerifyFiles()
 
   const { running: runningTasks, status: backupStatus } = useLibraryTasks()
+  const { scan: scanBackups } = useBackupScan()
   const quickRunning = useQuickOptimizeRunning()
   const runTask = (task: LibraryTask, work: () => Promise<string>) =>
-    runLibraryTask(task, work).finally(() => { void queryClient.invalidateQueries({ queryKey: ['library'] }) })
+    runLibraryTask(task, work).finally(() => { invalidateScanned(queryClient) })
   useEffect(() => clearFinishedLibraryTaskStatus, [])
   const backupTaskRunning = runningTasks.has('backup-selection') || runningTasks.has('backup-unavailable')
   const { backupProgress, liveProgress, lingeringProgress, clearLingering } = useBackupProgress(backupTaskRunning)
@@ -44,20 +47,6 @@ export function useLibraryJobs({ wallpapers, selectedIds, unavailableNotBackedUp
     const toBackUp = wallpapers.filter((w) => selectedIds.has(w.id) && w.source === 'workshop')
     if (toBackUp.length === 0) setLibraryTaskStatus(t('backup.noneSelected'))
     else backUp('backup-selection', toBackUp.map((w) => w.id))
-  }
-
-  function handleScanBackups() {
-    void runTask('scan-backups', async () => {
-      const result = await window.electronAPI.backup.scan()
-      const dropped = result.removed + result.unlinked
-      const parts = [
-        t('backup.scanSummary', { imported: result.imported, linked: result.linked }),
-        dropped > 0 && t('backup.scanBrokenRemoved', { count: dropped }),
-        result.previewsFixed > 0 && t('backup.scanThumbnailsFixed', { count: result.previewsFixed }),
-        result.corrupted.length > 0 && t('backup.scanCorrupted', { count: result.corrupted.length, folders: result.corrupted.join(', ') })
-      ]
-      return `${parts.filter(Boolean).join(', ')}.`
-    })
   }
 
   function handleCheckUnavailable() {
@@ -83,7 +72,6 @@ export function useLibraryJobs({ wallpapers, selectedIds, unavailableNotBackedUp
   function handleScan() {
     void runTask('scan-library', async () => {
       const result = await window.electronAPI.library.scan()
-      void queryClient.invalidateQueries({ queryKey: ['library-tags'] })
       return result.removed > 0
         ? t('library.scanCompleteRemoved', { imported: result.imported, removed: result.removed })
         : t('library.scanComplete', { imported: result.imported })
@@ -98,7 +86,7 @@ export function useLibraryJobs({ wallpapers, selectedIds, unavailableNotBackedUp
     statusLine,
     clearStatus: () => { setLibraryTaskStatus(null); clearLingering() },
     handleBackupSelection,
-    handleScanBackups,
+    handleScanBackups: () => void scanBackups(),
     handleCheckUnavailable,
     handleBackupAllUnavailable,
     handleVerifyFiles,

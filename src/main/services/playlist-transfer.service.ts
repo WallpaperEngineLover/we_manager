@@ -10,6 +10,7 @@ import {
   buildOwnFile,
   isNumberedCopy,
   parsePlaylistFile,
+  sunPlace,
   toWePlaylist,
   type ExportItem,
   type IncomingItem,
@@ -324,7 +325,7 @@ async function exportToWe(playlist: Playlist, file: string): Promise<PlaylistExp
   }
   if (items.length === 0) throw new Error(t('playlist.errNothingToExport'))
 
-  const title = addToWeConfig(config, toWePlaylist(playlist.title, playlist.settings, items))
+  const title = addToWeConfig(config, toWePlaylist(playlist.title, playlist.settings, items), sunPlace(playlist.settings))
   const target = existing ? fs.realpathSync(file) : file
   const backup = existing ? backUp(target) : undefined
   await writeJsonAtomic(target, config, { indent: '\t', trailingNewline: true })

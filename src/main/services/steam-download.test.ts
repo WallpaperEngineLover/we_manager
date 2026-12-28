@@ -55,7 +55,7 @@ describe('startDownloadPoll', () => {
     m.library.readProjectJson.mockReturnValue({})
     const result = dl.startDownloadPoll(win, '1', 10)
     await vi.advanceTimersByTimeAsync(20)
-    await expect(result).resolves.toBe(true)
+    await expect(result).resolves.toBe('done')
     expect(m.notify).toHaveBeenCalledWith(win, expect.any(String), expect.objectContaining({ itemId: '1', status: 'completed', percentage: 100 }))
   })
 
@@ -66,7 +66,7 @@ describe('startDownloadPoll', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const result = dl.startDownloadPoll(win, '2', 10)
     await vi.advanceTimersByTimeAsync(20)
-    await expect(result).resolves.toBe(false)
+    await expect(result).resolves.toBe('failed')
     expect(m.notify).toHaveBeenCalledWith(win, expect.any(String), expect.objectContaining({ status: 'error' }))
   })
 
@@ -105,8 +105,46 @@ describe('startDownloadPoll', () => {
     vi.useFakeTimers()
     const result = dl.startDownloadPoll({ isDestroyed: () => true } as never, '4', 10)
     await vi.advanceTimersByTimeAsync(20)
-    await expect(result).resolves.toBe(false)
+    await expect(result).resolves.toBe('failed')
     expect(m.steam.fetchItemState).not.toHaveBeenCalled()
+  })
+
+  it('ends when Steam leaves an item without its files, also while it still answers for the download', async () => {
+    vi.useFakeTimers()
+    m.steam.fetchItemState.mockResolvedValue(9)
+    m.steam.getDownloadInfo.mockResolvedValue({ itemId: '7', bytesDownloaded: 5, bytesTotal: 10, percentage: 50, status: 'downloading' })
+    m.library.importWallpaperById.mockResolvedValue({ downloadFailed: true })
+    const settled = vi.fn<(result: string) => void>()
+    void dl.startDownloadPoll(win, '7', 1000).then(settled)
+    await vi.advanceTimersByTimeAsync(50_000)
+    expect(settled).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(settled).toHaveBeenCalledWith('failed')
+  })
+
+  it('does not call an update done that Steam gave up on, though the old files are there', async () => {
+    vi.useFakeTimers()
+    m.steam.fetchItemState.mockResolvedValue(4 | 8 | 1)
+    m.steam.getDownloadInfo.mockResolvedValue({ itemId: '9', bytesDownloaded: 5, bytesTotal: 10, percentage: 50, status: 'downloading' })
+    m.library.importWallpaperById.mockResolvedValue({ localPath: '/w/9' })
+    m.library.readProjectJson.mockReturnValue({})
+    const result = dl.startDownloadPoll(win, '9', 1000)
+    await vi.advanceTimersByTimeAsync(65_000)
+    await expect(result).resolves.toBe('failed')
+    expect(m.notify).toHaveBeenLastCalledWith(win, expect.any(String), expect.objectContaining({ itemId: '9', status: 'error' }))
+  })
+
+  it('does not import an item that is unsubscribed meanwhile', async () => {
+    vi.useFakeTimers()
+    m.steam.fetchItemState.mockResolvedValue(16)
+    const result = dl.startDownloadPoll(win, '8', 10)
+    await vi.advanceTimersByTimeAsync(15)
+    m.steam.fetchItemState.mockResolvedValue(0)
+    dl.stopDownloadPolls('8')
+    await vi.advanceTimersByTimeAsync(50)
+    await expect(result).resolves.toBe('unsubscribed')
+    expect(m.library.importWallpaperById).not.toHaveBeenCalled()
+    expect(m.notify).toHaveBeenLastCalledWith(win, expect.any(String), expect.objectContaining({ status: 'error' }))
   })
 
   it('waits while Steam may not be used', async () => {

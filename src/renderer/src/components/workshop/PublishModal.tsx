@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Upload } from 'lucide-react'
 import {
   FORM_TEXT_CODES,
   formTextProblems,
   isGenreName,
   tagsFor,
+  updatesEarlierItem,
   type PublishInspection,
   type PublishProgress,
   type PublishResult
 } from '@shared/workshop-publish'
+import { ipcMessage } from '@shared/ipcError'
 import ModalFrame from '../common/ModalFrame'
 import PrimaryButton from '../common/PrimaryButton'
 import { createOpenable } from '../../hooks/createOpenable'
@@ -24,6 +26,10 @@ import {
   type PublishForm
 } from './PublishParts'
 
+// Steam did not say whose the earlier item is or who may see it
+const visibilityUnknown = (inspection: PublishInspection): boolean =>
+  updatesEarlierItem(inspection) && !inspection.visibility
+
 const { open: openPublishWindow, useOpened: usePublishOpened } = createOpenable<string | null>('we:publish-wallpaper')
 
 export function openPublish(folder?: string): void {
@@ -32,54 +38,89 @@ export function openPublish(folder?: string): void {
 
 export function PublishHost() {
   const [opened, close] = usePublishOpened()
-  return opened ? <PublishModal initialFolder={opened.payload} onClose={close} /> : null
+  const [shown, setShown] = useState(opened)
+  const [uploading, setUploading] = useState(false)
+  // a folder handed over during an upload waits until the window with the upload's outcome is closed
+  const [waiting, setWaiting] = useState(false)
+  if (opened !== shown && !waiting) {
+    if (uploading) setWaiting(true)
+    else setShown(opened)
+  }
+  if (!shown) return null
+  return (
+    <PublishModal
+      key={shown.id}
+      initialFolder={shown.payload}
+      uploading={uploading}
+      setUploading={setUploading}
+      onClose={() => { if (waiting) setWaiting(false); else close() }}
+    />
+  )
 }
 
-function PublishModal({ initialFolder, onClose }: { initialFolder: string | null; onClose: () => void }) {
+interface PublishModalProps {
+  initialFolder: string | null
+  uploading: boolean
+  setUploading: (uploading: boolean) => void
+  onClose: () => void
+}
+
+function PublishModal({ initialFolder, uploading, setUploading, onClose }: PublishModalProps) {
   const [inspection, setInspection] = useState<PublishInspection | null>(null)
-  const [looking, setLooking] = useState(false)
+  const [looking, setLooking] = useState(!!initialFolder)
+  const [picking, setPicking] = useState(false)
   const [form, setForm] = useState<PublishForm>(EMPTY_FORM)
   const [rights, setRights] = useState(false)
-  const [uploading, setUploading] = useState(false)
   const [result, setResult] = useState<PublishResult | null>(null)
   const [progress, setProgress] = useState<PublishProgress | null>(null)
   const change = (patch: Partial<PublishForm>): void => { setForm((prev) => ({ ...prev, ...patch })) }
 
+  // only the newest look at a folder counts
+  const lastLook = useRef(0)
+
   const show = useCallback((found: PublishInspection) => {
     setInspection(found)
-    setForm((prev) => ({
-      ...prev,
+    setForm({
+      ...EMPTY_FORM,
       title: found.draft.title,
       description: found.draft.description,
       genres: found.draft.genres.join(', '),
       rating: found.draft.rating,
-      resolution: found.draft.resolution
-    }))
+      resolution: found.draft.resolution,
+      visibility: found.visibility ?? (visibilityUnknown(found) ? '' : EMPTY_FORM.visibility)
+    })
+    setRights(false)
     setResult(null)
   }, [])
 
-  async function choose() {
-    const folder = await window.electronAPI.workshop.pickPublishFolder()
-    if (!folder) return
+  const look = useCallback(async (folder: string) => {
+    const mine = ++lastLook.current
     setLooking(true)
     try {
-      show(await window.electronAPI.workshop.inspectPublish(folder))
+      const found = await window.electronAPI.workshop.inspectPublish(folder)
+      if (mine === lastLook.current) show(found)
     } catch (err) {
-      setResult({ ok: false, error: (err as Error).message })
+      if (mine === lastLook.current) setResult({ ok: false, error: ipcMessage(err) })
     } finally {
-      setLooking(false)
+      if (mine === lastLook.current) setLooking(false)
     }
+  }, [show])
+
+  // after an upload the form stays as it was filled in, only "leave as it is" ends once the visibility is known
+  function lookAgain(found: PublishInspection) {
+    setInspection(found)
+    setForm((prev) => ({ ...prev, visibility: prev.visibility || (found.visibility ?? '') }))
+  }
+
+  async function choose() {
+    setPicking(true)
+    const folder = await window.electronAPI.workshop.pickPublishFolder().finally(() => { setPicking(false) })
+    if (folder) await look(folder)
   }
 
   useEffect(() => {
-    if (!initialFolder) return
-    let stale = false
-    void window.electronAPI.workshop.inspectPublish(initialFolder).then(
-      (found) => { if (!stale) show(found) },
-      (err: unknown) => { if (!stale) setResult({ ok: false, error: (err as Error).message }) }
-    )
-    return () => { stale = true }
-  }, [initialFolder, show])
+    if (initialFolder) void look(initialFolder)
+  }, [initialFolder, look])
 
   useEffect(() => window.electronAPI.on.publishProgress(setProgress), [])
 
@@ -91,7 +132,7 @@ function PublishModal({ initialFolder, onClose }: { initialFolder: string | null
   const tags = draft
     ? tagsFor({ type: draft.type, rating: form.rating, resolution: isAsset ? '' : form.resolution, genres: genreList, features: draft.features })
     : []
-  const canStart = !!inspection?.canPublish && formProblems.length === 0 && rights && !uploading && !result?.ok
+  const canStart = !!inspection?.canPublish && formProblems.length === 0 && rights && !uploading && !looking && !picking && !result?.ok
 
   async function start() {
     if (!inspection) return
@@ -107,13 +148,14 @@ function PublishModal({ initialFolder, onClose }: { initialFolder: string | null
           genres: genreList,
           rating,
           resolution,
-          visibility,
+          visibility: visibility || undefined,
           changeNote
         })
       )
-      void window.electronAPI.workshop.inspectPublish(inspection.folder).then(setInspection)
+      const mine = ++lastLook.current
+      void window.electronAPI.workshop.inspectPublish(inspection.folder).then((found) => { if (mine === lastLook.current) lookAgain(found) }, () => {})
     } catch (err) {
-      setResult({ ok: false, error: (err as Error).message })
+      setResult({ ok: false, error: ipcMessage(err) })
     } finally {
       setUploading(false)
     }
@@ -144,7 +186,7 @@ function PublishModal({ initialFolder, onClose }: { initialFolder: string | null
       {inspection && (
         <>
           <ProblemList problems={[...inspection.problems.filter((problem) => !FORM_TEXT_CODES.has(problem.code)), ...formProblems]} />
-          <PublishFields form={form} isAsset={isAsset} onChange={change} />
+          <PublishFields form={form} isAsset={isAsset} canKeepVisibility={visibilityUnknown(inspection)} onChange={change} />
           <p className="text-xs text-gray-500">{inspectionSummary(inspection, tags)}</p>
           <label className="flex items-start gap-2 text-xs text-gray-300">
             <input type="checkbox" checked={rights} onChange={(e) => { setRights(e.target.checked) }} className="mt-0.5" />

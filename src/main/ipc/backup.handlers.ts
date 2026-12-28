@@ -1,4 +1,4 @@
-import { ipcMain, BrowserWindow } from 'electron'
+import { ipcMain, dialog, BrowserWindow } from 'electron'
 import * as path from 'path'
 import { IpcChannels } from '@shared/ipc-channels'
 import * as backup from '../services/backup.service'
@@ -6,6 +6,8 @@ import * as library from '../services/library.service'
 import * as steam from '../services/steam.service'
 import { getAutoUnsubscribeAfterBackup } from '../services/config.service'
 import { reportBlocked } from '../services/workshop-lock.service'
+import { t } from '../i18n'
+import { samePlace } from '../utils/fsutil'
 import { WorkshopLockedError, removeWallpaperDir } from '../utils/workshopLockState'
 
 interface BackupItemResult {
@@ -30,13 +32,17 @@ async function backupOne(id: string, win: BrowserWindow): Promise<BackupItemResu
     const sourcePath = wallpaper.localPath
 
     const existingDir = backup.resolveBackupDir(wallpaper)
+    if (existingDir && (await samePlace(sourcePath, existingDir))) throw new Error('Wallpaper already lives in the backup folder')
     const alreadyBackedUp =
       !!existingDir && (await backup.hasBackupFiles(existingDir)) && (await backup.backupMatchesSource(sourcePath, existingDir))
+    if (alreadyBackedUp) await backup.bringPresetBase(sourcePath, path.dirname(existingDir), win, 'backup')
     const backupDir = alreadyBackedUp ? existingDir : await backup.backupWallpaper(id, sourcePath, win)
     library.updateWallpaper(id, { backedUp: true, backupDir, backupOutdated: false })
 
     let unsubscribed = false
-    if (getAutoUnsubscribeAfterBackup()) {
+    const presets = getAutoUnsubscribeAfterBackup() ? await backup.presetsUsing(sourcePath) : []
+    if (presets.length > 0) console.log(`[Backup] ${id} stays subscribed, it is the base of ${presets.join(', ')}`)
+    if (getAutoUnsubscribeAfterBackup() && presets.length === 0) {
       if (!(await backup.hasBackupFiles(backupDir))) {
         throw new Error(`Backup of ${id} is missing after copying, not unsubscribing`)
       }
@@ -65,6 +71,18 @@ async function backupOne(id: string, win: BrowserWindow): Promise<BackupItemResu
   }
 }
 
+async function mayForget(win: BrowserWindow, reason: string): Promise<boolean> {
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    message: reason,
+    detail: t('backup.forgetDetail'),
+    buttons: [t('backup.forgetKeep'), t('backup.forget')],
+    defaultId: 0,
+    cancelId: 0
+  })
+  return response === 1
+}
+
 export function registerBackupHandlers(win: BrowserWindow): void {
   ipcMain.handle(IpcChannels.BACKUP_ITEM, async (_e, itemId: string) => {
     return backupOne(itemId, win)
@@ -75,8 +93,9 @@ export function registerBackupHandlers(win: BrowserWindow): void {
     let alreadyBackedUp = 0
     let failed = 0
     let unsubscribed = 0
+    let reason: string | undefined
 
-    for (const id of itemIds) {
+    for (const id of backup.presetsFirst(itemIds)) {
       try {
         const result = await backupOne(id, win)
         if (result.alreadyBackedUp) alreadyBackedUp++
@@ -85,10 +104,11 @@ export function registerBackupHandlers(win: BrowserWindow): void {
       } catch (err) {
         console.error(`[Backup] ${id}:`, err)
         failed++
+        reason ??= (err as Error).message
       }
     }
 
-    return { backedUp, alreadyBackedUp, failed, unsubscribed }
+    return { backedUp, alreadyBackedUp, failed, unsubscribed, reason }
   })
 
   ipcMain.handle(IpcChannels.BACKUP_SCAN, async () => {
@@ -99,8 +119,9 @@ export function registerBackupHandlers(win: BrowserWindow): void {
 
   ipcMain.handle(IpcChannels.BACKUP_REMOVE, async (_e, itemIds: string[]) => {
     let removed = 0
-    let failed = 0
     const keptDirs: string[] = []
+    const reasons: string[] = []
+    const unreachable = new Map<string, string>()
     for (const id of itemIds) {
       try {
         const { keptDir } = await backup.removeBackup(id)
@@ -108,9 +129,16 @@ export function registerBackupHandlers(win: BrowserWindow): void {
         removed++
       } catch (err) {
         console.error(`[Backup] Failed to remove backup of ${id}:`, err)
-        failed++
+        if (err instanceof backup.BackupDriveMissingError) unreachable.set(id, err.message)
+        else reasons.push((err as Error).message)
       }
     }
-    return { removed, failed, keptDirs }
+    if (unreachable.size > 0 && (await mayForget(win, [...new Set(unreachable.values())].join('\n')))) {
+      for (const id of unreachable.keys()) await backup.removeBackup(id, true)
+      removed += unreachable.size
+    } else {
+      reasons.push(...unreachable.values())
+    }
+    return { removed, failed: reasons.length, keptDirs, reason: reasons[0] }
   })
 }

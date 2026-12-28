@@ -6,6 +6,7 @@ import { getSteamIdentity } from './config.service'
 import { getSubscribedItems, isSteamClientRunning, isSteamRunning } from './steam.service'
 import { getWallpaper } from './library.service'
 import { writeFileAtomic } from '../utils/fsync'
+import { isWorkshopId } from '../utils/localLibrary'
 import { getWorkshopPath } from '../utils/paths'
 import { listedItemIds, parseAcf, removeItemEntries } from '../utils/steamAcf'
 
@@ -22,7 +23,7 @@ export function acfPathFor(workshopPath: string): string | null {
 
 async function folderIds(contentDir: string): Promise<Set<string>> {
   const entries = await fs.promises.readdir(contentDir, { withFileTypes: true })
-  return new Set(entries.filter((e) => /^\d+$/.test(e.name)).map((e) => e.name))
+  return new Set(entries.filter((e) => isWorkshopId(e.name)).map((e) => e.name))
 }
 
 function report(partial: Partial<StaleAcfReport> & Pick<StaleAcfReport, 'status'>): StaleAcfReport {
