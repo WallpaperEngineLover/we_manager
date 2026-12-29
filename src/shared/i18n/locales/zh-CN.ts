@@ -1500,6 +1500,9 @@ export const zhCN: Messages = {
   'vote.likedCount_other': '已在 Steam 上点赞 {count} 个',
   'vote.likedSomeFailed_other': '已点赞 {count} 个，{failed} 个失败 - 它们的卡片显示虚线边框，右键可重试',
   'vote.liking_other': '正在 Steam 上点赞 {count} 个壁纸...',
+  'vote.lost_other': '{count} 个评价又从 Steam 上消失了 - 它们的卡片显示虚线边框',
+  'vote.lostKept_other': '{count} 个评价从 Steam 上消失了，WE Manager 会保留它们',
+  'vote.onlyHere': 'Steam 上已没有此评价，仅在此处保留 - 点击可重新评价',
   'vote.unavailable': '已从 Steam 创意工坊移除 - 无法再投票',
   'vote.notOnWorkshop': '此壁纸不在创意工坊中',
 
@@ -1763,6 +1766,8 @@ export const zhCN: Messages = {
   'filters.ownHint': '只显示你自己制作或添加的壁纸',
   'settings.search': '搜索设置...',
   'settings.searchEmpty': '未找到设置。',
+  'settings.keepVotes': '永久保留赞和踩',
+  'settings.keepVotesHint': '即使赞和踩在 Steam 上消失，也会保留在 WE Manager 中，并可用于筛选。只有相反的评价才会替换它们。关闭后，列表将重新与 Steam 保持一致。',
   'settings.steamBlock': '不连接 Steam',
   'settings.steamBlockHint': 'WE Manager 不会触碰任何 Steam 客户端，例如同时运行多个客户端时。本地库仍可使用。订阅、评价和收藏不可用，创意工坊页面会在浏览器中打开。',
   'status.steamBlocked': '已阻止 Steam',

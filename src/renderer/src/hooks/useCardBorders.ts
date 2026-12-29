@@ -16,7 +16,7 @@ export function useCardBadges(): CardBadges {
 
 export const FAILED_VOTES_KEY = ['steam-failed-votes']
 
-function useFailedVotes(): Record<string, string> {
+export function useFailedVotes(): Record<string, string> {
   const { data } = useQuery({
     queryKey: FAILED_VOTES_KEY,
     queryFn: () => window.electronAPI.steam.getFailedVotes()

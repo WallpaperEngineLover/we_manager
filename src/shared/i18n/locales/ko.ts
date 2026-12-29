@@ -1500,6 +1500,9 @@ export const ko: Messages = {
   'vote.likedCount_other': 'Steam에서 {count}개 추천함',
   'vote.likedSomeFailed_other': '{count}개 추천, {failed}개 실패 - 해당 카드는 점선 테두리로 표시됩니다. 우클릭해서 다시 시도하세요',
   'vote.liking_other': 'Steam에서 배경화면 {count}개 추천하는 중...',
+  'vote.lost_other': '평가 {count}건이 Steam에서 다시 사라졌습니다 - 해당 카드는 점선 테두리로 표시됩니다',
+  'vote.lostKept_other': '평가 {count}건이 Steam에서 사라졌지만 WE Manager에 보관됩니다',
+  'vote.onlyHere': '이 평가는 더 이상 Steam에 없고 여기에만 보관됨 - 클릭하면 다시 평가합니다',
   'vote.unavailable': 'Steam 창작마당에서 삭제됨 - 더 이상 평가할 수 없습니다',
   'vote.notOnWorkshop': '이 배경화면은 창작마당에 없습니다',
 
@@ -1763,6 +1766,8 @@ export const ko: Messages = {
   'filters.ownHint': '직접 만들거나 추가한 배경화면만 표시',
   'settings.search': '설정 검색...',
   'settings.searchEmpty': '설정을 찾을 수 없습니다.',
+  'settings.keepVotes': '평가를 영구 보관',
+  'settings.keepVotesHint': '좋아요와 싫어요가 Steam에서 사라져도 WE Manager에 남아 필터에도 계속 사용됩니다. 반대 평가만 이를 대체합니다. 끄면 목록이 다시 Steam을 따릅니다.',
   'settings.steamBlock': 'Steam에 연결하지 않기',
   'settings.steamBlockHint': '여러 Steam 클라이언트를 동시에 실행할 때처럼, WE Manager가 어떤 Steam 클라이언트도 건드리지 않습니다. 로컬 라이브러리는 계속 작동합니다. 구독, 평가, 즐겨찾기는 작동하지 않으며 창작마당 페이지는 브라우저에서 열립니다.',
   'status.steamBlocked': 'Steam 차단됨',

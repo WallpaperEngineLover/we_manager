@@ -1,4 +1,4 @@
-import { Archive, Shield, Unplug } from 'lucide-react'
+import { Archive, Shield, ThumbsUp, Unplug } from 'lucide-react'
 import { DEFAULT_LOADER } from '@shared/loader'
 import Advanced from '../common/Advanced'
 import InstallFolderWarning from '../common/InstallFolderWarning'
@@ -22,7 +22,7 @@ interface Props {
 }
 
 export default function LibraryPanel({ library }: Props) {
-  const { workshopFolder, backupFolder, backupScanning, backupScanned, autoUnsubscribe, steamBlocked, steamIdentity, steamIdentitySaved, handleSteamIdentityChange } = library
+  const { workshopFolder, backupFolder, backupScanning, backupScanned, autoUnsubscribe, steamBlocked, keepVotes, steamIdentity, steamIdentitySaved, handleSteamIdentityChange } = library
   const config = useConfig()
   const workshopLock = useWorkshopLock()
   // a failed unlock leaves the folder locked with the setting already off
@@ -83,6 +83,13 @@ export default function LibraryPanel({ library }: Props) {
           <span className="flex items-center gap-2 text-sm text-gray-300">
             <Unplug size={16} />
             {t('settings.steamBlock')}
+          </span>
+        </ToggleRow>
+
+        <ToggleRow on={keepVotes.on} onToggle={() => void keepVotes.toggle()} hint={t('settings.keepVotesHint')} margin="">
+          <span className="flex items-center gap-2 text-sm text-gray-300">
+            <ThumbsUp size={16} />
+            {t('settings.keepVotes')}
           </span>
         </ToggleRow>
 

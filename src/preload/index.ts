@@ -69,6 +69,8 @@ import type {
   ScheduleRule,
   CrashEvent,
   FavoriteStatus,
+  ItemVote,
+  VotesLost,
   ReleaseChoice,
   UpdateChecks,
   UpdateStatus,
@@ -140,7 +142,7 @@ const api = {
       ipcRenderer.invoke(IpcChannels.STEAM_GET_DISLIKED_IDS),
     getFailedVotes: (): Promise<Record<string, string>> =>
       ipcRenderer.invoke(IpcChannels.STEAM_GET_FAILED_VOTES),
-    checkVote: (itemId: string): Promise<boolean | null> =>
+    checkVote: (itemId: string): Promise<ItemVote | null> =>
       ipcRenderer.invoke(IpcChannels.STEAM_CHECK_VOTE, itemId),
     favorite: (itemId: string, add: boolean): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.STEAM_FAVORITE, itemId, add),
@@ -274,6 +276,7 @@ const api = {
     getLedEffectStatus: (): Promise<LedEffectStatus> => ipcRenderer.invoke(IpcChannels.CONFIG_LED_EFFECT_STATUS),
     listLedDevices: (server: string): Promise<LedDeviceList> => ipcRenderer.invoke(IpcChannels.CONFIG_LIST_LED_DEVICES, server),
     setSteamBlocked: (blocked: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke(IpcChannels.CONFIG_SET_STEAM_BLOCKED, blocked),
+    setKeepVotes: (keep: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke(IpcChannels.CONFIG_SET_KEEP_VOTES, keep),
     setFullscreenPauseIgnore: (ids: string[]): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke(IpcChannels.CONFIG_SET_FULLSCREEN_PAUSE_IGNORE, ids),
     setSteamIdentity: (identity: SteamIdentity): Promise<{ ok: boolean }> =>
@@ -625,6 +628,7 @@ const api = {
     favoriteIdsChanged: subscription<string[]>(IpcChannels.EVENT_FAVORITE_IDS_CHANGED),
     favoriteStatusChanged: subscription<FavoriteStatus>(IpcChannels.EVENT_FAVORITE_STATUS_CHANGED),
     failedVotesChanged: subscription<Record<string, string>>(IpcChannels.EVENT_FAILED_VOTES_CHANGED),
+    votesLost: subscription<VotesLost>(IpcChannels.EVENT_VOTES_LOST),
     subscriptionChanged: subscription<SubscriptionChange>(IpcChannels.EVENT_SUBSCRIPTION_CHANGED),
     libraryChanged: subscription<void>(IpcChannels.EVENT_LIBRARY_CHANGED),
     displayChanged: subscription<void>(IpcChannels.EVENT_DISPLAY_CHANGED),

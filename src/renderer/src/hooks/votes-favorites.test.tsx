@@ -3,6 +3,8 @@ import { act, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { installElectronApi, type FakeElectronApi } from '../test-utils/electronApi'
 import { renderHookWithProviders } from '../test-utils/render'
+import { useAppEvents } from './useAppEvents'
+import { useLostVotes } from './useLostVotesNotice'
 import { useBatchFavorite, useFavoriteAction, useFavoriteIds, useItemFavoriteStatus } from './useFavorites'
 import { useBatchVote, useDislikedIds, useVoteAction, useVotedIds } from './useVotes'
 
@@ -74,6 +76,40 @@ describe('useBatchVote', () => {
     await settle()
     await act(async () => { await result.current.batch(['a', 'b', 'no', 'bad'], true) })
     await waitFor(() => { expect([...result.current.up].sort()).toEqual(['a', 'b']) })
+  })
+
+  it('reads the whole lists again when nobody had them open during the batch', async () => {
+    fake = installElectronApi({ steam: { getVotedIds: ['old', '1'], getDislikedIds: ['bad'], getFavoriteIds: ['fav', '1'], vote: { ok: true }, favorite: { ok: true } } })
+    const { result, client } = renderHookWithProviders(() => ({ vote: useBatchVote(), favorite: useBatchFavorite() }))
+    await act(async () => {
+      await result.current.vote(['1'], true)
+      await result.current.favorite(['1'], true)
+    })
+    const lists = renderHookWithProviders(() => ({ up: useVotedIds(), down: useDislikedIds(), favorite: useFavoriteIds() }), { client })
+    await settle()
+    const { up, down, favorite } = lists.result.current
+    expect([[...up], [...down], [...favorite]]).toEqual([['old', '1'], ['bad'], ['fav', '1']])
+  })
+
+  it('does not bring back a vote that got lost before the batch ended', async () => {
+    const finish: Record<string, () => void> = {}
+    fake = installElectronApi({ steam: { getVotedIds: [], getDislikedIds: [], getFailedVotes: {}, vote: (id: string) => new Promise((r) => { finish[id] = () => { r({ ok: true }) } }) } })
+    const { result } = renderHookWithProviders(() => {
+      useAppEvents()
+      return { batch: useBatchVote(), up: useVotedIds(), lost: useLostVotes() }
+    })
+    await settle()
+    let done!: Promise<void>
+    act(() => { done = result.current.batch(['1', '2'], true) })
+    await act(async () => { finish['1'](); await Promise.resolve() })
+    await waitFor(() => { expect(result.current.up.has('1')).toBe(true) })
+    act(() => {
+      fake.emit('votedIdsChanged', [])
+      fake.emit('votesLost', { ids: ['1'], kept: false })
+    })
+    await act(async () => { finish['2'](); await done })
+    await waitFor(() => { expect([...result.current.up]).toEqual(['2']) })
+    expect(result.current.lost.gone).toEqual(['1'])
   })
 
   it('shows a toast when it ran', async () => {

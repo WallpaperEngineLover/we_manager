@@ -20,6 +20,7 @@ export function useLibrarySettings() {
   })
   const autoUnsubscribe = useConfigToggle('autoUnsubscribeAfterBackup', (value) => window.electronAPI.config.setAutoUnsubscribeAfterBackup(value))
   const steamBlocked = useConfigToggle('steamBlocked', (value) => window.electronAPI.config.setSteamBlocked(value))
+  const keepVotes = useConfigToggle('keepVotes', (value) => window.electronAPI.config.setKeepVotes(value))
   const [steamIdentitySaved, flashSteamIdentitySaved] = useTransientFlag(3000)
 
   async function handleSteamIdentityChange(steamIdentity: SteamIdentity) {
@@ -34,6 +35,7 @@ export function useLibrarySettings() {
     backupScanned,
     autoUnsubscribe,
     steamBlocked,
+    keepVotes,
     steamIdentity: config?.steamIdentity ?? 'wallpaper-engine',
     steamIdentitySaved,
     handleSteamIdentityChange

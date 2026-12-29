@@ -68,6 +68,7 @@ interface AppConfig {
   disableAnimations: boolean
   steamIdentity: SteamIdentity
   steamBlocked: boolean
+  keepVotes: boolean
   ignoredCreators: string[]
   engineFlags: EngineFlags
   engineFlagPresets: EngineFlagPreset[]
@@ -124,6 +125,7 @@ const store = openStore<AppConfig>({
     disableAnimations: false,
     steamIdentity: 'wallpaper-engine',
     steamBlocked: false,
+    keepVotes: false,
     ignoredCreators: [],
     engineFlags: {},
     engineFlagPresets: [],
@@ -358,6 +360,14 @@ export function setSteamBlocked(blocked: boolean): void {
   store.set('steamBlocked', blocked)
 }
 
+export function getKeepVotes(): boolean {
+  return store.get('keepVotes')
+}
+
+export function setKeepVotes(keep: boolean): void {
+  store.set('keepVotes', keep)
+}
+
 export function getIgnoredCreators(): string[] {
   return store.get('ignoredCreators')
 }
@@ -523,6 +533,7 @@ const RESETS_WITH_ENGINE_SETTINGS: Record<keyof AppConfig, boolean> = {
   disableAnimations: true,
   steamIdentity: false,
   steamBlocked: false,
+  keepVotes: false,
   ignoredCreators: false,
   engineFlags: true,
   engineFlagPresets: false,

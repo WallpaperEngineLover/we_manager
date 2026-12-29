@@ -77,6 +77,8 @@ import {
   setSteamIdentity,
   getSteamBlocked,
   setSteamBlocked,
+  getKeepVotes,
+  setKeepVotes,
   getIgnoredCreators,
   ignoreCreator,
   unignoreCreator,
@@ -180,6 +182,7 @@ export function registerConfigHandlers(): void {
     loader: getLoader(),
     steamIdentity: getSteamIdentity(),
     steamBlocked: getSteamBlocked(),
+    keepVotes: getKeepVotes(),
     ignoredCreators: getIgnoredCreators(),
     engineFlags: getGlobalEngineFlags(),
     engineFlagPresets: [...BUILT_IN_PRESETS, ...getEngineFlagPresets()],
@@ -260,6 +263,11 @@ export function registerConfigHandlers(): void {
     setLanguagePreference(language)
     refreshTray()
     return uiLanguage()
+  })
+
+  ipcMain.handle(IpcChannels.CONFIG_SET_KEEP_VOTES, (_e, keep: boolean) => {
+    setKeepVotes(keep === true)
+    return { ok: true }
   })
 
   ipcMain.handle(IpcChannels.CONFIG_SET_STEAM_BLOCKED, (_e, blocked: boolean) => {

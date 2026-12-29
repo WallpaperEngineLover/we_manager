@@ -1,7 +1,9 @@
 import { useCallback, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ipcMessage } from '@shared/ipcError'
+import type { ItemVote } from '@shared/types'
 import { WARNING, useToast } from '../components/common/Toast'
+import { forgetLostVotes } from './useLostVotesNotice'
 import { useSteamBatch, useSteamIds } from './useSteamIds'
 
 export const VOTED_IDS_KEY = ['steam-voted-ids']
@@ -21,11 +23,13 @@ function useRecordVotes(): (ids: string[], up: boolean) => void {
     (ids: string[], up: boolean) => {
       if (ids.length === 0) return
       const changed = new Set(ids)
-      const put = (old: string[] = []): string[] => [...new Set([...old, ...ids])]
-      const drop = (old: string[] = []): string[] => old.filter((id) => !changed.has(id))
+      // a list nobody shows may be gone from the cache, it is then read again as a whole
+      const put = (old?: string[]) => old && [...new Set([...old, ...ids])]
+      const drop = (old?: string[]) => old?.filter((id) => !changed.has(id))
       queryClient.setQueryData<string[]>(VOTED_IDS_KEY, up ? put : drop)
       queryClient.setQueryData<string[]>(DISLIKED_IDS_KEY, up ? drop : put)
-      for (const id of ids) queryClient.setQueryData(['steam-vote', id], up)
+      for (const id of ids) queryClient.setQueryData<ItemVote>(['steam-vote', id], { liked: up, disliked: !up })
+      forgetLostVotes(ids)
     },
     [queryClient]
   )
@@ -62,8 +66,11 @@ export function useBatchVote(): (ids: string[], up: boolean) => Promise<void> {
   return (ids, up) =>
     runBatch(
       ids,
-      (id) => window.electronAPI.steam.vote(id, up),
-      (confirmedIds) => { recordVotes(confirmedIds, up) },
+      async (id) => {
+        await window.electronAPI.steam.vote(id, up)
+        // not at the end: a long batch hears about lost votes while it still runs
+        recordVotes([id], up)
+      },
       up
         ? { start: 'vote.liking', done: 'vote.likedCount', someFailed: 'vote.likedSomeFailed' }
         : { start: 'vote.disliking', done: 'vote.dislikedCount', someFailed: 'vote.dislikedSomeFailed' }

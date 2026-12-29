@@ -53,6 +53,238 @@ describe('SteamListCache', () => {
     expect(cache.has('b')).toBe(false)
   })
 
+  it('keeps what Steam dropped when told to, until told otherwise', async () => {
+    let keep = true
+    const cache = new SteamListCache('Test', 'test', { ...source([['a', 'b'], ['a']]), keep: () => keep })
+    for (let i = 0; i < 4; i++) await sync(cache)
+    expect(cache.applyCheck('b', false)).toBe(false)
+    expect(cache.list().sort()).toEqual(['a', 'b'])
+    keep = false
+    await sync(cache)
+    await sync(cache)
+    expect(cache.list()).toEqual(['a'])
+  })
+
+  it('brings the kept ids back with their Steam account', async () => {
+    let account = 1
+    const cache = new SteamListCache('Test', 'test', { ...source([['a'], ['z'], []]), getAccountId: async () => account, keep: () => true })
+    await sync(cache)
+    account = 2
+    await sync(cache)
+    expect(cache.list()).toEqual(['z'])
+    account = 1
+    await sync(cache)
+    expect(cache.list()).toEqual(['a'])
+  })
+
+  it('reads the list of another account from a file without pending changes', () => {
+    const cache = new SteamListCache('Test', 'test', { ...source([[]]), canSync: () => false })
+    ;(cache as unknown as { store: { set: (value: Record<string, unknown>) => void } }).store.set({ accountId: 1, otherAccounts: { 2: ['z'] }, otherPending: {} })
+    cache.useAccount(2)
+    expect(cache.list()).toEqual(['z'])
+  })
+
+  it('puts a change made right after an account switch into the new list, and saves the whole old one', async () => {
+    let account = 1
+    const other = new Set<string>()
+    const cache = new SteamListCache('Test', 'test', { ...source([['a', 'b'], []]), getAccountId: async () => account, keep: () => true, replaced: (id) => other.has(id) })
+    await sync(cache)
+    account = 2
+    other.add('b')
+    cache.useAccount(2)
+    cache.record('x', true)
+    await sync(cache)
+    expect(cache.list()).toEqual(['x'])
+    other.clear()
+    account = 1
+    await sync(cache)
+    expect(cache.list().sort()).toEqual(['a', 'b'])
+  })
+
+  it('keeps both lists apart when an account switch cannot be saved', () => {
+    const cache = new SteamListCache('Test', 'test', { ...source([[]]), keep: () => true })
+    cache.useAccount(1)
+    cache.record('a', true)
+    const { store } = cache as unknown as { store: { set: (value: Record<string, unknown>) => void } }
+    vi.spyOn(store, 'set').mockImplementationOnce(() => { throw new Error('no space left') })
+    expect(() => { cache.useAccount(2) }).toThrow('no space left')
+    cache.useAccount(2)
+    expect(cache.list()).toEqual([])
+    cache.useAccount(1)
+    expect(cache.list()).toEqual(['a'])
+  })
+
+  it('stops a crawl of the account that was left', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    let account = 1
+    const cache: SteamListCache = new SteamListCache('Test', 'test', {
+      canSync: () => true,
+      getAccountId: async () => account,
+      crawl: async (id, onPage) => {
+        if (id === 2) return new Set()
+        onPage(['a'])
+        account = 2
+        cache.useAccount(2)
+        onPage(['b'])
+        return new Set(['a', 'b'])
+      }
+    })
+    await sync(cache)
+    expect(cache.list()).toEqual([])
+  })
+
+  it('tells about the ids a short crawl found, also when it fails halfway', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const onChange = vi.fn<(ids: string[]) => void>()
+    const src = source([['a'], ['a', 'b'], ['a', 'b']])
+    const cache = new SteamListCache('Test', 'test', src)
+    cache.onChange(onChange)
+    for (let i = 0; i < 3; i++) await sync(cache)
+    src.crawl = async (_account, onPage) => {
+      onPage(['c'])
+      throw new Error('window hidden')
+    }
+    await sync(cache)
+    expect(onChange.mock.calls).toEqual([[['a']], [['a', 'b']], [['a', 'b', 'c']]])
+  })
+
+  it('reads the list of another account as soon as it is noticed', async () => {
+    let account = 1
+    const cache = new SteamListCache('Test', 'test', { ...source([['a'], ['z']]), getAccountId: async () => account })
+    await sync(cache)
+    account = 2
+    cache.useAccount(2)
+    expect(cache.list()).toEqual([])
+    await vi.waitFor(() => { expect(cache.list()).toEqual(['z']) })
+  })
+
+  it('looks the setting up once per crawl, not for every id that is missing', async () => {
+    const keep = vi.fn<() => boolean>(() => true)
+    const ids = Array.from({ length: 50 }, (_, i) => String(i))
+    const cache = new SteamListCache('Test', 'test', { ...source([ids, []]), keep })
+    await sync(cache)
+    keep.mockClear()
+    await sync(cache)
+    expect(cache.list()).toHaveLength(50)
+    expect(keep).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops many ids with one message', async () => {
+    const onChange = vi.fn<(ids: string[]) => void>()
+    const cache = new SteamListCache('Test', 'test', source([['a', 'b', 'c']]))
+    await sync(cache)
+    cache.onChange(onChange)
+    cache.drop(['a', 'b', 'x'])
+    cache.drop(['x'])
+    expect(onChange.mock.calls).toEqual([[['c']]])
+  })
+
+  it('does not take a dropped id back from a crawl that read it before', async () => {
+    const cache: SteamListCache = new SteamListCache('Test', 'test', {
+      canSync: () => true,
+      getAccountId: async () => 1,
+      crawl: async (_account, onPage) => {
+        onPage(['a', 'b'])
+        cache.drop(['b'])
+        onPage(['b'])
+        return new Set(['a', 'b'])
+      }
+    })
+    await sync(cache)
+    expect(cache.list()).toEqual(['a'])
+  })
+
+  it.each([
+    ['is opened', 11_000],
+    ['waits for the slow end of the crawl', 16 * 60_000]
+  ])('keeps a dropped id out of the crawl that read it before while the wallpaper %s', async (_what, later) => {
+    vi.useFakeTimers()
+    const cache: SteamListCache = new SteamListCache('Test', 'test', {
+      canSync: () => true,
+      getAccountId: async () => 1,
+      crawl: async (_account, onPage) => {
+        onPage(['a', 'b'])
+        cache.drop(['b'])
+        vi.setSystemTime(Date.now() + later)
+        if (later < 60_000) cache.applyCheck('b', false)
+        return new Set(['a', 'b'])
+      }
+    })
+    cache.maybeSync()
+    await vi.advanceTimersByTimeAsync(0)
+    vi.useRealTimers()
+    expect(cache.list()).toEqual(['a'])
+  })
+
+  it.each([
+    ['dropped', (cache: SteamListCache) => { cache.drop(['b']) }],
+    ['found gone when its wallpaper is opened', (cache: SteamListCache) => { cache.applyCheck('b', false) }]
+  ])('does not take an id back from a list that lags once it was %s', async (_what, lose) => {
+    vi.useFakeTimers()
+    const cache = new SteamListCache('Test', 'test', source([['a', 'b']]))
+    await sync(cache)
+    lose(cache)
+    vi.setSystemTime(Date.now() + 11_000)
+    cache.applyCheck('b', false)
+    await sync(cache)
+    vi.useRealTimers()
+    expect(cache.list()).toEqual(['a'])
+  })
+
+  it.each([true, false])('remembers a fresh change while another account is logged in, votes kept: %s', async (keep) => {
+    vi.useFakeTimers()
+    let account = 1
+    const src = source([['old']])
+    const cache = new SteamListCache('Test', 'test', { ...src, getAccountId: async () => account, keep: () => keep })
+    await sync(cache)
+    cache.record('old', false)
+    cache.record('new', true)
+    for (account of [2, 1]) {
+      vi.setSystemTime(Date.now() + 60_000)
+      cache.useAccount(account)
+      await sync(cache)
+    }
+    vi.useRealTimers()
+    expect(cache.list()).toEqual(['new'])
+  })
+
+  it('gives a kept id up once another list took it over', async () => {
+    const other = new Set<string>()
+    const cache = new SteamListCache('Test', 'test', { ...source([['a', 'b'], []]), keep: () => true, replaced: (id) => other.has(id) })
+    await sync(cache)
+    other.add('b')
+    await sync(cache)
+    await sync(cache)
+    expect(cache.list()).toEqual(['a'])
+  })
+
+  it('keeps a vote that is in both lists when Steam has neither', async () => {
+    const other = new Set(['b'])
+    const cache = new SteamListCache('Test', 'test', { ...source([['a', 'b']]), keep: () => true, replaced: (id) => other.has(id) })
+    await sync(cache)
+    cache.applyCheck('b', false)
+    expect(cache.has('b')).toBe(true)
+    cache.applyCheck('b', false, true)
+    expect(cache.list()).toEqual(['a'])
+  })
+
+  it('does not store a crawl whose account was left after its last page', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const src = source([['a'], []])
+    let account = 1
+    src.getAccountId = async () => account
+    const cache = new SteamListCache('Test', 'test', src)
+    const crawl = src.crawl
+    src.crawl = async (...args) => {
+      const ids = await crawl(...args)
+      account = 2
+      cache.useAccount(2)
+      return ids
+    }
+    await sync(cache)
+    expect(cache.list()).toEqual([])
+  })
+
   it('keeps a local change over a crawl that has not caught up', async () => {
     const cache = new SteamListCache('Test', 'test', source([['a']]))
     cache.record('new', true)
@@ -67,6 +299,29 @@ describe('SteamListCache', () => {
     cache.record('x', true)
     expect(cache.applyCheck('x', false)).toBe(true)
     expect(cache.has('x')).toBe(true)
+  })
+
+  it('reads the new account right after a crawl the switch cut short', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    let account = 1
+    const crawled: number[] = []
+    const cache: SteamListCache = new SteamListCache('Test', 'test', {
+      canSync: () => true,
+      getAccountId: async () => account,
+      crawl: async (id, onPage) => {
+        crawled.push(id)
+        if (id === 1) {
+          account = 2
+          cache.useAccount(2)
+        }
+        const ids = id === 1 ? ['a'] : ['z']
+        onPage(ids)
+        return new Set(ids)
+      }
+    })
+    cache.maybeSync()
+    await vi.waitFor(() => { expect(cache.list()).toEqual(['z']) })
+    expect(crawled).toEqual([1, 2])
   })
 
   it('starts over when the Steam account changes', async () => {

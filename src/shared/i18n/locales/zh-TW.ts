@@ -1500,6 +1500,9 @@ export const zhTW: Messages = {
   'vote.likedCount_other': '已在 Steam 上將 {count} 個標為喜歡',
   'vote.likedSomeFailed_other': '已將 {count} 個標為喜歡，{failed} 個失敗 - 它們的卡片顯示虛線邊框，按右鍵可重試',
   'vote.liking_other': '正在 Steam 上將 {count} 個桌布標為喜歡...',
+  'vote.lost_other': '{count} 個評價又從 Steam 上消失了 - 它們的卡片顯示虛線邊框',
+  'vote.lostKept_other': '{count} 個評價從 Steam 上消失了，WE Manager 會保留它們',
+  'vote.onlyHere': 'Steam 上已沒有此評價，僅在此處保留 - 點擊可重新評價',
   'vote.unavailable': '已從 Steam 工作坊移除 - 無法再評價',
   'vote.notOnWorkshop': '此桌布不在工作坊中',
 
@@ -1763,6 +1766,8 @@ export const zhTW: Messages = {
   'filters.ownHint': '只顯示你自己製作或新增的桌布',
   'settings.search': '搜尋設定...',
   'settings.searchEmpty': '找不到設定。',
+  'settings.keepVotes': '永久保留讚和倒讚',
+  'settings.keepVotesHint': '即使讚和倒讚在 Steam 上消失，也會保留在 WE Manager 中，並可用於篩選。只有相反的評價才會取代它們。關閉後，清單將重新與 Steam 保持一致。',
   'settings.steamBlock': '不連接 Steam',
   'settings.steamBlockHint': 'WE Manager 不會觸碰任何 Steam 用戶端，例如同時執行多個用戶端時。本機媒體庫仍可使用。訂閱、評價和收藏無法使用，工作坊頁面會在瀏覽器中開啟。',
   'status.steamBlocked': '已封鎖 Steam',

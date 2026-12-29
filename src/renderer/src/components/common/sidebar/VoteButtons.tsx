@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Heart, HeartCrack, Loader2, ThumbsDown, ThumbsUp, type LucideIcon } from 'lucide-react'
 import clsx from 'clsx'
 import { useFavoriteAction, useFavoriteIds, useItemFavoriteStatus } from '../../../hooks/useFavorites'
+import { useFailedVotes } from '../../../hooks/useCardBorders'
+import { useConfig } from '../../../hooks/queries'
 import { useDislikedIds, useVoteAction, useVotedIds } from '../../../hooks/useVotes'
 import { t } from '../../../i18n'
 
@@ -11,18 +13,19 @@ interface VoteButtonProps {
   busy: boolean
   disabled: boolean
   unavailable: boolean
+  title?: string
   active: boolean
   activeClass: string
   onClick: () => void
   children: ReactNode
 }
 
-function VoteButton({ icon: Icon, busy, disabled, unavailable, active, activeClass, onClick, children }: VoteButtonProps) {
+function VoteButton({ icon: Icon, busy, disabled, unavailable, title, active, activeClass, onClick, children }: VoteButtonProps) {
   return (
     <button
       onClick={onClick}
       disabled={disabled}
-      title={unavailable ? t('vote.unavailable') : undefined}
+      title={unavailable ? t('vote.unavailable') : title}
       className={clsx(
         'flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs transition-colors disabled:cursor-not-allowed',
         unavailable ? 'bg-fg/5 text-gray-600 opacity-50' : active ? activeClass : 'bg-fg/5 text-gray-300 hover:bg-fg/10'
@@ -41,9 +44,11 @@ interface Props {
 }
 
 export default function VoteButtons({ id, workshopId, unavailable }: Props) {
+  const keepVotes = useConfig()?.keepVotes ?? false
   const cachedLiked = useVotedIds().has(id)
   const isDisliked = useDislikedIds().has(id)
   const { vote, isLiking, isDisliking } = useVoteAction()
+  const voteError = useFailedVotes()[id]
   const isFavorite = useFavoriteIds().has(id)
   const { setFavorite, isPending: isFavoritePending } = useFavoriteAction()
   const { failure: favoriteFailure, checking: favoriteChecking } = useItemFavoriteStatus(id)
@@ -56,14 +61,16 @@ export default function VoteButtons({ id, workshopId, unavailable }: Props) {
     staleTime: 60_000,
     retry: false
   })
-  const isLiked = typeof steamVote === 'boolean' ? steamVote : cachedLiked
+  const onlyLikedHere = keepVotes && cachedLiked && steamVote?.liked === false
+  const isLiked = onlyLikedHere || (steamVote?.liked ?? cachedLiked)
   const showDisliked = isDisliked && !isLiked
+  const onlyDislikedHere = keepVotes && showDisliked && steamVote?.disliked === false
   const voting = isLiking || isDisliking
 
   if (!workshopId) return null
 
   function handleVote(up: boolean) {
-    if (unavailable || (up && isLiked)) return
+    if (unavailable || (up && isLiked && !onlyLikedHere)) return
     void vote(id, up)
   }
 
@@ -80,7 +87,8 @@ export default function VoteButtons({ id, workshopId, unavailable }: Props) {
         <VoteButton
           icon={ThumbsUp}
           busy={isLiking}
-          disabled={isLiked || voting || unavailable}
+          disabled={(isLiked && !onlyLikedHere) || voting || unavailable}
+          title={onlyLikedHere ? t('vote.onlyHere') : undefined}
           unavailable={unavailable}
           active={isLiked}
           activeClass="bg-green-600/30 text-green-300"
@@ -91,7 +99,8 @@ export default function VoteButtons({ id, workshopId, unavailable }: Props) {
         <VoteButton
           icon={ThumbsDown}
           busy={isDisliking}
-          disabled={voting || unavailable || showDisliked}
+          disabled={(showDisliked && !onlyDislikedHere) || voting || unavailable}
+          title={onlyDislikedHere ? t('vote.onlyHere') : undefined}
           unavailable={unavailable}
           active={showDisliked}
           activeClass="bg-red-600/25 text-red-300"
@@ -122,6 +131,7 @@ export default function VoteButtons({ id, workshopId, unavailable }: Props) {
           )}
         </button>
       </div>
+      {voteError && <p className="text-xs text-red-300">{voteError}.</p>}
       {favoriteFailure && (
         <p className="flex items-start gap-1.5 text-xs text-red-300">
           <HeartCrack size={12} className="mt-0.5 shrink-0" />

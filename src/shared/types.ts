@@ -512,6 +512,16 @@ export interface FavoriteFailure {
   readBack: boolean
 }
 
+export interface ItemVote {
+  liked: boolean
+  disliked: boolean
+}
+
+export interface VotesLost {
+  ids: string[]
+  kept: boolean
+}
+
 export interface FavoriteStatus {
   failed: Record<string, FavoriteFailure>
   // written, not yet in the favorites list
@@ -786,6 +796,7 @@ export interface AppConfigSnapshot {
   loader: LoaderSettings
   steamIdentity: SteamIdentity
   steamBlocked: boolean
+  keepVotes: boolean
   ignoredCreators: string[]
   engineFlags: EngineFlags
   engineFlagPresets: EngineFlagPreset[]

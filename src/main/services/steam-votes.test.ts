@@ -8,20 +8,25 @@ const caches = vi.hoisted(() => {
   class FakeCache {
     ids = new Set<string>()
     recorded: [string, boolean][] = []
+    checked: [string, boolean, boolean][] = []
     changeCb: ((ids: string[]) => void) | null = null
     verifiedCb: ((id: string, add: boolean, confirmed: boolean) => void) | null = null
     syncs = 0
+    account: number | null = null
+    drops = 0
     constructor(
       public name: string,
       _file: string,
-      public source: { crawl: (accountId: number, onPage: (ids: string[]) => void) => Promise<Set<string>> }
+      public source: { getAccountId: () => Promise<number>; crawl: (accountId: number, onPage: (ids: string[]) => void) => Promise<Set<string>> }
     ) {
       all.set(name, this)
     }
     has(id: string) { return this.ids.has(id) }
     list() { return [...this.ids] }
+    useAccount(accountId: number) { this.account = accountId }
     record(id: string, add: boolean) { this.recorded.push([id, add]); if (add) this.ids.add(id); else this.ids.delete(id) }
-    applyCheck(id: string, present: boolean) { if (present) this.ids.add(id); else this.ids.delete(id); return present }
+    applyCheck(id: string, present: boolean, replaced: boolean) { this.checked.push([id, present, replaced]); if (present) this.ids.add(id); else this.ids.delete(id); return present }
+    drop(ids: string[]) { this.drops++; for (const id of ids) this.ids.delete(id) }
     unverified() { return ['pending'] }
     onChange(cb: (ids: string[]) => void) { this.changeCb = cb }
     onVerified(cb: (id: string, add: boolean, confirmed: boolean) => void) { this.verifiedCb = cb }
@@ -31,6 +36,23 @@ const caches = vi.hoisted(() => {
 })
 
 vi.mock('./steam-list-cache', () => ({ SteamListCache: caches.FakeCache }))
+
+const config = vi.hoisted(() => ({ keep: false }))
+vi.mock('./config.service', () => ({ getKeepVotes: () => config.keep }))
+
+interface Lost { id: string; up: boolean; ageMs: number }
+const checks = vi.hoisted(() => ({ added: [] as [string, boolean, number][], again: [] as string[], lose: undefined as ((lost: Lost[]) => void) | undefined, getAccountId: undefined as (() => Promise<number>) | undefined, runs: 0 }))
+vi.mock('./vote-check', () => ({
+  VoteChecks: class {
+    constructor(source: { getAccountId: () => Promise<number> }, onLost: (lost: Lost[]) => void) {
+      checks.getAccountId = source.getAccountId
+      checks.lose = onLost
+    }
+    add(id: string, up: boolean, accountId: number) { checks.added.push([id, up, accountId]) }
+    recheck(id: string) { checks.again.push(id) }
+    run() { checks.runs++; return Promise.resolve() }
+  }
+}))
 
 const steam = vi.hoisted(() => ({
   steamCall: vi.fn<(method: string, ...args: unknown[]) => Promise<unknown>>(),
@@ -58,6 +80,7 @@ beforeEach(() => {
   for (const c of caches.all.values()) {
     c.ids.clear()
     c.recorded = []
+    c.checked = []
     c.syncs = 0
   }
   vi.spyOn(console, 'warn').mockImplementation(() => undefined)
@@ -104,6 +127,94 @@ describe('voteOnItemAndConfirm', () => {
   })
 })
 
+async function failLike(id: bigint): Promise<void> {
+  steam.isSteamRunning.mockReturnValue(false)
+  await votes.voteOnItemAndConfirm(id, true).catch(() => undefined)
+  steam.isSteamRunning.mockReturnValue(true)
+}
+
+describe('failed votes', () => {
+  it('shows that a kept like could not be sent again, until Steam has it', async () => {
+    config.keep = true
+    liked().ids.add('50')
+    await failLike(50n)
+    config.keep = false
+    expect(votes.getFailedVotes()['50']).toMatch(/Like failed/)
+    steam.steamCall.mockImplementation((method) => Promise.resolve(method === 'hasMethod' ? true : { votedUp: true, votedDown: false }))
+    await votes.refreshItemVote(50n)
+    expect(payloads(IpcChannels.EVENT_FAILED_VOTES_CHANGED).at(-1)).not.toHaveProperty('50')
+  })
+})
+
+describe('vote checks', () => {
+  it('watches a vote Steam accepted', async () => {
+    checks.added = []
+    await votes.voteOnItemAndConfirm(40n, true)
+    expect(checks.added).toEqual([['40', true, 7]])
+    expect([liked().account, disliked().account]).toEqual([7, 7])
+  })
+
+  it('watches a vote although the window is hidden right after it', async () => {
+    checks.added = []
+    steam.steamCall.mockImplementation((method) => {
+      if (method === 'workshop.voteItem') steam.getLocalAccountId.mockRejectedValueOnce(new Error('Steam is only used while the window is open'))
+      return Promise.resolve(true)
+    })
+    await votes.voteOnItemAndConfirm(52n, true)
+    expect(checks.added).toEqual([['52', true, 7]])
+    steam.getLocalAccountId.mockReset().mockResolvedValue(7)
+  })
+
+  it('reports a like that is gone later', () => {
+    liked().ids.add('41')
+    checks.lose!([{ id: '41', up: true, ageMs: 15 * 60_000 }])
+    expect(liked().has('41')).toBe(false)
+    expect(votes.getFailedVotes()['41']).toMatch(/gone when checked 15 minutes later/)
+    expect(payloads(IpcChannels.EVENT_VOTES_LOST)).toEqual([{ ids: ['41'], kept: false }])
+  })
+
+  it('forgets a loss found while the vote is cast again', async () => {
+    steam.steamCall.mockImplementation((method) => {
+      if (method === 'workshop.voteItem') checks.lose!([{ id: '49', up: true, ageMs: 60_000 }])
+      return Promise.resolve(true)
+    })
+    await votes.voteOnItemAndConfirm(49n, true)
+    expect(liked().has('49')).toBe(true)
+    expect(payloads(IpcChannels.EVENT_FAILED_VOTES_CHANGED).at(-1)).not.toHaveProperty('49')
+  })
+
+  it('takes many lost votes out of their lists in one go', () => {
+    const ids = ['43', '44', '45']
+    for (const id of ids) liked().ids.add(id)
+    disliked().ids.add('46')
+    liked().drops = 0
+    checks.lose!([...ids.map((id) => ({ id, up: true, ageMs: 60_000 })), { id: '46', up: false, ageMs: 60_000 }])
+    expect([liked().list(), disliked().list(), liked().drops]).toEqual([[], [], 1])
+    expect(Object.keys(votes.getFailedVotes())).toEqual(expect.arrayContaining([...ids, '46']))
+  })
+
+  it('only tells about a lost like when votes are kept', () => {
+    config.keep = true
+    liked().ids.add('42')
+    checks.lose!([{ id: '42', up: true, ageMs: 60_000 }])
+    config.keep = false
+    expect(liked().has('42')).toBe(true)
+    expect(votes.getFailedVotes()['42']).toBeUndefined()
+    expect(payloads(IpcChannels.EVENT_VOTES_LOST)).toEqual([{ ids: ['42'], kept: true }])
+  })
+
+  it('does not call a like kept that left the list before votes were kept', () => {
+    config.keep = true
+    liked().ids.add('47')
+    checks.lose!([{ id: '47', up: true, ageMs: 60_000 }, { id: '48', up: true, ageMs: 60_000 }])
+    config.keep = false
+    expect(liked().list()).toContain('47')
+    expect(votes.getFailedVotes()).toHaveProperty('48')
+    expect(votes.getFailedVotes()).not.toHaveProperty('47')
+    expect(payloads(IpcChannels.EVENT_VOTES_LOST)).toEqual([{ ids: ['48'], kept: false }, { ids: ['47'], kept: true }])
+  })
+})
+
 describe('refreshItemVote', () => {
   it('is null without a running or online Steam', async () => {
     steam.isSteamRunning.mockReturnValue(false)
@@ -117,9 +228,20 @@ describe('refreshItemVote', () => {
     steam.steamCall.mockImplementation((method) =>
       Promise.resolve(method === 'hasMethod' ? true : { votedUp: true, votedDown: false })
     )
-    await expect(votes.refreshItemVote(3n)).resolves.toBe(true)
+    await expect(votes.refreshItemVote(3n)).resolves.toEqual({ liked: true, disliked: false })
     expect(liked().has('3')).toBe(true)
     expect(disliked().has('3')).toBe(false)
+  })
+
+  it('lets go of a kept vote only for the opposite one, and has a vote it saw checked again', async () => {
+    checks.again = []
+    for (const [id, votedUp, votedDown] of [[60n, true, false], [61n, false, true], [62n, false, false]] as const) {
+      steam.steamCall.mockImplementation((method) => Promise.resolve(method === 'hasMethod' ? true : { votedUp, votedDown }))
+      await votes.refreshItemVote(id)
+    }
+    expect(liked().checked).toEqual([['60', true, false], ['61', false, true], ['62', false, false]])
+    expect(disliked().checked).toEqual([['60', false, true], ['61', true, false], ['62', false, false]])
+    expect(checks.again).toEqual(['60', '61'])
   })
 
   it('is null when the check fails', async () => {
@@ -198,8 +320,16 @@ describe('list crawling', () => {
     expect(steam.workshopCall).toHaveBeenCalledTimes(3)
   })
 
-  it('passes the account id and the sync check to the cache', () => {
-    expect(liked().source).toMatchObject({ canSync: steam.isSteamRunning, getAccountId: steam.getLocalAccountId })
+  it('passes the sync check to the cache', () => {
+    expect(liked().source).toMatchObject({ canSync: steam.isSteamRunning })
+  })
+
+  it('moves both vote lists to the account a sync or a vote check finds', async () => {
+    for (const [account, ask] of [[8, () => liked().source.getAccountId()], [9, () => disliked().source.getAccountId()], [10, () => checks.getAccountId!()]] as const) {
+      steam.getLocalAccountId.mockResolvedValueOnce(account)
+      await expect(ask()).resolves.toBe(account)
+      expect([liked().account, disliked().account]).toEqual([account, account])
+    }
   })
 })
 
@@ -217,5 +347,13 @@ describe('startUserListSync', () => {
     vi.advanceTimersByTime(10 * 60 * 1000)
     expect(favorites().syncs).toBe(2)
     vi.useRealTimers()
+  })
+
+  it('takes a failure back once the list shows the vote after all', async () => {
+    await failLike(51n)
+    expect(payloads(IpcChannels.EVENT_FAILED_VOTES_CHANGED).at(-1)).toHaveProperty('51')
+    liked().ids.add('51')
+    liked().changeCb!(['51'])
+    expect(payloads(IpcChannels.EVENT_FAILED_VOTES_CHANGED).at(-1)).not.toHaveProperty('51')
   })
 })

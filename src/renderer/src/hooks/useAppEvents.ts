@@ -10,6 +10,7 @@ import { screenLabel } from '../utils/screens'
 import { t } from '../i18n'
 import { LWE_INSTALL_PROGRESS_KEY, PLAYBACK_STATES_KEY, UPDATE_STATUS_KEY } from './queries'
 import { FAVORITE_IDS_KEY, FAVORITE_STATUS_KEY } from './useFavorites'
+import { addLostVotes } from './useLostVotesNotice'
 import { DISLIKED_IDS_KEY, VOTED_IDS_KEY } from './useVotes'
 import { FAILED_VOTES_KEY } from './useCardBorders'
 import { HOTKEYS_KEY } from './useHotkeys'
@@ -27,6 +28,10 @@ function useQueryCacheEvents(): void {
       on.dislikedIdsChanged((ids) => { queryClient.setQueryData(DISLIKED_IDS_KEY, ids) }),
       on.favoriteIdsChanged((ids) => { queryClient.setQueryData(FAVORITE_IDS_KEY, ids) }),
       on.failedVotesChanged((failed) => { queryClient.setQueryData(FAILED_VOTES_KEY, failed) }),
+      on.votesLost((lost) => {
+        for (const id of lost.ids) void queryClient.invalidateQueries({ queryKey: ['steam-vote', id] })
+        addLostVotes(lost)
+      }),
       on.subscriptionChanged(({ id, subscribed }) => { markWorkshopSubscribed(queryClient, id, subscribed) }),
       // a load that failed while Steam was closed or the window hidden, what is already shown stays
       on.steamStatus((running) => {

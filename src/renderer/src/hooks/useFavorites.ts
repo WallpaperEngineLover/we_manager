@@ -35,8 +35,8 @@ function useRecordFavorites(): (ids: string[], add: boolean) => void {
     (ids: string[], add: boolean) => {
       if (ids.length === 0) return
       const changed = new Set(ids)
-      queryClient.setQueryData<string[]>(FAVORITE_IDS_KEY, (old = []) =>
-        add ? [...new Set([...old, ...ids])] : old.filter((id) => !changed.has(id))
+      queryClient.setQueryData<string[]>(FAVORITE_IDS_KEY, (old) =>
+        add ? old && [...new Set([...old, ...ids])] : old?.filter((id) => !changed.has(id))
       )
     },
     [queryClient]
@@ -72,9 +72,9 @@ export function useBatchFavorite(): (ids: string[], add: boolean) => Promise<voi
     runBatch(
       ids,
       (id) => window.electronAPI.steam.favorite(id, add),
-      (confirmedIds) => { recordFavorites(confirmedIds, add) },
       add
         ? { start: 'favorite.adding', done: 'favorite.addedCount', someFailed: 'favorite.addedSomeFailed' }
-        : { start: 'favorite.removing', done: 'favorite.removedCount', someFailed: 'favorite.removedSomeFailed' }
+        : { start: 'favorite.removing', done: 'favorite.removedCount', someFailed: 'favorite.removedSomeFailed' },
+      (confirmedIds) => { recordFavorites(confirmedIds, add) }
     )
 }

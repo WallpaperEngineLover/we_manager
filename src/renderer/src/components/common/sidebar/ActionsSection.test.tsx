@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { WallpaperMeta } from '@shared/types'
+import type { ItemVote, WallpaperMeta } from '@shared/types'
 import { installElectronApi, type FakeElectronApi } from '../../../test-utils/electronApi'
 import { renderWithProviders } from '../../../test-utils/render'
 import { t } from '../../../i18n'
 import ActionsSection from './ActionsSection'
 
+const NO_VOTE: ItemVote = { liked: false, disliked: false }
 let fake: FakeElectronApi
 
 type Props = Parameters<typeof ActionsSection>[0]
@@ -21,7 +22,7 @@ function props(extra: Partial<Props> = {}): Props {
 }
 
 beforeEach(() => {
-  fake = installElectronApi({ steam: { getVotedIds: [], getDislikedIds: [], getFavoriteIds: [], getFavoriteStatus: { failed: {}, checking: [] }, checkVote: false } })
+  fake = installElectronApi({ steam: { getVotedIds: [], getDislikedIds: [], getFavoriteIds: [], getFavoriteStatus: { failed: {}, checking: [] }, checkVote: NO_VOTE } })
 })
 
 describe('ActionsSection', () => {
@@ -128,10 +129,38 @@ describe('the vote buttons', () => {
   })
 
   it('shows what Steam says about the item, even when the local list disagrees', async () => {
-    fake.api.steam.checkVote.mockResolvedValue(true)
+    fake.api.steam.checkVote.mockResolvedValue({ liked: true, disliked: false })
     renderWithProviders(<ActionsSection {...props()} />)
     await screen.findByText(t('vote.liked'))
     expect((screen.getByText(t('vote.liked')).closest('button') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('shows a like that is only kept here and can send it again', async () => {
+    fake = installElectronApi({ config: { get: { keepVotes: true } }, steam: { getVotedIds: ['123'], getDislikedIds: [], getFavoriteIds: [], getFavoriteStatus: { failed: {}, checking: [] }, checkVote: NO_VOTE, vote: { ok: true } } })
+    renderWithProviders(<ActionsSection {...props()} />)
+    fireEvent.click(await screen.findByTitle(t('vote.onlyHere')))
+    expect(screen.getByText(t('vote.liked'))).toBeTruthy()
+    await waitFor(() => { expect(fake.api.steam.vote).toHaveBeenCalledWith('123', true) })
+  })
+
+  it('shows a dislike that is only kept here and can send it again', async () => {
+    fake = installElectronApi({ config: { get: { keepVotes: true } }, steam: { getVotedIds: [], getDislikedIds: ['123'], getFavoriteIds: [], getFavoriteStatus: { failed: {}, checking: [] }, checkVote: NO_VOTE, vote: { ok: true } } })
+    renderWithProviders(<ActionsSection {...props()} />)
+    fireEvent.click(await screen.findByTitle(t('vote.onlyHere')))
+    await waitFor(() => { expect(fake.api.steam.vote).toHaveBeenCalledWith('123', false) })
+    await waitFor(() => { expect((screen.getByText(t('borders.disliked')).closest('button') as HTMLButtonElement).disabled).toBe(true) })
+    expect(screen.queryByTitle(t('vote.onlyHere'))).toBeNull()
+  })
+
+  it('believes Steam over the list when votes are not kept', async () => {
+    let answer!: (vote: ItemVote) => void
+    const checkVote = () => new Promise<ItemVote>((resolve) => { answer = resolve })
+    fake = installElectronApi({ config: { get: { keepVotes: false } }, steam: { getVotedIds: ['123'], getDislikedIds: [], getFavoriteIds: [], getFavoriteStatus: { failed: {}, checking: [] }, checkVote } })
+    renderWithProviders(<ActionsSection {...props()} />)
+    await screen.findByText(t('vote.liked'))
+    answer(NO_VOTE)
+    expect(await screen.findByText(t('vote.like'))).toBeTruthy()
+    expect(screen.queryByTitle(t('vote.onlyHere'))).toBeNull()
   })
 
   it('cannot vote on an unavailable item', async () => {
@@ -152,7 +181,7 @@ describe('the vote buttons', () => {
   })
 
   it('offers a retry when a favorite change failed', async () => {
-    fake = installElectronApi({ steam: { getVotedIds: [], getDislikedIds: [], getFavoriteIds: [], getFavoriteStatus: { failed: { '123': { add: true, message: 'Steam said no' } }, checking: [] }, checkVote: false, favorite: { ok: true } } })
+    fake = installElectronApi({ steam: { getVotedIds: [], getDislikedIds: [], getFavoriteIds: [], getFavoriteStatus: { failed: { '123': { add: true, message: 'Steam said no' } }, checking: [] }, checkVote: NO_VOTE, favorite: { ok: true } } })
     renderWithProviders(<ActionsSection {...props()} />)
     const retry = await screen.findByText(t('detail.tryAgain'))
     expect(document.body.textContent).toContain('Steam said no')
@@ -161,7 +190,7 @@ describe('the vote buttons', () => {
   })
 
   it('says a favorite is being checked', async () => {
-    fake = installElectronApi({ steam: { getVotedIds: [], getDislikedIds: [], getFavoriteIds: [], getFavoriteStatus: { failed: {}, checking: ['123'] }, checkVote: false } })
+    fake = installElectronApi({ steam: { getVotedIds: [], getDislikedIds: [], getFavoriteIds: [], getFavoriteStatus: { failed: {}, checking: ['123'] }, checkVote: NO_VOTE } })
     renderWithProviders(<ActionsSection {...props()} />)
     expect(await screen.findByText(t('detail.favoriteChecking'))).toBeTruthy()
   })

@@ -1500,6 +1500,9 @@ export const ja: Messages = {
   'vote.likedCount_other': 'Steam で {count} 件を高評価しました',
   'vote.likedSomeFailed_other': '{count} 件を高評価、{failed} 件失敗 - 該当カードは破線で表示されます。右クリックで再試行できます',
   'vote.liking_other': 'Steam で {count} 件の壁紙を高評価しています...',
+  'vote.lost_other': '{count} 件の評価が Steam から再び消えました - 該当カードは破線で表示されます',
+  'vote.lostKept_other': '{count} 件の評価が Steam から消えましたが、WE Manager が保持しています',
+  'vote.onlyHere': 'この評価は Steam にはもうなく、ここにのみ保持されています - クリックで再度評価',
   'vote.unavailable': 'Steam ワークショップから削除されました - 評価はできません',
   'vote.notOnWorkshop': 'この壁紙はワークショップにありません',
 
@@ -1763,6 +1766,8 @@ export const ja: Messages = {
   'filters.ownHint': '自分で作成または追加した壁紙だけを表示',
   'settings.search': '設定を検索...',
   'settings.searchEmpty': '設定が見つかりません。',
+  'settings.keepVotes': '評価をずっと保持する',
+  'settings.keepVotesHint': '高評価と低評価は、Steam から消えても WE Manager に残り、フィルターでも使えます。反対の評価をしたときだけ置き換わります。オフにすると、リストは再び Steam に合わせられます。',
   'settings.steamBlock': 'Steam に接続しない',
   'settings.steamBlockHint': '複数の Steam クライアントを同時に使っている場合などに、WE Manager はどのクライアントにも触れません。ローカルのライブラリはそのまま使えます。サブスクライブ、評価、お気に入りは使えず、ワークショップのページはブラウザーで開きます。',
   'status.steamBlocked': 'Steam 接続オフ',

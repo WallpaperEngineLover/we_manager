@@ -21,14 +21,14 @@ export function useSteamBatch() {
   return async (
     ids: string[],
     send: (id: string) => Promise<unknown>,
-    record: (confirmedIds: string[]) => void,
-    texts: BatchTexts
+    texts: BatchTexts,
+    record?: (confirmedIds: string[]) => void
   ): Promise<void> => {
     if (ids.length > 1) showToast(t(texts.start, { count: ids.length }))
 
     const results = await Promise.allSettled(ids.map(send))
     const confirmedIds = ids.filter((_, i) => results[i].status === 'fulfilled')
-    record(confirmedIds)
+    record?.(confirmedIds)
 
     const failed = ids.length - confirmedIds.length
     const count = confirmedIds.length

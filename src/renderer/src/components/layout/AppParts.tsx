@@ -5,6 +5,7 @@ import GnomeExtensionNotice from './GnomeExtensionNotice'
 import GraphicsNotice from './GraphicsNotice'
 import SteamCheckNotice from './SteamCheckNotice'
 import BackupNotice from './BackupNotice'
+import LostVotesNotice from './LostVotesNotice'
 import FolderPlaylistsNotice from './FolderPlaylistsNotice'
 import ConfigImportReport from '../playlist/ConfigImportReport'
 import WorkshopLockNotice from './WorkshopLockNotice'
@@ -58,6 +59,7 @@ export function Notices() {
       <SteamCheckNotice />
       <WorkshopLockNotice />
       <BackupNotice />
+      <LostVotesNotice />
       <FolderPlaylistsNotice />
       <UpdateNotice />
       <QuickOptimizeNotice />

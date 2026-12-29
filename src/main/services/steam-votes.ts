@@ -1,8 +1,10 @@
 import { setTimeout as sleep } from 'timers/promises'
 import { WE_APP_ID } from '@shared/constants'
 import { IpcChannels } from '@shared/ipc-channels'
-import type { FavoriteFailure, FavoriteStatus } from '@shared/types'
+import type { FavoriteFailure, FavoriteStatus, ItemVote, VotesLost } from '@shared/types'
+import { getKeepVotes } from './config.service'
 import { SteamListCache } from './steam-list-cache'
+import { VoteChecks, type LostVote, type UserVote } from './vote-check'
 import { forEachLimit, serialQueue, withTimeout } from '../utils/concurrency'
 import { sendToRenderer } from '../utils/notifyWindow'
 import { getLocalAccountId, isSteamOnline, isSteamRunning, steamCall, workshopCall } from './steam.service'
@@ -19,11 +21,9 @@ function patchedApi(...methods: string[]): () => Promise<boolean> {
 const patchedVoteApiAvailable = patchedApi('workshop.voteItem', 'workshop.getUserVote')
 const patchedFavoriteApiAvailable = patchedApi('workshop.addFavorite', 'workshop.removeFavorite')
 
-async function checkUserVote(
-  itemId: bigint
-): Promise<{ votedUp: boolean; votedDown: boolean } | null> {
+async function checkUserVote(itemId: bigint): Promise<UserVote | null> {
   if (!(await patchedVoteApiAvailable())) return null
-  return steamCall<{ votedUp: boolean; votedDown: boolean }>('workshop.getUserVote', itemId)
+  return steamCall<UserVote>('workshop.getUserVote', itemId)
 }
 
 const USER_ITEM_TYPE = 13
@@ -100,8 +100,19 @@ function listSource(listType: number) {
   }
 }
 
-const likedList = new SteamListCache('Liked list', 'vote-cache', listSource(VOTED_UP))
-const dislikedList = new SteamListCache('Disliked list', 'dislike-cache', listSource(VOTED_DOWN))
+// a kept vote only gives way to the opposite one
+const likedList: SteamListCache = new SteamListCache('Liked list', 'vote-cache', {
+  ...listSource(VOTED_UP),
+  getAccountId: followAccount,
+  keep: () => getKeepVotes(),
+  replaced: (id) => dislikedList.has(id)
+})
+const dislikedList: SteamListCache = new SteamListCache('Disliked list', 'dislike-cache', {
+  ...listSource(VOTED_DOWN),
+  getAccountId: followAccount,
+  keep: () => getKeepVotes(),
+  replaced: (id) => likedList.has(id)
+})
 const favoriteList = new SteamListCache('Favorites', 'favorite-cache', listSource(FAVORITED))
 
 const WRITE_ATTEMPTS = 4
@@ -111,15 +122,14 @@ const WRITE_GAP_MS = 400
 
 const queueSteamWrite = serialQueue(WRITE_GAP_MS)
 
-async function withRetry(what: string, attempt: () => Promise<void>): Promise<void> {
+async function withRetry<T>(what: string, attempt: () => Promise<T>): Promise<T> {
   let lastErr: unknown
   for (let i = 0; i < WRITE_ATTEMPTS; i++) {
     if (i > 0) await sleep(WRITE_RETRY_BASE_MS * 2 ** (i - 1))
     if (!isSteamRunning()) throw new Error(`Steam is not running - start Steam to ${what}`)
     if (!(await isSteamOnline())) throw new Error('Steam is offline - check your internet connection and try again')
     try {
-      await attempt()
-      return
+      return await attempt()
     } catch (err) {
       lastErr = err
       console.warn(`[Steam] Could not ${what} (attempt ${i + 1}/${WRITE_ATTEMPTS}):`, (err as Error)?.message ?? err)
@@ -128,19 +138,33 @@ async function withRetry(what: string, attempt: () => Promise<void>): Promise<vo
   throw lastErr
 }
 
-const failedVotes = new Map<string, { up: boolean; message: string }>()
+// Steam can be logged in to another account than at the last sync
+async function followAccount(): Promise<number> {
+  const accountId = await getLocalAccountId()
+  for (const list of [likedList, dislikedList]) list.useAccount(accountId)
+  return accountId
+}
+
+interface VoteFailure {
+  up: boolean
+  message: string
+  // was listed already, so being in the list does not mean Steam has the vote
+  kept?: boolean
+}
+
+const failedVotes = new Map<string, VoteFailure>()
 
 export function getFailedVotes(): Record<string, string> {
   const out: Record<string, string> = {}
   for (const [id, failure] of failedVotes) {
     // liked elsewhere since
-    if ((failure.up ? likedList : dislikedList).has(id)) failedVotes.delete(id)
+    if (!failure.kept && (failure.up ? likedList : dislikedList).has(id)) failedVotes.delete(id)
     else out[id] = failure.message
   }
   return out
 }
 
-function setVoteFailure(idStr: string, failure: { up: boolean; message: string } | null): void {
+function setVoteFailure(idStr: string, failure: VoteFailure | null): void {
   if (failure === null) {
     if (!failedVotes.delete(idStr)) return
   } else {
@@ -149,22 +173,76 @@ function setVoteFailure(idStr: string, failure: { up: boolean; message: string }
   sendToRenderer(IpcChannels.EVENT_FAILED_VOTES_CHANGED, getFailedVotes())
 }
 
+function dropSettledFailures(): void {
+  const before = failedVotes.size
+  const failed = getFailedVotes()
+  if (failedVotes.size !== before) sendToRenderer(IpcChannels.EVENT_FAILED_VOTES_CHANGED, failed)
+}
+
+function ageText(ms: number): string {
+  const minutes = Math.round(ms / 60_000)
+  return minutes < 120 ? `${minutes} minutes` : `${Math.round(minutes / 60)} hours`
+}
+
+function votesLost(lost: LostVote[]): void {
+  const keep = getKeepVotes()
+  const gone: LostVote[] = []
+  const kept: LostVote[] = []
+  for (const vote of lost) {
+    const { id, up, ageMs } = vote
+    console.warn(`[Steam] ${up ? 'Like' : 'Dislike'} of ${id} is gone after ${ageText(ageMs)}`)
+    // it can have left the list before the setting was turned on
+    if (keep && (up ? likedList : dislikedList).has(id)) kept.push(vote)
+    else gone.push(vote)
+  }
+  if (gone.length > 0) {
+    likedList.drop(gone.filter(({ up }) => up).map(({ id }) => id))
+    dislikedList.drop(gone.filter(({ up }) => !up).map(({ id }) => id))
+    for (const { id, up, ageMs } of gone) {
+      failedVotes.set(id, {
+        up,
+        message: `Steam accepted the ${up ? 'like' : 'dislike'}, but it was gone when checked ${ageText(ageMs)} later`
+      })
+    }
+    sendToRenderer(IpcChannels.EVENT_FAILED_VOTES_CHANGED, getFailedVotes())
+    sendToRenderer(IpcChannels.EVENT_VOTES_LOST, { ids: gone.map(({ id }) => id), kept: false } satisfies VotesLost)
+  }
+  if (kept.length > 0) sendToRenderer(IpcChannels.EVENT_VOTES_LOST, { ids: kept.map(({ id }) => id), kept: true } satisfies VotesLost)
+}
+
+const voteChecks = new VoteChecks(
+  {
+    canCheck: async () => isSteamRunning() && (await isSteamOnline().catch(() => false)),
+    getAccountId: followAccount,
+    getVote: (id) => readUserVote(BigInt(id))
+  },
+  votesLost
+)
+
 export function voteOnItemAndConfirm(itemId: bigint, voteUp: boolean): Promise<void> {
   const idStr = itemId.toString()
   return queueSteamWrite(async () => {
+    let accountId: number | null
     try {
-      await withRetry(voteUp ? 'like wallpapers' : 'dislike wallpapers', () => voteOnce(itemId, voteUp))
+      accountId = await withRetry(voteUp ? 'like wallpapers' : 'dislike wallpapers', async () => {
+        // not after the vote: Steam can no longer be asked once the window is hidden
+        const account = await followAccount().catch(() => null)
+        await voteOnce(itemId, voteUp)
+        return account
+      })
     } catch (err) {
       const msg = (err as Error)?.message ?? String(err)
       setVoteFailure(idStr, {
         up: voteUp,
-        message: `${voteUp ? 'Like' : 'Dislike'} failed after ${WRITE_ATTEMPTS} attempts: ${msg}`
+        message: `${voteUp ? 'Like' : 'Dislike'} failed after ${WRITE_ATTEMPTS} attempts: ${msg}`,
+        kept: getKeepVotes() && (voteUp ? likedList : dislikedList).has(idStr)
       })
       throw new Error(`Could not reach Steam to ${voteUp ? 'like' : 'dislike'} this wallpaper: ${msg}`, { cause: err })
     }
-    setVoteFailure(idStr, null)
     likedList.record(idStr, voteUp)
     dislikedList.record(idStr, !voteUp)
+    setVoteFailure(idStr, null)
+    if (accountId !== null && (await patchedVoteApiAvailable())) voteChecks.add(idStr, voteUp, accountId)
   })
 }
 
@@ -185,15 +263,26 @@ export function getVotedDownItemIds(): string[] {
   return dislikedList.list()
 }
 
-export async function refreshItemVote(itemId: bigint): Promise<boolean | null> {
-  if (!isSteamRunning() || !(await isSteamOnline().catch(() => false))) return null
-  const result = await withTimeout(checkUserVote(itemId), PAGE_FETCH_TIMEOUT_MS, 'getUserVote').catch((err: unknown) => {
+function readUserVote(itemId: bigint): Promise<UserVote | null> {
+  return withTimeout(checkUserVote(itemId), PAGE_FETCH_TIMEOUT_MS, 'getUserVote').catch((err: unknown) => {
     console.warn('[Steam] Per-item vote check failed:', err instanceof Error ? err.message : err)
     return null
   })
+}
+
+export async function refreshItemVote(itemId: bigint): Promise<ItemVote | null> {
+  if (!isSteamRunning() || !(await isSteamOnline().catch(() => false))) return null
+  const result = await readUserVote(itemId)
   if (!result) return null
-  dislikedList.applyCheck(itemId.toString(), result.votedDown)
-  return likedList.applyCheck(itemId.toString(), result.votedUp)
+  const id = itemId.toString()
+  if (result.votedUp || result.votedDown) voteChecks.recheck(id)
+  await followAccount().catch(() => null)
+  const failure = failedVotes.get(id)
+  if (failure && (failure.up ? result.votedUp : result.votedDown)) setVoteFailure(id, null)
+  return {
+    disliked: dislikedList.applyCheck(id, result.votedDown, result.votedUp),
+    liked: likedList.applyCheck(id, result.votedUp, result.votedDown)
+  }
 }
 
 // favorites belong to WE's app id, even when connected as Spacewar
@@ -263,12 +352,19 @@ export function getFavoriteItemIds(): string[] {
 
 const SYNC_CHECK_INTERVAL_MS = 10 * 60 * 1000
 const SYNC_STARTUP_DELAY_MS = 20 * 1000
+const VOTE_CHECK_INTERVAL_MS = 60 * 1000
 let listSyncTimer: ReturnType<typeof setInterval> | null = null
 
 export function startUserListSync(): void {
   if (listSyncTimer) return
-  likedList.onChange((ids) => { sendToRenderer(IpcChannels.EVENT_VOTED_IDS_CHANGED, ids) })
-  dislikedList.onChange((ids) => { sendToRenderer(IpcChannels.EVENT_DISLIKED_IDS_CHANGED, ids) })
+  likedList.onChange((ids) => {
+    sendToRenderer(IpcChannels.EVENT_VOTED_IDS_CHANGED, ids)
+    dropSettledFailures()
+  })
+  dislikedList.onChange((ids) => {
+    sendToRenderer(IpcChannels.EVENT_DISLIKED_IDS_CHANGED, ids)
+    dropSettledFailures()
+  })
   favoriteList.onChange((ids) => {
     sendToRenderer(IpcChannels.EVENT_FAVORITE_IDS_CHANGED, ids)
     if (failedFavorites.size > 0) favoriteStatusChanged()
@@ -280,5 +376,8 @@ export function startUserListSync(): void {
   }
   setTimeout(tick, SYNC_STARTUP_DELAY_MS)
   listSyncTimer = setInterval(tick, SYNC_CHECK_INTERVAL_MS)
+  setInterval(() => {
+    voteChecks.run().catch((err: unknown) => { console.warn('[Steam] Vote check failed:', err instanceof Error ? err.message : err) })
+  }, VOTE_CHECK_INTERVAL_MS)
 }
 

@@ -4,6 +4,7 @@ vi.mock('timers/promises', () => ({ setTimeout: () => Promise.resolve() }))
 vi.mock('./steam-list-cache', () => ({
   SteamListCache: class {
     record() {}
+    useAccount() {}
     has() { return false }
     list() { return [] }
     unverified() { return [] }
@@ -13,6 +14,9 @@ vi.mock('./steam-list-cache', () => ({
     applyCheck() { return false }
   }
 }))
+
+vi.mock('./config.service', () => ({ getKeepVotes: () => false }))
+vi.mock('./vote-check', () => ({ VoteChecks: class { add() {} } }))
 
 const steamCall = vi.hoisted(() => vi.fn<(method: string, ...args: unknown[]) => Promise<unknown>>())
 vi.mock('./steam.service', () => ({
