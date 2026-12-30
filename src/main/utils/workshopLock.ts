@@ -6,6 +6,7 @@ export interface TreeResult {
   changed: number
   failed: number
   firstError?: string
+  rootRefused?: boolean
 }
 
 const OWNER_WRITE = 0o200
@@ -65,6 +66,7 @@ export async function setTreeWritable(root: string, writable: boolean): Promise<
       result.changed++
     } catch (err) {
       fail(target, err)
+      if (target === root) result.rootRefused = true
     }
   }
 

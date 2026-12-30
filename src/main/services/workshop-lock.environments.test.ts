@@ -165,6 +165,33 @@ describe.skipIf(process.getuid?.() === 0)('when chmod does not work', () => {
     expect(() => fs.mkdirSync(path.join(content, '222'))).toThrow(/EACCES/)
   })
 
+  it('keeps the items locked when the workshop folder itself and one item belong to root', async () => {
+    const content = makeLibrary(path.join(home, 'Steam'))
+    fs.mkdirSync(path.join(content, '333'))
+    workshopPath = content
+    const real = fs.promises.chmod.bind(fs.promises)
+    vi.spyOn(fs.promises, 'chmod').mockImplementation(async (target, mode) => {
+      if (target === content || target === path.join(content, '333')) throw new Error('EPERM: operation not permitted')
+      return real(target, mode)
+    })
+    const itemsLocked = (): void => {
+      expect(() => fs.unlinkSync(path.join(content, '111', 'project.json'))).toThrow(/EACCES/)
+      expect(() => fs.unlinkSync(path.join(content, '111', 'assets', 'scene.pkg'))).toThrow(/EACCES/)
+    }
+
+    await (await freshService()).initWorkshopLock()
+    itemsLocked()
+
+    const service = await freshService()
+    await service.initWorkshopLock()
+    expect(service.getWorkshopLockState()).toMatchObject({ locked: true, error: 'workshopLock.partial' })
+    itemsLocked()
+
+    await service.unlockWorkshop()
+    expect(service.getWorkshopLockState()).toMatchObject({ locked: false, error: null })
+    fs.rmSync(path.join(content, '111'), { recursive: true })
+  })
+
   it('is not offered to root, whose access ignores the mode bits', async () => {
     const content = makeLibrary(path.join(home, 'Steam'))
     workshopPath = content

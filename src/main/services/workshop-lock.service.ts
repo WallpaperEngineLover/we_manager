@@ -15,7 +15,7 @@ import { restoreRepairStashes } from './workshop-verify.service'
 import { exists } from '../utils/fsutil'
 import { isWorkshopId } from '../utils/localLibrary'
 import { getWorkshopPath } from '../utils/paths'
-import { findForeignEntry, isTreeLocked, setTreeWritable } from '../utils/workshopLock'
+import { findForeignEntry, isTreeLocked, setTreeWritable, type TreeResult } from '../utils/workshopLock'
 import { isWorkshopLocked, setLockedRoot, setLockedRoots } from '../utils/workshopLockState'
 import { t } from '../i18n'
 import { getMainWindow, sendToRenderer } from '../utils/notifyWindow'
@@ -81,6 +81,18 @@ function notLocked(message: string): void {
   emit()
 }
 
+function failureText(result: TreeResult): string {
+  const more = result.failed > 1 ? ` (+${result.failed - 1})` : ''
+  return `${result.firstError ?? ''}${more}`
+}
+
+// a workshop folder that belongs to another user (root after a sudo run) keeps its mode, the items in it are still locked
+async function heldWithoutRoot(target: string, result: TreeResult, lockedBefore: boolean): Promise<boolean> {
+  if (!result.rootRefused) return false
+  if (result.changed > 0 || lockedBefore) return true
+  return fs.promises.access(target, fs.constants.W_OK).then(() => false, () => true)
+}
+
 async function lock(startup = false): Promise<void> {
   const target = getWorkshopPath()
   if (lockedPath && path.resolve(lockedPath) !== path.resolve(target)) {
@@ -105,7 +117,8 @@ async function lock(startup = false): Promise<void> {
     return
   }
   // root is changed last, so a read-only root with our marker means the earlier lock covered the whole tree
-  const finished = startup && ownsLock(target) && (await isTreeLocked(target))
+  const lockedBefore = ownsLock(target)
+  const finished = startup && lockedBefore && (await isTreeLocked(target))
   busy = true
   error = null
   lockedPath = target
@@ -114,15 +127,15 @@ async function lock(startup = false): Promise<void> {
   baseline = null
   emit()
 
-  const result = finished ? { changed: 0, failed: 0 } : await setTreeWritable(target, false)
-  if (!(await isTreeLocked(target))) {
+  const result: TreeResult = finished ? { changed: 0, failed: 0 } : await setTreeWritable(target, false)
+  if (!(await isTreeLocked(target)) && !(await heldWithoutRoot(target, result, lockedBefore))) {
     const rollback = await setTreeWritable(target, true)
     if (rollback.failed === 0) setWorkshopLockedPath('')
     lockedPath = null
     setLockedRoot(null)
     error = t('workshopLock.failed', { error: result.firstError ?? target })
   } else if (result.failed > 0) {
-    error = t('workshopLock.partial', { error: result.firstError ?? '' })
+    error = t('workshopLock.partial', { error: failureText(result) })
   }
   busy = false
   console.log(`[WorkshopLock] Locked ${target}: ${result.changed} changed, ${result.failed} failed`)
@@ -153,7 +166,7 @@ async function unlock(): Promise<void> {
   busy = false
   lockedPath = null
   if (result.failed === 0) setWorkshopLockedPath('')
-  error = result.failed > 0 ? t('workshopLock.partialUnlock', { error: result.firstError ?? '' }) : null
+  error = result.failed > 0 ? t('workshopLock.partialUnlock', { error: failureText(result) }) : null
   console.log(`[WorkshopLock] Unlocked ${target}: ${result.changed} changed, ${result.failed} failed`)
   emit()
 }
