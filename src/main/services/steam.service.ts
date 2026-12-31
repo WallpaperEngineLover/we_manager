@@ -54,8 +54,7 @@ const SERVER_METHODS = new Set([
 ])
 // they need Steam as well, but are only handed over: their answer looks the same when nobody is there
 const HANDED_OVER_METHODS = new Set(['workshop.download', 'overlay.activateToWebPage', 'voteRaw', 'favoriteRaw', 'deleteItemRaw'])
-// asked right before a call to the servers: the old connection would answer for the account or state from before,
-// while the call itself goes over the new one
+// a server call follows them: the old connection could still answer for the account from before
 const ASKED_FIRST_METHODS = new Set(['localplayer.getSteamId', 'isOnline'])
 const FLATPAK_IDLE_MS = 1000
 let lastProvenAt = 0

@@ -16,7 +16,6 @@ vi.mock('electron', () => ({
   dialog: { showOpenDialog: dialogs.showOpenDialog },
   BrowserWindow: { getFocusedWindow: () => ({ focused: true }) }
 }))
-// every export of these modules becomes one shared spy, created when first read
 function auto(overrides: Record<string, unknown> = {}) {
   const cache: Record<string | symbol, unknown> = { ...overrides }
   return new Proxy(cache, {

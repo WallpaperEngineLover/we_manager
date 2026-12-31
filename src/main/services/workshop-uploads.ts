@@ -41,7 +41,7 @@ export async function deleteUpload(id: string, deps: UploadsDeps, waitMs = 20000
   if (!own.some((item) => item.publishedFileId === id)) return { ok: false, error: text('uploads.notYours') }
 
   try {
-    // Steam's last answer can be most of a second old after the list, the first look below would then connect again
+    // the list can take most of the idle second, the first look below would then connect again
     await deps.exists(id).catch(() => true)
     await deps.deleteRaw(BigInt(id))
   } catch (err) {
@@ -49,8 +49,7 @@ export async function deleteUpload(id: string, deps: UploadsDeps, waitMs = 20000
   }
 
   // the call gives no answer of its own: the item is gone when Steam stops knowing it
-  // well under the second after which the Flatpak connects to Steam again, looking for the Steam process takes some of it:
-  // a new connection would end the process that sent the deletion
+  // well under the Flatpak's idle second: connecting again would end the process that sent the deletion
   const step = 250
   const until = Date.now() + waitMs
   for (let waited = 0; waited < waitMs && Date.now() < until; waited += step) {
