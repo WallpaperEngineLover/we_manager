@@ -181,9 +181,9 @@ export class SteamListCache {
     const { [accountId]: ownPending = {}, ...otherPending } = this.store.get('otherPending')
     const left = this.source.keep?.() ? [...this.ids] : []
     // saved first: when that fails, the next try still has the old account's list to put away
-    // the last sync was the other account's: a crawl that fails now has to be tried again soon
     this.store.set({
       accountId,
+      // the last sync was the other account's: a crawl that fails now has to be tried again soon
       lastFullSync: 0,
       up: own,
       missing: [],

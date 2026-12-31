@@ -34,7 +34,6 @@ export async function removeWallpaperDir(dir: string, ignoreLock = false): Promi
   await fs.promises.rm(dir, { recursive: true, force: true })
 }
 
-/** puts `replacement` where `dir` is, dropping what was there */
 export async function replaceWallpaperDir(dir: string, replacement: string, ignoreLock = false): Promise<void> {
   if (!ignoreLock && (isInLockedWorkshop(dir) || isInLockedWorkshop(replacement))) {
     throw new WorkshopLockedError(`${dir} is in the locked workshop folder`)

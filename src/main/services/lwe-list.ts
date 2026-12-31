@@ -120,7 +120,6 @@ export function listLweAudioObjects(wallpaperPath: string): Promise<LweAudioObje
 //   Values:
 //   		segoe ui = ui_clock_font_4
 // combo values can contain spaces, split only on " = ", and be empty; names can contain spaces too
-
 const PROPERTY_HEADER_RE =
   /^(\S.*) - (slider|boolean|color|combo|text|scene texture|file|textinput|usershortcut)$/
 

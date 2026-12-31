@@ -26,7 +26,6 @@ const isBackup = (dir: string): boolean => {
 }
 
 // what is saved already stays allowed, only a new choice is looked at
-
 export function chosenWorkshopFolder(typed: string): string {
   if (typed === getConfiguredWorkshopPath()) return typed
   const dir = absolute(typed)

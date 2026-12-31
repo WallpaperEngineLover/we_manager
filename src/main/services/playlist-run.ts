@@ -446,7 +446,6 @@ export function noteClockApply(player: Player, playlist: Playlist, target: numbe
   player.clockFellBack = standIn || heldByStandIn ? wanted : null
 }
 
-/** A manual pick holds until the clock moves on from where it is now */
 export function holdClock(player: Player, playlist: Playlist): void {
   player.clockItem = clockIndexNow(playlist)
   player.clockWallpaper = player.clockItem === null ? null : wallpaperAt(playlist, player.clockItem)

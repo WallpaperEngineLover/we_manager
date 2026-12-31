@@ -144,7 +144,6 @@ function startBackgroundSync(win: BrowserWindow): void {
   }, BACKGROUND_SYNC_INTERVAL_MS)
 }
 
-// gives a panel that starts after us until the deadline, then shows the window
 function showWindowUnlessTrayAppears(win: BrowserWindow): void {
   const deadline = Date.now() + TRAY_HOST_WAIT_MS
   const timer = setInterval(() => {
@@ -269,7 +268,6 @@ function registerPreviewProtocol(): void {
       return new Response(res.body, { status: res.status, headers })
     } catch {
       // may still be downloading
-
       return new Response(null, { status: 404 })
     }
   })

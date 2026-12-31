@@ -105,7 +105,6 @@ export function cutRangesProblem(ranges: CutRange[], duration: number): 'range' 
   return null
 }
 
-/** where in the source the cut result's time `at` comes from */
 export function sourceTimeAt(cut: { start: number; end: number; more?: CutRange[] } | undefined, at: number, duration: number): number {
   if (!cut) return at
   let left = at

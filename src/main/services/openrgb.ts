@@ -133,7 +133,6 @@ class PacketStream {
     this.pending = Buffer.concat([this.pending, chunk])
   }
 
-  /** null until a whole packet is there */
   next(): { id: number; payload: Buffer } | null {
     const { pending } = this
     if (pending.length < HEADER) return null

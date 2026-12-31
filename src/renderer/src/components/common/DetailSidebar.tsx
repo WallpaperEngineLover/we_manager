@@ -166,7 +166,6 @@ export default function DetailSidebar({
     (tag) => tag !== typeTag && tag !== ageTag && !canonicalResolutionTag(tag)
   )
   // the on-disk size is exact, Steam's can differ
-
   const fileSizeLabel = formatFileSize(libraryMeta?.fileSize ?? item?.fileSize ?? localFileSize)
 
   return (

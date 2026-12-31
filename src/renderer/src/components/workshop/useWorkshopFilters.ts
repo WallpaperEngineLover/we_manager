@@ -103,7 +103,6 @@ export function useWorkshopFilters(creatorFilter: string | null, assetRequest: A
     steamSearchText,
     queryType,
     setQueryType,
-    // null where the query takes none
     trendWindow: usesTrendDays ? trendWindow : null,
     setTrendWindow,
     publishedRange: usesPublishedRange ? publishedRange : null,

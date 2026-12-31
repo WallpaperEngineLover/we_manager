@@ -20,9 +20,9 @@ export function useDesktopIconsSettings() {
   }
 
   useEffect(() => {
-    window.electronAPI.desktopIcons.getEnabled().then(enabled.set).catch(console.error)
-    window.electronAPI.desktopIcons.getAuto().then(auto.set).catch(console.error)
-    window.electronAPI.desktopIcons.getAfterQuit().then(afterQuit.set).catch(console.error)
+    window.electronAPI.desktopIcons.getEnabled().then(enabled.load).catch(console.error)
+    window.electronAPI.desktopIcons.getAuto().then(auto.load).catch(console.error)
+    window.electronAPI.desktopIcons.getAfterQuit().then(afterQuit.load).catch(console.error)
     window.electronAPI.desktopIcons.getStatus().then(setDesktopIconsStatus).catch(console.error)
   }, [])
 

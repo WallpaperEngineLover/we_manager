@@ -36,6 +36,32 @@ let inFlight = 0
 // a call of it never answered, but an upload was still running
 let hungHost: UtilityProcess | null = null
 
+// Steam on the host can drop a sandboxed process while its connection still looks fine: local calls go on
+// answering, only one that waits for Steam's servers shows it. So only a new connection or such an answer counts
+const SERVER_METHODS = new Set([
+  'workshop.getAllItems',
+  'workshop.getUserItems',
+  'workshop.getItem',
+  'workshop.getItems',
+  'workshop.getUserVote',
+  'workshop.voteItem',
+  'workshop.addFavorite',
+  'workshop.removeFavorite',
+  'workshop.subscribe',
+  'workshop.unsubscribe',
+  'workshop.createItem',
+  'uploadItem'
+])
+// they need Steam as well, but are only handed over: their answer looks the same when nobody is there
+const HANDED_OVER_METHODS = new Set(['workshop.download', 'overlay.activateToWebPage', 'voteRaw', 'favoriteRaw', 'deleteItemRaw'])
+// asked right before a call to the servers: the old connection would answer for the account or state from before,
+// while the call itself goes over the new one
+const ASKED_FIRST_METHODS = new Set(['localplayer.getSteamId', 'isOnline'])
+const FLATPAK_IDLE_MS = 1000
+let lastProvenAt = 0
+const localAnswers = new Set<Promise<unknown>>()
+let draining: Promise<void> | null = null
+
 const STEAM_PID_FILES = [
   path.join(os.homedir(), '.steam', 'steam.pid'),
   path.join(os.homedir(), '.var', 'app', 'com.valvesoftware.Steam', '.steam', 'steam.pid')
@@ -194,6 +220,7 @@ function startHost(): Promise<void> {
   return send(proc, 'init', [appId]).then(
     () => {
       hasWarnedThisOutage = false
+      lastProvenAt = Date.now()
       console.log(`[Steam] Connected (app id ${appId})`)
     },
     (err) => {
@@ -215,6 +242,7 @@ function assertSteamUsable(): void {
 }
 
 export async function whenHostReady(): Promise<void> {
+  if (draining) await draining
   assertSteamUsable()
   hostReady ??= startHost()
   await hostReady
@@ -224,13 +252,46 @@ export async function steamCall<T>(method: string, ...args: unknown[]): Promise<
   return steamRequest<T>(method, args)
 }
 
+function isConnectionStale(): boolean {
+  if (!host || !isFlatpak() || pendingRequests.size > localAnswers.size) return false
+  // a clock that was set back leaves the last answer in the future
+  return Math.abs(Date.now() - lastProvenAt) >= FLATPAK_IDLE_MS
+}
+
+// reconnecting right away would take the answers of the local calls with it
+async function localCallsDone(): Promise<void> {
+  while (localAnswers.size > 0 && isConnectionStale()) await Promise.allSettled(localAnswers)
+}
+
 export async function steamRequest<T>(method: string, args: unknown[], onProgress?: (value: unknown) => void): Promise<T> {
   assertSteamUsable()
+  const waitsForServer = SERVER_METHODS.has(method)
+  const needsSteam = waitsForServer || HANDED_OVER_METHODS.has(method) || ASKED_FIRST_METHODS.has(method)
   inFlight++
   try {
+    // new calls wait too, workers that keep asking would never leave a gap
+    if (draining) await draining
+    if (needsSteam && localAnswers.size > 0 && isConnectionStale()) {
+      draining = localCallsDone()
+      await draining
+      draining = null
+    }
+    if (getSteamBlocked()) throw new Error(t('steam.blocked'))
+    if (needsSteam && localAnswers.size === 0 && isConnectionStale()) {
+      console.log('[Steam] Reconnecting, the connection was idle')
+      stopHost()
+    }
     hostReady ??= startHost()
     await hostReady
-    return (await send(host!, method, args, onProgress)) as T
+    const answer = send(host!, method, args, onProgress) as Promise<T>
+    if (!needsSteam && !onProgress) {
+      const done = () => localAnswers.delete(answer)
+      localAnswers.add(answer)
+      void answer.then(done, done)
+    }
+    const result = await answer
+    if (waitsForServer) lastProvenAt = Date.now()
+    return result
   } finally {
     inFlight--
     if (host && host === hungHost && !uploadRunning(host)) stopHost()
@@ -353,7 +414,6 @@ export const ITEM_STATE_NEEDS_UPDATE = 8
 export const ITEM_STATE_DOWNLOADING = 16
 export const ITEM_STATE_DOWNLOAD_PENDING = 32
 
-// subscribed but never fetched, not even flagged as needing an update
 function isStuckNeverDownloaded(state: number): boolean {
   const installed = (state & ITEM_STATE_INSTALLED) !== 0
   const inProgress = (state & (ITEM_STATE_DOWNLOADING | ITEM_STATE_DOWNLOAD_PENDING | ITEM_STATE_NEEDS_UPDATE)) !== 0
@@ -370,7 +430,6 @@ export async function isItemDownloading(itemId: bigint): Promise<boolean> {
 }
 
 // NeedsUpdate and not downloading = Steam gave up; never-downloaded counts as downloading
-
 export async function getItemDownloadStatus(itemId: bigint): Promise<{ downloading: boolean; failed: boolean }> {
   const state = await getItemState(itemId)
   const downloading =

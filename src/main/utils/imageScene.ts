@@ -1,8 +1,6 @@
 import type { ImageHeader } from './imageHeader'
 import { u32, writePkg } from './pkg'
 
-/** The layout Wallpaper Engine's editor gives a picture: a 2D scene with one image layer, packed into scene.pkg */
-
 export const MAX_TEXTURE_SIZE = 16384
 
 const LAYER = 'picture'
@@ -87,6 +85,7 @@ function scene(width: number, height: number): Record<string, unknown> {
 
 const json = (value: unknown): Buffer => Buffer.from(JSON.stringify(value, null, '\t'))
 
+/** The layout Wallpaper Engine's editor gives a picture: a 2D scene with one image layer, packed into scene.pkg */
 export function imageScenePackage(header: ImageHeader, bytes: Buffer): Buffer {
   const material = {
     passes: [

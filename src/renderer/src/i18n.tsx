@@ -75,7 +75,6 @@ export function tagLabel(tag: string): string {
 }
 
 /** Lowercased mid-sentence, except German nouns */
-
 export function inSentence(label: string): string {
   return current === 'de' ? label : label.toLocaleLowerCase(current)
 }

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'events'
+import type { WorkshopItem } from '@shared/types'
 import { encodeBigInts } from '../steam-host-protocol'
+import { deleteUpload } from './workshop-uploads'
 
 class FakeHost extends EventEmitter {
   requests: { id: number; method: string }[] = []
@@ -33,6 +35,15 @@ vi.mock('electron', () => ({
 }))
 const blocked = vi.hoisted(() => ({ on: false }))
 vi.mock('./config.service', () => ({ getSteamIdentity: () => 'wallpaper-engine', getSteamBlocked: () => blocked.on }))
+const flatpak = vi.hoisted(() => ({ on: false, lookForSteam: () => {} }))
+vi.mock('../utils/flatpak', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../utils/flatpak')>()),
+  isFlatpak: () => flatpak.on,
+  isHostProcessRunning: () => {
+    flatpak.lookForSteam()
+    return true
+  }
+}))
 vi.mock('../i18n', () => ({ t: (key: string) => key }))
 vi.mock('electron-store', () => ({
   default: class {
@@ -143,6 +154,260 @@ describe('a host that exits after its successor started', () => {
     next.answer(init.id, null)
     next.answer((await untilRequest(next, 'localplayer.getSteamId')).id, { accountId: 8 })
     expect(await second).toBe(8)
+  })
+})
+
+describe('a call to the Steam servers over an idle connection', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    hosts.at(-1)?.emit('exit', null)
+    steam.bindSteamToWindow(window)
+  })
+  afterEach(() => {
+    flatpak.on = false
+    flatpak.lookForSteam = () => {}
+    vi.useRealTimers()
+  })
+
+  async function call(method: string): Promise<FakeHost> {
+    const result = steam.steamCall(method)
+    const host = hosts.at(-1)!
+    const init = host.requests.find((r) => r.method === 'init')!
+    if (!host.answered.has(init.id)) {
+      host.answered.add(init.id)
+      host.answer(init.id, null)
+    }
+    await vi.waitFor(() => { expect(host.requests.at(-1)?.method).toBe(method) })
+    host.answer(host.requests.at(-1)!.id, null)
+    await result
+    return host
+  }
+
+  it('connects again in the Flatpak, also when a local call answered just before', async () => {
+    flatpak.on = true
+    const first = await call('workshop.getAllItems')
+    expect(await call('workshop.getAllItems')).toBe(first)
+    vi.advanceTimersByTime(5000)
+    expect(await call('workshop.state')).toBe(first)
+    const second = await call('workshop.getUserItems')
+    expect(second).not.toBe(first)
+    expect(first.kill).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['workshop.getItem', 'workshop.getItems', 'workshop.getUserVote', 'workshop.voteItem', 'workshop.subscribe'])(
+    'connects again before %s',
+    async (method) => {
+      flatpak.on = true
+      const first = await call('workshop.getAllItems')
+      vi.advanceTimersByTime(5000)
+      const second = await call(method)
+      expect(second).not.toBe(first)
+      expect(await call('workshop.getAllItems')).toBe(second)
+    }
+  )
+
+  it.each(['workshop.download', 'overlay.activateToWebPage', 'voteRaw', 'favoriteRaw', 'deleteItemRaw'])(
+    'connects again before %s, which does not show that Steam is still there',
+    async (method) => {
+      flatpak.on = true
+      const first = await call('workshop.getAllItems')
+      vi.advanceTimersByTime(5000)
+      const second = await call(method)
+      expect(second).not.toBe(first)
+      vi.advanceTimersByTime(600)
+      expect(await call(method)).toBe(second)
+      vi.advanceTimersByTime(600)
+      expect(await call('workshop.getAllItems')).not.toBe(second)
+    }
+  )
+
+  it.each(['localplayer.getSteamId', 'isOnline'])('asks %s over the connection the vote after it takes', async (method) => {
+    flatpak.on = true
+    const first = await call('workshop.getAllItems')
+    vi.advanceTimersByTime(5000)
+    const second = await call(method)
+    expect(second).not.toBe(first)
+    expect(await call('workshop.voteItem')).toBe(second)
+  })
+
+  async function secondHost(first: FakeHost): Promise<FakeHost> {
+    await vi.waitFor(() => { expect(hosts.at(-1)).not.toBe(first) })
+    const second = hosts.at(-1)!
+    const init = await untilRequest(second, 'init')
+    second.answered.add(init.id)
+    second.answer(init.id, null)
+    return second
+  }
+
+  it('leaves a local call its connection when looking for Steam takes until it counts as idle', async () => {
+    flatpak.on = true
+    steam.isSteamClientRunning()
+    vi.advanceTimersByTime(4200)
+    const first = await call('workshop.getAllItems')
+    vi.advanceTimersByTime(600)
+    const local = steam.steamCall('workshop.state')
+    const { id } = await untilRequest(first, 'workshop.state')
+    vi.advanceTimersByTime(200)
+    flatpak.lookForSteam = () => { vi.advanceTimersByTime(500) }
+    const search = steam.steamCall('workshop.getUserItems')
+    expect(first.kill).not.toHaveBeenCalled()
+    first.answer(id, 4)
+    expect(await local).toBe(4)
+    const second = await secondHost(first)
+    second.answer((await untilRequest(second, 'workshop.getUserItems')).id, 'page')
+    expect(await search).toBe('page')
+  })
+
+  it('is only ready once it has connected again', async () => {
+    flatpak.on = true
+    const first = await call('workshop.getAllItems')
+    vi.advanceTimersByTime(5000)
+    const local = steam.steamCall('workshop.state')
+    const { id } = await untilRequest(first, 'workshop.state')
+    const search = steam.steamCall('workshop.getUserItems')
+    const ready = vi.fn<() => void>()
+    const waiting = steam.whenHostReady().then(ready)
+    first.answer(id, 4)
+    await local
+    await vi.waitFor(() => { expect(hosts.at(-1)).not.toBe(first) })
+    expect(ready).not.toHaveBeenCalled()
+    const second = await secondHost(first)
+    await waiting
+    second.answer((await untilRequest(second, 'workshop.getUserItems')).id, 'page')
+    expect(await search).toBe('page')
+  })
+
+  it('still makes a call that was waiting when the window was hidden, but not once Steam is blocked', async () => {
+    flatpak.on = true
+    let visible = true
+    const listeners: (() => void)[] = []
+    steam.bindSteamToWindow({ ...(window as object), isVisible: () => visible, on: (_event: string, update: () => void) => listeners.push(update) } as never)
+    const first = await call('workshop.getAllItems')
+    vi.advanceTimersByTime(5000)
+    const local = steam.steamCall('workshop.state')
+    const { id } = await untilRequest(first, 'workshop.state')
+    const vote = steam.steamCall('workshop.voteItem')
+    vote.catch(() => {})
+    visible = false
+    listeners[0]()
+    first.answer(id, 4)
+    await local
+    const second = await secondHost(first)
+    second.answer((await untilRequest(second, 'workshop.voteItem')).id, 'voted')
+    expect(await vote).toBe('voted')
+    expect(second.kill).toHaveBeenCalledTimes(1)
+
+    visible = true
+    listeners[0]()
+    const third = await call('workshop.getAllItems')
+    vi.advanceTimersByTime(5000)
+    const running = steam.steamCall('workshop.state')
+    const request = await untilRequest(third, 'workshop.state')
+    const refused = steam.steamCall('workshop.voteItem').then(() => 'voted', (err: Error) => err.message)
+    blocked.on = true
+    third.answer(request.id, 4)
+    await running
+    expect(await refused).toBe('steam.blocked')
+    blocked.on = false
+    expect(hosts.at(-1)).toBe(third)
+  })
+
+  it('waits for a local call under way, then connects again', async () => {
+    flatpak.on = true
+    const first = await call('workshop.getAllItems')
+    vi.advanceTimersByTime(5000)
+    const local = steam.steamCall('workshop.state')
+    const { id } = await untilRequest(first, 'workshop.state')
+    const search = steam.steamCall('workshop.getUserItems')
+    expect(first.kill).not.toHaveBeenCalled()
+    first.answer(id, 4)
+    expect(await local).toBe(4)
+    await vi.waitFor(() => { expect(hosts.at(-1)).not.toBe(first) })
+    const second = hosts.at(-1)!
+    const init = await untilRequest(second, 'init')
+    second.answered.add(init.id)
+    second.answer(init.id, null)
+    second.answer((await untilRequest(second, 'workshop.getUserItems')).id, 'page')
+    expect(await search).toBe('page')
+  })
+
+  it('is not held up by workers that keep asking locally', async () => {
+    flatpak.on = true
+    const first = await call('workshop.getAllItems')
+    vi.advanceTimersByTime(5000)
+    const local = (): Promise<unknown> => steam.steamCall('workshop.state')
+    const running = local()
+    const { id } = await untilRequest(first, 'workshop.state')
+    const search = steam.steamCall('workshop.getUserItems')
+    const later = local()
+    await Promise.resolve()
+    expect(first.requests.filter((r) => r.method === 'workshop.state')).toHaveLength(1)
+    first.answer(id, 4)
+    expect(await running).toBe(4)
+    await vi.waitFor(() => { expect(hosts.at(-1)).not.toBe(first) })
+    const second = hosts.at(-1)!
+    const init = await untilRequest(second, 'init')
+    second.answered.add(init.id)
+    second.answer(init.id, null)
+    second.answer((await untilRequest(second, 'workshop.getUserItems')).id, 'page')
+    second.answer((await untilRequest(second, 'workshop.state')).id, 5)
+    expect(await search).toBe('page')
+    expect(await later).toBe(5)
+  })
+
+  it('leaves a connection alone that is still in use', async () => {
+    flatpak.on = true
+    const host = await call('workshop.getAllItems')
+    vi.advanceTimersByTime(5000)
+    const upload = steam.steamRequest('publish', [], () => {})
+    const { id } = await untilRequest(host, 'publish')
+    expect(await call('workshop.getAllItems')).toBe(host)
+    host.answer(id, null)
+    await upload
+    expect(host.kill).not.toHaveBeenCalled()
+  })
+
+  it('connects again when the clock was set back meanwhile', async () => {
+    flatpak.on = true
+    const first = await call('workshop.getAllItems')
+    vi.setSystemTime(Date.now() - 3_600_000)
+    vi.advanceTimersByTime(5000)
+    const second = await call('workshop.getAllItems')
+    expect(second).not.toBe(first)
+    expect(await call('workshop.getAllItems')).toBe(second)
+  })
+
+  it.each([
+    ['', 4, 0],
+    [', also when looking for the Steam process takes a while', 16, 600]
+  ])('stays connected while a deleted upload is waited for%s', async (_when, goneAfter, lookupMs) => {
+    flatpak.on = true
+    const first = await call('workshop.getUserItems')
+    flatpak.lookForSteam = () => { vi.advanceTimersByTime(lookupMs) }
+    let looks = 0
+    const deleted = await deleteUpload('8', {
+      accountId: () => Promise.resolve(7),
+      published: () => {
+        // the file sizes come from the web after Steam's answer
+        vi.advanceTimersByTime(700)
+        return Promise.resolve({ items: [{ publishedFileId: '8' } as WorkshopItem], totalResults: 1 })
+      },
+      deleteRaw: async () => { await call('deleteItemRaw') },
+      exists: async () => {
+        await call('workshop.getItem')
+        return ++looks < goneAfter
+      },
+      sleep: (ms) => Promise.resolve(void vi.advanceTimersByTime(ms))
+    })
+    expect(deleted).toEqual({ ok: true })
+    expect(looks).toBe(goneAfter)
+    expect(hosts.at(-1)).toBe(first)
+  })
+
+  it('keeps the connection outside the Flatpak', async () => {
+    const host = await call('workshop.getAllItems')
+    vi.advanceTimersByTime(60_000)
+    expect(await call('workshop.getAllItems')).toBe(host)
   })
 })
 

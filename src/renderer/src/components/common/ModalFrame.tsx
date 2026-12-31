@@ -4,7 +4,6 @@ import { t } from '../../i18n'
 
 interface Props {
   title: ReactNode
-  /** no close button in the title bar without it */
   onClose?: () => void
   closeLabel?: string
   takesFileDrops?: boolean

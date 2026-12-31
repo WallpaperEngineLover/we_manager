@@ -117,7 +117,6 @@ export function restoreRepairStashes(): Promise<void> {
 }
 
 // subscriptions too, which may have no workshop entry yet
-
 async function verifiableItems(
   ids?: string[]
 ): Promise<{ items: { wallpaper: WallpaperMeta; inLibrary: boolean }[]; stale: string[] }> {

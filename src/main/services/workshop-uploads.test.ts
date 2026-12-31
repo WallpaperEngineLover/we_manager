@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { WorkshopItem } from '@shared/types'
 import { deleteUpload, listUploads, type UploadsDeps } from './workshop-uploads'
 
@@ -38,6 +38,8 @@ function fake(ids: string[], pageSize = 2) {
 }
 
 describe('workshop uploads', () => {
+  afterEach(() => { vi.useRealTimers() })
+
   it('lists every page of the own items', async () => {
     const { deps } = fake(['1', '2', '3', '4', '5'])
     expect((await listUploads(deps)).map((i) => i.publishedFileId)).toEqual(['1', '2', '3', '4', '5'])
@@ -69,5 +71,25 @@ describe('workshop uploads', () => {
 
     const slow: UploadsDeps = { ...deps, deleteRaw: () => Promise.resolve(), exists: () => Promise.resolve(true) }
     expect(await deleteUpload('10', slow, 3000)).toEqual({ ok: true, stillListed: true })
+  })
+
+  it('does not look again and again when Steam takes a minute to fail', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const { deps } = fake(['10'])
+    let looks = 0
+    const hanging: UploadsDeps = {
+      ...deps,
+      deleteRaw: () => {
+        looks = 0
+        return Promise.resolve()
+      },
+      exists: () => {
+        looks++
+        vi.setSystemTime(Date.now() + 60_000)
+        return Promise.reject(new Error('timed out'))
+      }
+    }
+    expect(await deleteUpload('10', hanging)).toEqual({ ok: true, stillListed: true })
+    expect(looks).toBe(1)
   })
 })

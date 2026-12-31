@@ -331,6 +331,19 @@ describe('useDesktopIconsSettings', () => {
     expect(result.current.enabled.on).toBe(true)
   })
 
+  it.each([
+    ['enabled', 'getEnabled', false],
+    ['auto', 'getAuto', true],
+    ['afterQuit', 'getAfterQuit', true]
+  ] as const)('keeps a click on %s that came before the saved value', async (name, getter, saved) => {
+    let answer!: (value: boolean) => void
+    fake.api.desktopIcons[getter].mockReturnValueOnce(new Promise<boolean>((resolve) => { answer = resolve }))
+    const { result } = renderHook(() => useDesktopIconsSettings())
+    await act(async () => { await result.current[name].toggle() })
+    await act(async () => { answer(saved) })
+    expect(result.current[name].on).toBe(!saved)
+  })
+
   it('installs the dependencies and shows a failure', async () => {
     const { result } = renderHook(() => useDesktopIconsSettings())
     await act(async () => { await result.current.handleDesktopIconsInstall() })

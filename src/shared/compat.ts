@@ -10,7 +10,6 @@ export function compatStatus(compat: WallpaperCompat | undefined): CompatStatus 
 }
 
 /** Hotswap crashed but a fresh launch worked */
-
 export function needsFreshLaunch(compat: WallpaperCompat | undefined): boolean {
   return !!compat?.hotswapCrash
 }

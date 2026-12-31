@@ -58,9 +58,7 @@ export function launchKey(options: LweLaunchOptions): string {
     disabledEffects: supports('effectHotswap') ? [] : (options.disabledEffects ?? []),
     enabledEffects: supports('effectHotswap') ? [] : (options.enabledEffects ?? []),
     disableAnimations: supports('animationHotswap') ? false : !!flags.disableAnimations,
-    // the clamp mode is read when the process starts
     clampMode: options.clampMode ?? 'border',
-    // read when the process starts, a hotswap can't change them
     scriptLimits: getScriptLimits(),
     loader: getLoader(),
     leds: getEngineLeds(),

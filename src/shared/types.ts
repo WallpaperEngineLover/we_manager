@@ -695,7 +695,6 @@ export interface PlaylistSettings {
   transition?: TransitionMode
   transitionDuration?: TransitionDuration
   /** 0-100 */
-
   defaultVolume: number
 }
 

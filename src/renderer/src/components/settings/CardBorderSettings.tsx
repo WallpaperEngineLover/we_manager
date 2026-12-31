@@ -40,7 +40,6 @@ export default function CardBorderSettings() {
     saveTimer.current = setTimeout(() => {
       unsaved.current = null
       void saveConfig(queryClient, { cardBorders: next }, () => window.electronAPI.config.setCardBorders(next)).then(() => {
-        // a newer change is still waiting
         if (!unsaved.current) setDraft(null)
       }).catch(console.error)
     }, SAVE_DELAY_MS)

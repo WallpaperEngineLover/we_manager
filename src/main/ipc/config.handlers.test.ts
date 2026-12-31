@@ -11,12 +11,12 @@ const dialogs = vi.hoisted(() => ({
   showOpenDialog: vi.fn<(win: unknown, opts: unknown) => Promise<{ canceled: boolean; filePaths: string[] }>>()
 }))
 
-// every export of these modules becomes one shared spy, created when first read
 vi.mock('electron', () => ({
   ipcMain: { handle: (channel: string, fn: Handler) => handlers.set(channel, fn) },
   dialog: { showOpenDialog: dialogs.showOpenDialog },
   BrowserWindow: { getFocusedWindow: () => ({ focused: true }) }
 }))
+// every export of these modules becomes one shared spy, created when first read
 function auto(overrides: Record<string, unknown> = {}) {
   const cache: Record<string | symbol, unknown> = { ...overrides }
   return new Proxy(cache, {
