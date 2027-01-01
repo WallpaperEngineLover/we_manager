@@ -5,6 +5,8 @@ with folders, tags and playlists, and plays them on the desktop with
 [linux-wallpaperengine-kde](https://github.com/WallpaperEngineLover/linux-wallpaperengine-kde), the engine this
 app is built around.
 
+**[Website](https://wallpaperenginelover.github.io/)** | [KDE Plasma guide](https://wallpaperenginelover.github.io/kde.html) | [Steam Deck and Bazzite guide](https://wallpaperenginelover.github.io/steam-deck.html) | [Downloads](https://github.com/WallpaperEngineLover/we_manager/releases/latest)
+
 Steam has to be running with Wallpaper Engine (app id 431960) in the library for Workshop browsing, subscribing and
 voting. Without Steam the app still works as a local library manager.
 
