@@ -44,7 +44,9 @@ import { rangeResponse } from './utils/rangeResponse'
 import { attachAppearance, prepareAppearance, windowAppearanceOptions } from './services/appearance.service'
 import appIcon from '../../resources/icon.png?asset'
 import { getMainWindow, sendToRenderer, setMainWindow } from './utils/notifyWindow'
+import { ignoreClosedOutput } from './utils/closedOutput'
 
+ignoreClosedOutput()
 const startMinimized = process.argv.includes('--minimized')
 holdLaunchIntent(parseLaunchIntent(process.argv, process.cwd()))
 prepareAppearance()

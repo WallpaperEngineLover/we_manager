@@ -26,15 +26,18 @@ voting. Without Steam the app still works as a local library manager.
 - Search with filters (tags, type, age rating, resolution, size, not downloaded, not liked), `a+b` (all words) and
   `-word` (exclude) terms, ignore creators, subscribe and unsubscribe, also several at once.
 - Like, dislike and favorite with the result confirmed against Steam. The lists are cached on disk, so they are there
-  when the app starts, with or without Steam running. Votes that failed are shown on the card and retried.
+  when the app starts, with or without Steam running. Votes that failed are shown on the card and retried. Steam
+  sometimes drops likes and dislikes after a while: WE Manager checks them again and marks the lost ones, and "Keep likes
+  and dislikes forever" (Settings -> Library) keeps them locally.
 - "Verify files" checks an item against what Steam knows (state, folder, `project.json`, main file, size) and repairs it.
 - Presets that depend on another Workshop item ask to install it before they are applied.
 
 **Library**
 - Everything you subscribed to, with folders, tags, favorites, sorting, filters and drag and drop. Card badges (HDR,
   HRTF, backed up, compatibility, removed from the Workshop) and card borders for liked, disliked and failed votes can
-  be turned on or off. A wallpaper can have a custom thumbnail, picked from an image or captured from the wallpaper
-  running with your settings.
+  be turned on or off. The search also takes a Workshop ID, filters include "Playing now" and "Own wallpapers", and a
+  double click plays a wallpaper. A wallpaper can have a custom thumbnail, picked from an image or captured from the
+  wallpaper running with your settings.
 - **Libraries on several disks**: add extra library folders (each with a name) on any disk, wallpapers there show up
   as "Local". Copy or move wallpapers between libraries from the context menu. Every copy is staged, written to disk,
   hash-checked and only then swapped in, a move deletes the original only after the final folder has been checked again,
@@ -51,7 +54,11 @@ voting. Without Steam the app still works as a local library manager.
 - **Add your own wallpapers**: drop videos or pictures on the window (or *Add wallpaper* in the library), fill in title,
   description, tags, age rating and color, and take the preview from the file, from an engine screenshot or from your
   own picture. A picture is made into a scene wallpaper. The result lands in a library folder you choose and can be
-  published right away.
+  published right away. Several files can be added in one go with the same tags, age rating and color, and the tags and age
+  rating of your own wallpapers can be changed later, also for many at once.
+- **Optimize video**: converts a video wallpaper outside the Steam folder to H.265, scales it down, lowers its frame
+  rate, cuts it to one or more parts or removes the sound. It uses the system's ffmpeg or one the app downloads, and the
+  original is only replaced after you accept the result.
 - **Publish to the Workshop**: *Publish a wallpaper...* in the Workshop view (or *Publish to the Workshop...* on one of
   your own wallpapers in the library) takes a wallpaper folder with a `project.json`, the wallpaper (scene package, video
   or web page) and a preview picture, for example one exported by the linux-wallpaperengine editor. It checks the folder,
@@ -79,20 +86,32 @@ voting. Without Steam the app still works as a local library manager.
   (on launch, on switch, while running) with a note and a "test fresh launch" button, and marked on its card.
 - **Playlists** per screen: a time per wallpaper or play videos to the end, shuffle or sort, favorites only, volume per
   item.
+- **Day and night playlists** like Wallpaper Engine 2.9's: a playlist is split into a day and a night list, switched at set
+  times, at sunrise and sunset of a place or with the desktop's dark theme.
 - **Schedules** switch wallpapers by time of day or by the system's dark and light theme.
+- **Application rules** show a wallpaper, playlist or profile while a program runs or while another app plays sound, and
+  go back afterwards.
+- **Sync with other PCs** on the local network (Settings -> System): one PC is the server, the others copy its playlists
+  and start, pause and switch together with it, videos are kept in line. Clients can also skip and pause for everyone,
+  the server can turn that off. The optional password is not encrypted, so use it only on networks you trust.
 - Tray menu with next wallpaper.
 - **Keyboard shortcuts** for playlists, changed in Settings -> System or with the keyboard button in the Playlists tab.
-  Pause/resume, next, previous and stop can also work system-wide.
+  Pausing the playlists or the wallpapers, next, previous, stop and a key of its own for each playlist can also work
+  system-wide.
 
 **Settings**
+- A search over all settings.
 - Performance: built-in presets (Battery saver, Full quality, Never pause, Steam Deck) and your own, FPS limits (also on battery), pause when another window is fullscreen, maximized or focused, pause on
   battery or when idle, the frame limiter (like Wallpaper Engine's one second budget or a fixed sleep), how web wallpapers hand
-  their frames to the engine (GPU buffers or shared memory), background layer, SSAA and MSAA, post processing, shadows,
-  HDR output, hardware decoding.
+  their frames to the engine (GPU buffers or shared memory), background layer, SSAA and MSAA, post processing, shadows
+  (also soft ones), ambient occlusion, HDR output, hardware decoding.
 - Audio: automute (with an ignore list of wallpapers that are never muted), silent mode, volume, audio processing and HRTF.
 - Startup and tray, update notices for the app and the engine, library folders, backups, the desktop icons overlay.
 - Fonts for wallpapers: wallpapers that need a Windows font this system lacks are flagged, and fonts you add are used by the engine.
 - RGB lighting: sends the wallpaper's colors to the devices of an OpenRGB server (`openrgb --server`) through the engine's `--leds`.
+  Single devices can be turned off or left to another program. Instead of the wallpaper's colors WE Manager can send its
+  own (one color, gradient, breathing, color cycle, rainbow wave) while it is open or in the tray.
+- "Do not connect to Steam" (Settings -> Library) leaves every Steam client alone, the local library keeps working.
 - Stop runaway scripts (off by default, real Wallpaper Engine has no such limits).
 - Diagnostics: restarts a chosen wallpaper for a few seconds with detailed timings and saves a report for bug reports
   (personal paths removed, nothing is uploaded), and clears the "crashes on launch" marks.
@@ -157,7 +176,9 @@ npm run lint
   them. They need python3 with PyGObject and an installed menu entry `we-manager.desktop`, which the packages bring and
   the AppImage does not. The desktop may ask you to confirm new keys.
 - On GNOME Wayland the engine needs its Shell extension, WE Manager offers to install and update it (a first install needs
-  one log out and back in).
+  one log out and back in, and so does an update of the extension).
+- Sync with other PCs uses TCP and UDP port 47820, or the port you set. The server's firewall has to let in the TCP port,
+  a client's UDP port 47820 for the network search. Without the search, type the server's address.
 - KDE blur needs X11: with blur on in a Plasma Wayland session the app restarts itself through XWayland.
 - The Steam connection only exists while the window is shown. Steam counts a process that initializes its API as a
   running game, which would show you as in-game and make Steam's game recording capture the wrong thing, so the

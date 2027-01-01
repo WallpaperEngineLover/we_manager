@@ -300,8 +300,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/WallpaperEngineLover/linux-wallpaperengine-kde.git
-        tag: v0.9.13
-        commit: 00be0d0cb467201d4341b611e569270ef06591f2
+        tag: v0.9.14
+        commit: fe8a4a1676d7998ce710a7ed2e9b52fae8e303fc
       - type: file
         url: https://cef-builds.spotifycdn.com/cef_binary_156.0.14%2Bg4fa4ab5%2Bchromium-156.0.8078.48_linux64_minimal.tar.bz2
         sha256: 4191ac920a91a052eba04afb6ed830d47aed46a3e246c434a2f062c23588dc8a

@@ -1,5 +1,8 @@
 import * as path from 'path'
 import { encodeBigInts, decodeBigInts, type SteamHostRequest, type SteamHostResponse } from './steam-host-protocol'
+import { ignoreClosedOutput } from './utils/closedOutput'
+
+ignoreClosedOutput()
 
 type Koffi = typeof import('koffi')
 type SteamClient = ReturnType<typeof import('steamworks.js')['init']>
