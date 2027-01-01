@@ -1,8 +1,8 @@
-import { Download, Loader2, Trash2 } from 'lucide-react'
+import { CheckCircle, Download, Loader2, Trash2 } from 'lucide-react'
 import { t } from '../../i18n'
 import Advanced from '../common/Advanced'
 import PrimaryButton from '../common/PrimaryButton'
-import { useConfig } from '../../hooks/queries'
+import { useConfig, useUpdateStatus } from '../../hooks/queries'
 import LweKillSection from './LweKillSection'
 import { LweEditorBlock, LweInstalledStatus, LweProgressLine, installButtonLabel } from './LweInstallParts'
 import LweSourceBuild from './LweSourceBuild'
@@ -33,6 +33,15 @@ export default function LweInstallSection({ lwe }: Props) {
     handleOpenEditor
   } = lwe
   const config = useConfig()
+  const updates = useUpdateStatus()
+  const latestInstalled =
+    !!lweStatus?.version &&
+    !lweStatus.incomplete &&
+    lweStatus.asset === prebuiltTarget?.asset &&
+    lweStatus.version === updates?.engineVersion &&
+    updates.checked.engine &&
+    !updates.engine &&
+    lweProgress?.stage !== 'error'
   const sourceBuildInUse =
     prebuiltTarget?.supported === false ||
     libnodeNeeded ||
@@ -59,11 +68,11 @@ export default function LweInstallSection({ lwe }: Props) {
             {prebuiltTarget?.supported && (
               <PrimaryButton
                 onClick={() => void handleInstallPrebuilt()}
-                disabled={isBusy}
-                icon={Download}
+                disabled={isBusy || latestInstalled}
+                icon={latestInstalled ? CheckCircle : Download}
                 busy={lweInstalling}
               >
-                {installButtonLabel(lweStatus, lweInstalling)}
+                {installButtonLabel(lweStatus, lweInstalling, latestInstalled)}
               </PrimaryButton>
             )}
             {lweStatus.installed && !engineManaged && !lweStatus.managedBy && (

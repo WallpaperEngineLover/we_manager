@@ -718,6 +718,7 @@ export const it: Messages = {
   'lwe.uninstalled': 'linux-wallpaperengine è stato disinstallato.',
   'lwe.uninstalling': 'Disinstallazione...',
   'lwe.unpacking': 'Estrazione...',
+  'lwe.latestInstalled': 'Ultima versione installata',
   'lwe.upToDate': 'linux-wallpaperengine {tag} è già aggiornato.',
   'lwe.update': 'Aggiorna',
 

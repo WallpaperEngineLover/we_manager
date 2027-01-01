@@ -74,6 +74,31 @@ describe('findLweBinary', () => {
   })
 })
 
+describe('notePrebuiltCannotStart', () => {
+  it('lets a downloaded engine be installed again, and leaves every other one alone', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wem-home-'))
+    const data = path.join(home, 'data')
+    const prebuilt = path.join(data, 'linux-wallpaperengine-kde')
+    const binary = path.join(prebuilt, 'linux-wallpaperengine')
+    fs.mkdirSync(prebuilt, { recursive: true })
+    fs.writeFileSync(path.join(prebuilt, '.release'), JSON.stringify({ tag: 'v2', asset: 'x' }))
+    vi.stubEnv('HOME', home)
+    vi.stubEnv('XDG_DATA_HOME', data)
+    vi.stubEnv('PATH', '')
+    vi.resetModules()
+    const { getLweStatus, notePrebuiltCannotStart, readPrebuiltRelease } = await import('./lwe-binary')
+    notePrebuiltCannotStart()
+    expect(readPrebuiltRelease()).toEqual({ tag: 'v2', asset: 'x' })
+
+    fs.writeFileSync(binary, '', { mode: 0o755 })
+    expect(getLweStatus()).toEqual({ installed: true, path: binary, version: 'v2', asset: 'x' })
+    notePrebuiltCannotStart()
+    expect(getLweStatus()).toEqual({ installed: true, path: binary, version: 'v2', asset: 'x', incomplete: true })
+    vi.unstubAllEnvs()
+    fs.rmSync(home, { recursive: true })
+  })
+})
+
 describe('parseCustomArgs', () => {
   it('splits on whitespace and keeps quoted values together', () => {
     expect(parseCustomArgs(`--render-debug skip-effect=726  --set-property foo="bar baz" --x 'a b'`)).toEqual([

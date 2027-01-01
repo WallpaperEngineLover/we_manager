@@ -17,6 +17,7 @@ import { getConnectedScreens, getMirroredScreens } from '../utils/platform'
 import { listDesktopApplications } from '../services/shortcuts.service'
 import { wallpaperVideoDuration } from '../utils/video'
 import { wallpaperStamp } from '../services/wallpaper-stamp'
+import type { GithubRelease } from '../utils/github'
 import { pickFiles, pickOne } from '../utils/dialogs'
 import { t } from '../i18n'
 import { withPropertyLayout } from '../services/property-layout'
@@ -32,8 +33,8 @@ function handleList<T>(channel: string, name: string, list: (wallpaperPath: stri
   })
 }
 
-function engineChanged(): void {
-  refreshEngineUpdate()
+function engineChanged(latest?: GithubRelease, askedAt?: number): void {
+  refreshEngineUpdate(latest, askedAt)
   // it can have brought or taken the wallpaper editor
   refreshTray()
 }
@@ -96,8 +97,8 @@ export function registerLweHandlers(win: BrowserWindow): void {
 
   ipcMain.handle(IpcChannels.LWE_INSTALL_PREBUILT, async (_e, tag?: string) => {
     if (tag !== undefined && typeof tag !== 'string') throw new Error('The version has to be a release tag.')
-    await installLwePrebuilt(win, tag)
-    engineChanged()
+    const askedAt = Date.now()
+    engineChanged(await installLwePrebuilt(win, tag), askedAt)
     return getLweStatus()
   })
 

@@ -6,7 +6,7 @@ import { spawnDetached } from '../utils/spawnDetached'
 import { getFreshProcessOnPathChange } from './config.service'
 import { setTimeout as sleep } from 'timers/promises'
 import { ALL_SCREENS, type LweLaunchOptions, buildLweArgs } from './lwe-args'
-import { buildLweEnvVars, getLweBinaryPath, getLweStatus } from './lwe-binary'
+import { buildLweEnvVars, getLweBinaryPath, getLweStatus, notePrebuiltCannotStart } from './lwe-binary'
 import { EngineCrashError, EngineStartError } from './lwe-errors'
 import { supports, supportsInputFile } from './lwe-features'
 import {
@@ -174,8 +174,10 @@ function waitForEngineStart(inst: LweInstance, options: LweLaunchOptions): Promi
       const crashed = isCrash(code, signal) && !notStarted
       const description = signal ? `killed by ${signal}` : `exit code ${code}`
       const message = `linux-wallpaperengine failed: ${inst.log.length ? inst.log.slice(-3).join('\n') : description}`
-      if (notStarted) reject(new EngineStartError(message))
-      else if (crashed) reject(new EngineCrashError(message))
+      if (notStarted) {
+        notePrebuiltCannotStart()
+        reject(new EngineStartError(message))
+      } else if (crashed) reject(new EngineCrashError(message))
       else resolve()
 
       if (current && !inst.stopping) emitExit(inst, crashed, description)

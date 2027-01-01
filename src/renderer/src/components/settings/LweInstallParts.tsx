@@ -77,8 +77,9 @@ export function LweInstalledStatus({ status, showOwner }: { status: LweStatus; s
   )
 }
 
-export function installButtonLabel(status: LweStatus, installing: boolean): string {
+export function installButtonLabel(status: LweStatus, installing: boolean, latest: boolean): string {
   if (installing) return t('gnome.installing')
   if (!status.installed) return t('lwe.downloadInstall')
+  if (latest) return t('lwe.latestInstalled')
   return status.version ? t('lwe.update') : t('lwe.switchPrebuilt')
 }

@@ -686,6 +686,7 @@ export const ko: Messages = {
   'lwe.uninstalled': 'linux-wallpaperengine을 제거했습니다.',
   'lwe.uninstalling': '제거하는 중...',
   'lwe.unpacking': '압축 푸는 중...',
+  'lwe.latestInstalled': '최신 버전 설치됨',
   'lwe.upToDate': 'linux-wallpaperengine {tag}은(는) 이미 최신입니다.',
   'lwe.update': '업데이트',
 

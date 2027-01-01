@@ -716,6 +716,7 @@ export const en = {
   'lwe.uninstalled': 'linux-wallpaperengine has been uninstalled.',
   'lwe.uninstalling': 'Uninstalling...',
   'lwe.unpacking': 'Unpacking...',
+  'lwe.latestInstalled': 'Latest version installed',
   'lwe.upToDate': 'linux-wallpaperengine {tag} is already up to date.',
   'lwe.update': 'Update',
 

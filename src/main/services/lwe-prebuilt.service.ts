@@ -12,11 +12,12 @@ import { getLwePrebuiltDir } from '../utils/paths'
 import { isFlatpak } from '../utils/flatpak'
 import { downloadVerified, fetchLatestRelease, fetchReleaseByTag, isVersionTag, type GithubRelease } from '../utils/github'
 import { buildCleanBuildEnv } from './lwe-install'
-import { findLweBinary, readPrebuiltRelease } from './lwe-binary'
+import { findLweBinary, readPrebuiltRelease, type PrebuiltRelease } from './lwe-binary'
 import { resetLweDetection } from './lwe-features'
 import { isOstreeSystem, needsSyncDatabase, readOsRelease } from './lwe-deps'
 import { t } from '../i18n'
 import { execFileAsync } from '../utils/exec'
+import { writeFileAtomicSync } from '../utils/fsync'
 import { lddMissing } from '../utils/ldd'
 
 /** portable: bundles all but desktop libraries, needs glibc 2.35+ */
@@ -225,7 +226,8 @@ async function installMissingLibraries(distro: PrebuiltDistro, missing: string[]
   return false
 }
 
-export async function installLwePrebuilt(win: BrowserWindow, tag?: string): Promise<void> {
+/** the release when it was looked up as the latest one and is installed */
+export async function installLwePrebuilt(win: BrowserWindow, tag?: string): Promise<GithubRelease | undefined> {
   const send = (progress: LweInstallProgress) => {
     sendInstallProgress(win, progress)
   }
@@ -253,6 +255,9 @@ export async function installLwePrebuilt(win: BrowserWindow, tag?: string): Prom
     const installed = readPrebuiltRelease()
     const binary = path.join(installDir, 'linux-wallpaperengine')
     const upToDate = installed?.tag === release.tag_name && installed.asset === asset.name && fs.existsSync(binary)
+    const writeRelease = (dir: string, state: Pick<PrebuiltRelease, 'incomplete'> = {}): void => {
+      writeFileAtomicSync(path.join(dir, '.release'), JSON.stringify({ tag: release.tag_name, asset: asset.name, ...state }))
+    }
 
     if (!upToDate) {
       const sizeMb = Math.round(asset.size / 1024 / 1024)
@@ -271,7 +276,7 @@ export async function installLwePrebuilt(win: BrowserWindow, tag?: string): Prom
       fs.rmSync(staging, { recursive: true, force: true })
       fs.mkdirSync(staging)
       await execFileAsync('tar', ['-xzf', archive, '-C', staging, '--strip-components=1'], { timeout: 300_000 })
-      fs.writeFileSync(path.join(staging, '.release'), JSON.stringify({ tag: release.tag_name, asset: asset.name }))
+      writeRelease(staging, { incomplete: true })
 
       const hadEngine = findLweBinary() !== undefined
       fs.rmSync(previous, { recursive: true, force: true })
@@ -290,6 +295,7 @@ export async function installLwePrebuilt(win: BrowserWindow, tag?: string): Prom
     }
 
     const finish = (message: string): void => {
+      writeRelease(installDir)
       fs.rmSync(previous, { recursive: true, force: true })
       resetLweDetection()
       send({ stage: 'done', message, percentage: 100 })
@@ -298,6 +304,7 @@ export async function installLwePrebuilt(win: BrowserWindow, tag?: string): Prom
     send({ stage: 'installing', message: t('lwe.checkingLibraries'), percentage: 85 })
     let missing = await findMissingLibraries(binary)
     if (missing.length > 0) {
+      writeRelease(installDir, { incomplete: true })
       send({
         stage: 'installing',
         message: t('lwe.installingLibraries', { libraries: missing.join(', ') }),
@@ -305,7 +312,7 @@ export async function installLwePrebuilt(win: BrowserWindow, tag?: string): Prom
       })
       if (await installMissingLibraries(assetDistro, missing)) {
         finish(t('lwe.installedRebootNeeded', { tag: release.tag_name, libraries: missing.join(', ') }))
-        return
+        return tag ? undefined : release
       }
       missing = await findMissingLibraries(binary)
       if (missing.length > 0) {
@@ -316,10 +323,12 @@ export async function installLwePrebuilt(win: BrowserWindow, tag?: string): Prom
     finish(upToDate
       ? t('lwe.upToDate', { tag: release.tag_name })
       : t('lwe.installedPrebuilt', { tag: release.tag_name, build: assetDistro === distro && target.label ? target.label : distroLabel('portable') }))
+    return tag ? undefined : release
   } catch (err) {
     putBack()
     fs.rmSync(archive, { force: true })
     fs.rmSync(staging, { recursive: true, force: true })
     send({ stage: 'error', message: t('lwe.installFailed', { error: (err as Error).message }), percentage: 0 })
+    return undefined
   }
 }

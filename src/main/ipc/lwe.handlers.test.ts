@@ -90,6 +90,20 @@ describe('install and update', () => {
     await expect(call(IpcChannels.LWE_INSTALL_PREBUILT, 5)).rejects.toThrow(/release tag/)
   })
 
+  it('passes on the latest release an install looked up, with the time from before the download', async () => {
+    const latest = { tag_name: 'v2' }
+    let started = 0
+    spy(prebuilt.installLwePrebuilt).mockImplementationOnce(async () => {
+      started = Date.now()
+      await new Promise((resolve) => { setTimeout(resolve, 20) })
+      return latest
+    })
+    await call(IpcChannels.LWE_INSTALL_PREBUILT)
+    const [release, askedAt] = spy(update.refreshEngineUpdate).mock.calls[0]
+    expect(release).toBe(latest)
+    expect(askedAt).toBeLessThanOrEqual(started)
+  })
+
   it('refreshes after an uninstall and returns its result', async () => {
     spy(install.uninstallLwe).mockResolvedValue({ ok: true })
     await expect(call(IpcChannels.LWE_UNINSTALL)).resolves.toEqual({ ok: true })

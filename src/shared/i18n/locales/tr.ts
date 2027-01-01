@@ -718,6 +718,7 @@ export const tr: Messages = {
   'lwe.uninstalled': 'linux-wallpaperengine kaldırıldı.',
   'lwe.uninstalling': 'Kaldırılıyor...',
   'lwe.unpacking': 'Açılıyor...',
+  'lwe.latestInstalled': 'En son sürüm yüklü',
   'lwe.upToDate': 'linux-wallpaperengine {tag} zaten güncel.',
   'lwe.update': 'Güncelle',
 

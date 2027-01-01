@@ -12,7 +12,8 @@ const h = vi.hoisted(() => ({
   nextPid: 91_000_000,
   signals: [] as { pid: number; signal: string | number }[],
   dead: new Set<number>(),
-  listening: true
+  listening: true,
+  cannotStart: vi.fn<() => void>()
 }))
 
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp' } }))
@@ -52,6 +53,10 @@ vi.mock('../utils/platform', async (importOriginal) => {
 vi.mock('../utils/xdg', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../utils/xdg')>()),
   runtimeDir: () => h.runtime
+}))
+vi.mock('./lwe-binary', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./lwe-binary')>()),
+  notePrebuiltCannotStart: h.cannotStart
 }))
 vi.mock('./config.service', () => ({
   getConfiguredWorkshopPath: () => null,
@@ -117,6 +122,7 @@ beforeEach(() => {
   h.signals = []
   h.dead = new Set()
   h.listening = true
+  h.cannotStart.mockClear()
   vi.spyOn(console, 'log').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.spyOn(process, 'kill').mockImplementation(((pid: number, signal?: string | number) => {
@@ -199,6 +205,7 @@ describe('launchLweAsync', () => {
     const { pending } = await begin(service, '/w/a', { screen: 'DP-1' })
     exitWith(lastChild(), null, 'SIGSEGV')
     await expect(pending).rejects.toThrow('linux-wallpaperengine failed: killed by SIGSEGV')
+    expect(h.cannotStart).not.toHaveBeenCalled()
     expect(service.getRunningInstances()).toEqual([])
     expect(fs.existsSync(path.join(h.runtime, 'lwe-instances.json'))).toBe(false)
     expect(exits).toHaveLength(1)
@@ -214,6 +221,7 @@ describe('launchLweAsync', () => {
     const failure = await pending.catch((err: Error) => err)
     expect(failure?.constructor.name).toBe('EngineStartError')
     expect(failure?.message).toContain(`exit code ${code}`)
+    expect(h.cannotStart).toHaveBeenCalledOnce()
     expect(exits).toEqual([expect.objectContaining({ crashed: false, screen: 'DP-1' })])
     expect(service.getRunningInstances()).toEqual([])
   })

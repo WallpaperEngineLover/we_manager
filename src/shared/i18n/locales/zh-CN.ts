@@ -686,6 +686,7 @@ export const zhCN: Messages = {
   'lwe.uninstalled': 'linux-wallpaperengine 已卸载。',
   'lwe.uninstalling': '正在卸载...',
   'lwe.unpacking': '正在解压...',
+  'lwe.latestInstalled': '已安装最新版本',
   'lwe.upToDate': 'linux-wallpaperengine {tag} 已是最新版本。',
   'lwe.update': '更新',
 

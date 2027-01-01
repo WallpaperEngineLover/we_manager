@@ -570,6 +570,9 @@ export interface LweStatus {
   installed: boolean
   path?: string
   version?: string
+  asset?: string
+  /** downloaded, but its system libraries are missing */
+  incomplete?: boolean
   managedBy?: string
 }
 

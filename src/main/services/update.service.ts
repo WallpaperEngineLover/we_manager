@@ -39,6 +39,7 @@ let askedMeanwhile: { manual: boolean } | null = null
 let snoozed: Partial<Record<UpdateTarget, string>> = {}
 let checkedAt: number | null = null
 let checked: UpdateChecks = { app: false, engine: false }
+let engineCheckedAt = 0
 let lastError: string | null = null
 let appProgress: AppUpdateProgress | null = null
 let installingVersion: string | undefined
@@ -168,6 +169,7 @@ export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
     // a failed one is tried again at the next tick, the first can come before the network is up
     if (errors.length === 0) checkedAt = Date.now()
     checked = done
+    if (done.engine) engineCheckedAt = Date.now()
   } finally {
     checking = false
     lastError = errors.length > 0 ? errors.join(' ') : null
@@ -178,7 +180,13 @@ export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
   return next ? checkForUpdates(next.manual) : getUpdateStatus()
 }
 
-export function refreshEngineUpdate(): void {
+/** latest: the release an install looked up at askedAt, a check that ran during the install knows better */
+export function refreshEngineUpdate(latest?: GithubRelease, askedAt = Date.now()): void {
+  if (latest && (!engineRelease || askedAt >= engineCheckedAt)) {
+    engineRelease = latest
+    checked = { ...checked, engine: true }
+    engineCheckedAt = askedAt
+  }
   evaluateEngine()
   push()
 }
@@ -312,8 +320,16 @@ function checkDue(): boolean {
   return !!checks && (checks.app || checks.engine) && (checkedAt === null || Date.now() - checkedAt >= CHECK_INTERVAL_MS)
 }
 
+/** With the automatic check off nothing looks again, "up to date" would stand until the app restarts */
+function forgetOldEngineCheck(): void {
+  if (!checked.engine || getUpdateChecks()?.engine || Date.now() - engineCheckedAt < CHECK_INTERVAL_MS) return
+  checked = { ...checked, engine: false }
+  push()
+}
+
 export function initUpdates(): void {
   const tick = (): void => {
+    forgetOldEngineCheck()
     if (checkDue()) void checkForUpdates()
   }
   setTimeout(tick, FIRST_CHECK_DELAY_MS)

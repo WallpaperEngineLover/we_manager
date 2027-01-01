@@ -31,7 +31,7 @@ vi.mock('../utils/github', () => ({
   verifyAsset: async () => {}
 }))
 
-const { checkForUpdates, checkNow, dismissUpdate, installAppUpdate, listVersions } = await import('./update.service')
+const { checkForUpdates, checkNow, dismissUpdate, initUpdates, installAppUpdate, listVersions, refreshEngineUpdate, getUpdateStatus } = await import('./update.service')
 
 function withAsset(tag: string, publishedAt: string, name: string) {
   return { ...release(tag, publishedAt), assets: [{ name }] }
@@ -48,6 +48,41 @@ beforeEach(() => {
   lweStatus = { installed: false }
   releases['WallpaperEngineLover/we_manager'] = release('v0.8.4')
   releases['WallpaperEngineLover/linux-wallpaperengine-kde'] = release('v0.8.4')
+})
+
+describe('refreshEngineUpdate', () => {
+  it('knows the engine is current after the latest release was installed, without a check', () => {
+    lweStatus = { installed: true, path: '/x/linux-wallpaperengine', version: 'v0.9.0' }
+    refreshEngineUpdate()
+    expect(getUpdateStatus().checked.engine).toBe(false)
+    refreshEngineUpdate(release('v0.9.0') as never)
+    expect(getUpdateStatus()).toMatchObject({ engine: null, engineVersion: 'v0.9.0', checked: { engine: true } })
+  })
+
+  it('keeps the newer release a check found while the install was running', async () => {
+    lweStatus = { installed: true, path: '/x/linux-wallpaperengine', version: 'v0.9.0' }
+    releases['WallpaperEngineLover/linux-wallpaperengine-kde'] = release('v0.9.1')
+    const askedAt = Date.now() - 60_000
+    await checkForUpdates()
+    refreshEngineUpdate(release('v0.9.0') as never, askedAt)
+    expect(getUpdateStatus().engine?.version).toBe('v0.9.1')
+  })
+
+  it('does not call an engine current for good when nothing checks on its own', () => {
+    vi.useFakeTimers()
+    try {
+      checks = { app: false, engine: false }
+      lweStatus = { installed: true, path: '/x/linux-wallpaperengine', version: 'v0.9.0' }
+      refreshEngineUpdate(release('v0.9.0') as never)
+      initUpdates()
+      vi.advanceTimersByTime(5 * 60 * 60 * 1000)
+      expect(getUpdateStatus().checked.engine).toBe(true)
+      vi.advanceTimersByTime(2 * 60 * 60 * 1000)
+      expect(getUpdateStatus().checked.engine).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('checkForUpdates', () => {

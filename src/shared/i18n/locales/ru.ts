@@ -782,6 +782,7 @@ export const ru: Messages = {
   'lwe.uninstalled': 'linux-wallpaperengine удалён.',
   'lwe.uninstalling': 'Удаление...',
   'lwe.unpacking': 'Распаковка...',
+  'lwe.latestInstalled': 'Установлена последняя версия',
   'lwe.upToDate': 'linux-wallpaperengine {tag} уже последней версии.',
   'lwe.update': 'Обновить',
 

@@ -281,6 +281,7 @@ describe('installLwePrebuilt', () => {
     })
     await svc.installLwePrebuilt(win)
     expect(String(last().message)).toContain('libx.so')
+    expect(JSON.parse(fs.readFileSync(path.join(m.installDir, '.release'), 'utf8'))).toMatchObject({ tag: 'v2', incomplete: true })
   })
 })
 

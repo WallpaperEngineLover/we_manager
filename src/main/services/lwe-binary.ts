@@ -8,6 +8,7 @@ import { isFlatpak } from '../utils/flatpak'
 import { isDirSync, isExecutableFile, resolveLinks } from '../utils/fsutil'
 import { isInsideDir } from '../utils/contained'
 import { owningPackage } from '../utils/packages'
+import { writeFileAtomicSync } from '../utils/fsync'
 import { getLoader, getScriptLimits } from './config.service'
 
 const LWE_BINARY = 'linux-wallpaperengine'
@@ -32,9 +33,15 @@ export function findLweBinary(): string | undefined {
   return LWE_SEARCH_PATHS.find(isExecutableFile) ?? findCommand(LWE_BINARY)
 }
 
-export function readPrebuiltRelease(): { tag: string; asset: string } | undefined {
+export interface PrebuiltRelease {
+  tag: string
+  asset: string
+  incomplete?: boolean
+}
+
+export function readPrebuiltRelease(): PrebuiltRelease | undefined {
   try {
-    return JSON.parse(fs.readFileSync(path.join(getLwePrebuiltDir(), '.release'), 'utf8')) as { tag: string; asset: string }
+    return JSON.parse(fs.readFileSync(path.join(getLwePrebuiltDir(), '.release'), 'utf8')) as PrebuiltRelease
   } catch {
     return undefined
   }
@@ -42,6 +49,19 @@ export function readPrebuiltRelease(): { tag: string; asset: string } | undefine
 
 export function isPrebuiltPath(p: string): boolean {
   return isInsideDir(getLwePrebuiltDir(), p)
+}
+
+/** Libraries can also go missing after an install that found them all */
+export function notePrebuiltCannotStart(): void {
+  const found = findLweBinary()
+  if (!found || !isPrebuiltPath(found)) return
+  const release = readPrebuiltRelease()
+  if (!release?.tag || release.incomplete) return
+  try {
+    writeFileAtomicSync(path.join(getLwePrebuiltDir(), '.release'), JSON.stringify({ ...release, incomplete: true }))
+  } catch (err) {
+    console.warn('[LWE] Could not note that the engine does not start:', (err as Error).message)
+  }
 }
 
 let ownerCache: { path: string; owner: string | undefined } | undefined
@@ -69,12 +89,13 @@ export function lwePackageOwner(binary: string): string | undefined {
 export function getLweStatus(): LweStatus {
   const found = findLweBinary()
   if (!found) return { installed: false }
-  const version = isPrebuiltPath(found) ? readPrebuiltRelease()?.tag : undefined
+  const release = isPrebuiltPath(found) ? readPrebuiltRelease() : undefined
   const managedBy = isPrebuiltPath(found) ? undefined : lwePackageOwner(found)
   return {
     installed: true,
     path: found,
-    ...(version ? { version } : {}),
+    ...(release?.tag ? { version: release.tag, asset: release.asset } : {}),
+    ...(release?.incomplete ? { incomplete: true } : {}),
     ...(managedBy ? { managedBy } : {})
   }
 }

@@ -686,6 +686,7 @@ export const ja: Messages = {
   'lwe.uninstalled': 'linux-wallpaperengine をアンインストールしました。',
   'lwe.uninstalling': 'アンインストール中...',
   'lwe.unpacking': '展開中...',
+  'lwe.latestInstalled': '最新バージョンをインストール済み',
   'lwe.upToDate': 'linux-wallpaperengine {tag} はすでに最新です。',
   'lwe.update': '更新',
 
